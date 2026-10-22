@@ -1,0 +1,16 @@
+{
+  "version": "program_deployment_review_v1",
+  "reviewed_on": "2026-10-21",
+  "sources": {
+    "rpc": "https://solana.com/docs/rpc/http/getmultipleaccounts",
+    "loader": {
+      "url": "https://raw.githubusercontent.com/anza-xyz/solana-sdk/772d1313add193e0223a45b202244f9a7fec7026/loader-v3-interface/src/state.rs",
+      "sha256": "64f6ee5c4e712bcccae38b4450f679d25e50c132dc8cf9ec40d1756e5c63cb1c"
+    },
+    "core_state": "account_review.json"
+  },
+  "trusted_input": "Explicit reviewed manifest supplied by trusted operator/release infrastructure outside model authority: mainnet genesis, prospective reviewed_at, review-evidence hash and exact complete program set. Per non-native program: loader, entire allocated code-payload length/SHA-256 including trailing bytes; upgradeable programs additionally bind ProgramData PDA, deployment slot and exact authority or explicit revocation. Native pins bind account-data identity, not runtime implementation. No approved mainnet code manifest is included or inferred from observed bytes, IDLs, route labels or successful simulation.",
+  "observation": "One confirmed getMultipleAccounts bank containing all executable accounts and required ProgramData accounts, within original core probe validity and eight-slot span. Full data, no dataSlice. At most 4 MiB code/program, 8 MiB aggregate decoded accounts, 12 MiB canonical packet, 16 MiB HTTP response. Recheck original executable metadata; exact expected code length/hash, loader, ProgramData pointer/state, last deployment strictly before bank slot and exact authority. Code starts at the fixed 45-byte ProgramData metadata boundary even when revoked authority leaves reserved bytes. Unknown loaders, allocations, programs or changed code/authority/slots fail closed.",
+  "durability": "Migration 018 stores explicit manifest/verifier identity before I/O, private lossless code-packet references and immutable report/rejection, at most three technical attempts with unchanged manifest and persisted jitter. Each distinct raw program-account byte payload is stored once under a PostgreSQL-enforced SHA-256/length check and permanence trigger; per-observation references reconstruct the exact original full packet/hash without RPC. New blobs and terminal evidence commit atomically. Original core validity never extends. Completed/rejected records reuse without new RPC/keys or implicit repinning after restart/restore. Existing shared wallet fence and execution quota apply; low-disk observations pause before new evidence. Packets/blobs stay evaluator-private in PostgreSQL/backups.",
+  "limits": "Matching BPF bytes/deployment/authority is identity verification, not a security audit, verified source build, safe upgrade authority, complete CPI/recipient/effect validation or financial approval. Native runtime implementation cannot be inferred from account bytes. Only bpf_binary_identities_verified may become true; global program-binary/CPI/effects/instruction/simulation/fill/signing/submission authority stays false. Real reviewed mainnet pins and runtime acceptance are external evidence; synthetic ELF-like fixtures are not live acceptance. No CLI, service, model tool, provider key grant or signing/sending implementation is added."
+}

@@ -1,0 +1,21 @@
+[Unit]
+Description=Peritus verified COS artifact upload
+After=postgresql@18-main.service network-online.target
+ConditionPathExists=/etc/peritus/cos-ready
+
+[Service]
+Type=oneshot
+User=peritus_collector
+Group=peritus_collector
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/collector.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/peritus/app/.venv/bin/peritus archive
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/peritus/raw /var/lib/peritus/normalized
+ProtectHome=true
+MemoryMax=128M
+TimeoutStartSec=240

@@ -1,0 +1,22 @@
+{
+  "version": "core_account_review_v1",
+  "reviewed_on": "2026-10-21",
+  "sources": {
+    "rpc": "https://solana.com/docs/rpc/http/getmultipleaccounts",
+    "lookup_tables": {
+      "url": "https://raw.githubusercontent.com/anza-xyz/solana-sdk/d53bde6ec22edcd2c29a844e3b05ecc4270241e0/address-lookup-table-interface/src/state.rs",
+      "sha256": "9354383a629c949992259039b49c5826f3205a921245d4b353c02cc610843aed"
+    },
+    "upgradeable_loader": {
+      "url": "https://raw.githubusercontent.com/anza-xyz/solana-sdk/772d1313add193e0223a45b202244f9a7fec7026/loader-v3-interface/src/state.rs",
+      "sha256": "64f6ee5c4e712bcccae38b4450f679d25e50c132dc8cf9ec40d1756e5c63cb1c"
+    },
+    "pool_fee_quote_semantics": "../execution_review.json",
+    "token_controls": "../token_extensions_review.json",
+    "outer_instructions": "instruction_review.json"
+  },
+  "observation": "One mainnet-genesis check, confirmed anchor slot, pool discovery, one getMultipleAccounts bank of at most 100 core/metas/lookup addresses, then one executable-metadata batch sliced to 36 bytes. Five quota-counted reads per attempt, at most ten seconds within the original quote window. Nondecreasing slots spanning at most eight slots. Each full account is at most 32 KiB and the canonical packet at most 2 MiB. No silent multi-bank balance merge, automatic retries, direct trade adapter, signing or sending.",
+  "verification": "Canonical pool/creator PDAs, base/quote mints, independent vault identities/authorities/programs, reviewed token controls, native account options, shared fee/control semantics, physical liquidity, owned wallet token accounts, observed sell balance, seeded-account absence, output/native setup, explicit setup-funding lower bound. Full advertised lookup table must equal independent on-chain contents, be active, and have matured before the bank slot. Program executable/loader metadata and ProgramData PDA are recorded separately from binary identity.",
+  "durability": "Migration 016 commits each ordinal before RPC, binds the successful frozen quote, review-code/schema identities and caller limits, retains immutable packets/reports or technical/rejected outcomes, and permits at most three technical attempts with persisted jittered backoff. The quote wallet fence excludes concurrent builds/probes. Completed and rejected account reviews never refresh, including after restart/database restore; cached evidence does not imply current freshness. Raw packets stay evaluator-private in PostgreSQL/backups.",
+  "limits": "RPC evidence is a trusted-provider observation, not cryptographic light-client proof. Program binaries/upgrade authority and deployment acceptance, remaining CPI role/account order and recipient semantics, complete rent/network-fee requirements, actual simulation/inner CPIs/effects, capacity and economic target/cash/inventory reservations remain unfinished. Core-state verification is distinct from these gates. All program-binary/CPI/instruction/simulation/fill/signing flags stay false. No new service, CLI, key grant or live execution is enabled."
+}

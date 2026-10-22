@@ -1,0 +1,18 @@
+{
+  "version": "recent-evidence-v1",
+  "development_days": 14,
+  "validation_days": 7,
+  "holdout_days": 3,
+  "maximum_trials": 10,
+  "minimum_batch_step_days": 7,
+  "retest_interval_hours": 24,
+  "evidence_max_age_hours": 36,
+  "comparison_days": 7,
+  "recent_confirmation_days": 3,
+  "minimum_round_trips": 100,
+  "minimum_mints": 20,
+  "switch_relative_improvement": 0.25,
+  "switch_cost_multiple": 2,
+  "maximum_funded_strategies": 1,
+  "maximum_accounts": 1
+}

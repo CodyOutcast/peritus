@@ -1,0 +1,279 @@
+import asyncio
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+import hmac
+import hashlib
+import json
+import secrets
+from uuid import UUID
+from urllib.parse import parse_qsl
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from psycopg import Error as DatabaseError
+from psycopg_pool import PoolTimeout
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from peritus.db import make_pool
+from peritus.engine.money import current_report
+from peritus.settings import Settings, get_settings
+from peritus.research.registry import library
+from peritus.research.policy import load_policy
+from peritus.web.auth import (
+    COOKIE, LOGIN_COOKIE, allow_login, digest, fingerprint, login_token,
+    resolve_session, valid_login_token, valid_password,
+)
+
+ROOT = Path(__file__).parent
+templates = Jinja2Templates(directory=ROOT / "templates")
+
+
+async def small_form(request: Request) -> dict[str, str]:
+    if request.headers.get("content-type", "").split(";", 1)[0] != "application/x-www-form-urlencoded":
+        raise HTTPException(415, "Expected an HTML form")
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 8192:
+            raise HTTPException(413, "Request too large")
+    try:
+        pairs = parse_qsl(body.decode("utf-8"), keep_blank_values=True, max_num_fields=8)
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(400, "Invalid form") from None
+    if len(dict(pairs)) != len(pairs):
+        raise HTTPException(400, "Duplicate form fields")
+    return dict(pairs)
+
+
+async def snapshot(pool,config=None) -> dict:
+    async with pool.connection() as conn:
+        control = await (await conn.execute("SELECT * FROM control WHERE singleton")).fetchone()
+        services = await (await conn.execute("SELECT * FROM service_status ORDER BY name")).fetchall()
+        issues = await (await conn.execute("SELECT * FROM issue WHERE resolved_at IS NULL ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, first_seen")).fetchall()
+        counts = await (await conn.execute('SELECT * FROM capture_health_counts()')).fetchone()
+        spend = await (await conn.execute("""SELECT
+            coalesce(sum(coalesce(cost_usd,reserved_usd)) FILTER(WHERE created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0) AS today_usd,
+            coalesce(sum(coalesce(cost_usd,reserved_usd)),0) AS month_usd,
+            count(*) FILTER(WHERE cost_usd IS NULL) AS unsettled_requests
+            FROM llm_request WHERE created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'""")).fetchone()
+        runs=await (await conn.execute('''SELECT id,kind,state,outcome,search_family,config_hash,source_hash,dataset_hash,
+            summary,created_at,finished_at,error_type FROM research_run ORDER BY created_at DESC LIMIT 10''')).fetchall()
+        variants=await library(conn,20)
+        ideas=await (await conn.execute('SELECT id,title,mechanism_key,feature_family,universe,mechanism,created_at FROM alpha_idea ORDER BY created_at DESC LIMIT 20')).fetchall()
+        batches=await (await conn.execute('''SELECT b.id,b.starts_at,b.development_end,b.calendar_version,b.scope,
+            CASE WHEN b.calendar_version='fixed_v1' THEN b.validation_end ELSE validation.ends_at END AS validation_end,
+            CASE WHEN b.calendar_version='fixed_v1' THEN b.development_end ELSE validation.begins_at END AS validation_begins_at,
+            CASE WHEN b.calendar_version='fixed_v1' THEN b.holdout_end ELSE finalist.ends_at END AS holdout_end,
+            finalist.begins_at AS holdout_begins_at,validation.committed_at AS validation_frozen_at
+            FROM research_batch b LEFT JOIN validation_commitment validation ON validation.batch_id=b.id
+            LEFT JOIN finalist_commitment finalist ON finalist.batch_id=b.id ORDER BY b.created_at DESC LIMIT 5''')).fetchall()
+        finalists=await (await conn.execute('''SELECT c.id,c.batch_id,c.variant_id,c.source_run_id,c.config_hash,c.stage,
+            c.source_hash,c.begins_at,c.ends_at,c.committed_at,d.disclosed_at AS abandoned_at,
+            EXISTS(SELECT FROM evaluation_release p WHERE p.batch_id=c.batch_id AND p.stage=c.stage) AS released
+            FROM (SELECT f.*,'holdout' AS stage FROM finalist_commitment f UNION ALL
+                  SELECT v.*,'validation' AS stage FROM validation_commitment v) c
+            LEFT JOIN research_disclosure d ON (d.commitment_id=c.id OR d.validation_id=c.id)
+                AND d.kind IN ('abandoned_finalist','abandoned_validation')
+            ORDER BY c.committed_at DESC LIMIT 10''')).fetchall()
+        evaluations=await (await conn.execute('''SELECT p.run_id,p.batch_id,p.variant_id,p.stage,p.source_hash,p.config_hash,
+            p.outcome,p.published_at,(SELECT count(*) FROM evaluation_artifact a WHERE a.run_id=p.run_id) AS artifacts
+            FROM evaluation_release p ORDER BY p.published_at DESC LIMIT 10''')).fetchall()
+        review=await (await conn.execute('SELECT * FROM strategy_review ORDER BY week_start DESC LIMIT 1')).fetchone()
+        activity=await (await conn.execute('SELECT importance,service,message,created_at FROM activity_log ORDER BY id DESC LIMIT 10')).fetchall()
+    for run in runs:run['summary']=current_report(run['summary'])
+    now = datetime.now(timezone.utc)
+    for service in services:
+        age = (now-service["updated_at"]).total_seconds()
+        service["stale"] = (service["name"] in ("collector","chain_verifier") and age > 90) or (service["name"]=='snapshot_collector' and age>150) or (service["name"]=='discovery_reconciliation' and age>1200) or (service["name"] == "backup" and age > 129600)
+        if service['name'] in ('collection_integrity','collection_monitor'):
+            service['stale']=age< -5 or age>300
+    integrity=next((s for s in services if s['name']=='collection_integrity'),None)
+    data_readiness={'state':'unavailable','stale':True,'accepted_dates':[],'development_dates':[],
+        'days':[],'development_data_ready':False,'research_enabled':False,'trading_authorized':False}
+    if integrity:
+        data_readiness.update(integrity['details'],state=integrity['state'],stale=integrity['stale'])
+        if integrity['stale'] or integrity['state']!='ready':
+            data_readiness['development_data_ready']=False
+    return {"control": control, "services": services, "issues": issues, "counts": counts,
+            'data_readiness':data_readiness,
+            "spend":spend,'research_runs':runs,'evaluations':evaluations,'strategy_library':{'ideas':ideas,'variants':variants,'batches':batches,
+                'finalists':finalists,'latest_review':review,'qualified':0,'scope':'research_only','policy':load_policy(config).model_dump()},
+            'activity':activity,"as_of": now.isoformat(), "phase": "Development screens, portfolio replay and fixed comparison/stress studies; qualification pending; trading disabled",
+            "pnl": {"historical": None, "shadow": None, "funded": None}}
+
+
+def create_app(settings: Settings | None = None, pool=None) -> FastAPI:
+    settings = settings or get_settings()
+    pool = pool or make_pool(settings.database_dsn)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        await pool.open()
+        await pool.wait(timeout=5)
+        app.state.auth_limit = asyncio.Semaphore(2)
+        yield
+        await pool.close()
+
+    app = FastAPI(title="Peritus", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings
+    app.state.pool = pool
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[settings.dashboard_hostname, "localhost", "127.0.0.1"])
+
+    @app.middleware("http")
+    async def access(request: Request, call_next):
+        public = request.url.path == "/login" or request.url.path == "/healthz" or request.url.path.startswith("/static/")
+        # Loopback-only raw app; forwarded scheme is supplied by our local Caddy proxy.
+        if settings.secure_cookies and request.url.scheme != "https" and request.url.path != "/healthz":
+            return HTMLResponse("HTTPS is required.", status_code=400)
+        try:
+            if not public:
+                if not await resolve_session(request):
+                    if request.url.path.startswith("/api/"):
+                        return JSONResponse({"error": "authentication_required"}, status_code=401)
+                    return RedirectResponse("/login", status_code=303)
+            response = await call_next(request)
+        except (DatabaseError, PoolTimeout):
+            response = HTMLResponse("Peritus database is unavailable. No trading is enabled.", status_code=503)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+        return response
+
+    app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+
+    @app.get("/healthz")
+    async def health():
+        async with pool.connection() as conn:
+            await conn.execute("SELECT 1")
+        return {"status": "ok", "trading": "disabled"}
+
+    @app.get("/login", response_class=HTMLResponse)
+    async def login_page(request: Request):
+        if not settings.login_ready:
+            return HTMLResponse("Owner login is not configured. Public access is disabled.", status_code=503)
+        token = login_token(settings)
+        response = templates.TemplateResponse(request, "login.html", {"csrf": token, "error": None})
+        response.set_cookie(LOGIN_COOKIE, token, secure=settings.secure_cookies, httponly=True,
+                            samesite="strict", max_age=600, path="/login")
+        return response
+
+    @app.post("/login")
+    async def login(request: Request):
+        if not settings.login_ready:
+            return HTMLResponse("Owner login is not configured.", status_code=503)
+        form = await small_form(request)
+        csrf = str(form.get("csrf", ""))
+        if not valid_login_token(settings, request.cookies.get(LOGIN_COOKIE, ""), csrf):
+            return HTMLResponse("Invalid form token. Reload the login page.", status_code=403)
+        client = request.client.host if request.client else "unknown"
+        if not await allow_login(pool, settings, client):
+            return HTMLResponse("Too many login attempts. Try again in 15 minutes.", status_code=429,
+                                headers={"Retry-After": "900"})
+        username, password = str(form.get("username", "")), str(form.get("password", ""))
+        if len(username) > 128 or len(password) > 1024:
+            return HTMLResponse("Invalid credentials.", status_code=401)
+        async with app.state.auth_limit:
+            valid = await run_in_threadpool(valid_password, settings, username, password)
+        if not valid:
+            return templates.TemplateResponse(request, "login.html", {"csrf": csrf, "error": "Incorrect username or password."}, status_code=401)
+        token = secrets.token_urlsafe(48)
+        async with pool.connection() as conn:
+            await conn.execute("DELETE FROM dashboard_session WHERE expires_at < now() OR password_fingerprint<>%s", (fingerprint(settings),))
+            await conn.execute("""INSERT INTO dashboard_session(token_hash,password_fingerprint,expires_at)
+                VALUES(%s,%s,now()+(%s * interval '1 second'))""",
+                (digest(settings, token), fingerprint(settings), settings.policy["dashboard"]["absolute_seconds"]))
+        response = RedirectResponse("/", status_code=303)
+        response.delete_cookie(LOGIN_COOKIE, path="/login")
+        response.set_cookie(COOKIE, token, secure=settings.secure_cookies, httponly=True,
+                            samesite="strict", max_age=settings.policy["dashboard"]["absolute_seconds"], path="/")
+        return response
+
+    @app.post("/logout")
+    async def logout(request: Request):
+        token = request.cookies.get(COOKIE, "")
+        form = await small_form(request)
+        if not hmac.compare_digest(str(form.get("csrf", "")).encode(), digest(settings, "csrf:"+token).encode()):
+            return HTMLResponse("Invalid form token.", status_code=403)
+        async with pool.connection() as conn:
+            await conn.execute("DELETE FROM dashboard_session WHERE token_hash=%s", (digest(settings, token),))
+        response = RedirectResponse("/login", status_code=303)
+        response.delete_cookie(COOKIE, path="/")
+        return response
+
+    @app.get("/api/status")
+    async def status():
+        return await snapshot(pool,settings.config_file.parent)
+
+    async def page(request: Request, name: str,run_id=None):
+        data = await snapshot(pool,settings.config_file.parent)
+        selected=None
+        if run_id:
+            async with pool.connection() as conn:
+                selected=await (await conn.execute('SELECT * FROM research_run WHERE id=%s',(run_id,))).fetchone()
+            if selected is None:raise HTTPException(404,'Research run not found')
+            selected['summary']=current_report(selected['summary'])
+        return templates.TemplateResponse(request, "dashboard.html", {
+            "page": name, "data": data,'run':selected, "csrf": digest(settings, "csrf:"+request.cookies[COOKIE]),
+        })
+
+    @app.get("/", response_class=HTMLResponse)
+    async def overview(request: Request):
+        return await page(request, "overview")
+
+    @app.get("/research", response_class=HTMLResponse)
+    async def research(request: Request):
+        return await page(request, "research")
+
+    @app.get('/research/{run_id}',response_class=HTMLResponse)
+    async def research_run(request:Request,run_id:UUID):
+        return await page(request,'research',run_id)
+
+    @app.get('/reports/{run_id}/{name}')
+    async def report(run_id:UUID,name:str):
+        if name not in ('report.json','acceptance.json','manifest.json'):raise HTTPException(404,'Report not found')
+        async with pool.connection() as conn:
+            row=await (await conn.execute('''SELECT a.relative_path,a.sha256,a.byte_size FROM research_artifact a
+                JOIN research_run r ON r.id=a.run_id WHERE r.id=%s AND a.name=%s AND r.state='completed' ''',
+                (run_id,name))).fetchone()
+        if row is None:raise HTTPException(404,'Report not found')
+        def checked_report():
+            root=(settings.data_dir/'research/runs').resolve()
+            path=(settings.data_dir/row['relative_path']).resolve()
+            limit=64*1024**2 if name=='manifest.json' else 16*1024**2
+            if not path.is_relative_to(root) or not path.is_file() or row['byte_size']>limit:raise ValueError('Invalid report path/size')
+            with path.open('rb') as stream:
+                if path.stat().st_size!=row['byte_size'] or hashlib.file_digest(stream,'sha256').hexdigest()!=row['sha256']:
+                    raise ValueError('Report integrity failed')
+            return path
+        try:return FileResponse(await asyncio.to_thread(checked_report),media_type='application/json')
+        except (OSError,ValueError):raise HTTPException(503,'Report evidence is unavailable or failed integrity checks') from None
+
+    @app.get("/performance", response_class=HTMLResponse)
+    async def performance(request: Request):
+        return await page(request, "performance")
+
+    @app.get('/evaluation-reports/{run_id}/{name}')
+    async def evaluation_report(run_id:UUID,name:str):
+        if name not in ('report.json','acceptance.json','manifest.json'):raise HTTPException(404,'Report not found')
+        async with pool.connection() as conn:
+            row=await (await conn.execute('''SELECT a.relative_path,a.sha256,a.byte_size FROM evaluation_artifact a
+                JOIN evaluation_release p ON p.run_id=a.run_id WHERE a.run_id=%s AND a.name=%s''',(run_id,name))).fetchone()
+        if row is None:raise HTTPException(404,'Published report not available')
+        def checked():
+            root=(settings.data_dir/'research/evaluations').resolve()
+            path=(settings.data_dir/row['relative_path']).resolve()
+            limit=64*1024**2 if name=='manifest.json' else 16*1024**2
+            if not path.is_relative_to(root) or not path.is_file() or row['byte_size']>limit:raise ValueError('Invalid evaluation report')
+            with path.open('rb') as stream:
+                if path.stat().st_size!=row['byte_size'] or hashlib.file_digest(stream,'sha256').hexdigest()!=row['sha256']:raise ValueError('Report integrity failed')
+            return path
+        try:return FileResponse(await asyncio.to_thread(checked),media_type='application/json')
+        except (OSError,ValueError):raise HTTPException(503,'Published evaluation evidence failed integrity checks') from None
+
+    return app

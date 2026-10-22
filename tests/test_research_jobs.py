@@ -1,0 +1,456 @@
+import asyncio
+import copy
+from datetime import datetime,timedelta,timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import threading
+import uuid
+
+import psycopg
+from psycopg.rows import dict_row
+import pytest
+
+from peritus.db import make_pool
+from peritus.research import jobs,tools
+from peritus.research.files import checksum
+from peritus.research.registry import prepare
+from peritus.research.spec import ReplaySpec,StudySpec
+from peritus.research.job_fence import singleton,LOCK
+from test_private_evaluation import add_native
+from test_capture_boundary import install_grants,ROLE
+
+
+@pytest.fixture
+def job_settings(settings,monkeypatch):
+    # Real SQL/source/native-audit/sandbox paths; deployed OS identities are
+    # absent here and independently tested by boundary preflight regressions.
+    policy=copy.deepcopy(settings.policy);policy['collection']['local_disk_floor_bytes']=1024**2
+    monkeypatch.setattr(jobs,'check_boundary',lambda _: {'state':'passed'})
+    return settings.model_copy(update={'policy':policy})
+
+
+async def queued(settings,*,period='development',study=False):
+    model,name=(StudySpec,'momentum_stability.json') if study else (ReplaySpec,'momentum_replay.json')
+    spec=model.model_validate_json((Path('config/research')/name).read_text())
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            if period=='calibration':
+                # Existing recovery cases retain the historical contiguous-v1
+                # contract. The prospective calendar has its own passed-stage
+                # and noncontiguous recovery fixtures.
+                from peritus.research.registry import load_idea,register_idea,create_batch
+                from peritus.research.policy import load_policy
+                planned=datetime.now(timezone.utc)-timedelta(days=25)
+                idea=await register_idea(conn,load_idea(Path('config')))
+                await create_batch(conn,idea,(planned+timedelta(days=1)).date(),load_policy(),planned,calendar_version='fixed_v1')
+            candidate=await prepare(conn,settings,spec,now=datetime.now(timezone.utc)-timedelta(days=25))
+            if study:
+                from peritus.engine.study import reference_specs
+                for role,reference in reference_specs(spec).items():
+                    if role!='candidate':await prepare(conn,settings,reference)
+            batch=await (await conn.execute('SELECT * FROM research_batch WHERE id=%s',(candidate['batch_id'],))).fetchone()
+        await add_native(settings,{'begins_at':batch['starts_at']+timedelta(minutes=1)})
+        value=await tools.call(pool,settings,uuid.uuid4(),{'action':'submit_run','variant_id':str(candidate['variant_id']),
+            'batch_id':str(candidate['batch_id']),'period':period})
+    return uuid.UUID(value['data']['job_id']),candidate,batch
+
+
+def rows(settings):
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        return {table:conn.execute('SELECT * FROM '+table).fetchall() for table in (
+            'research_run_job','research_job_assignment','research_job_result','research_run','research_artifact','strategy_trial')}
+
+
+def forbidden(*args,**kwargs):raise AssertionError('Recovery must reuse original evidence without new catalog/audit/compute')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('period',['development','calibration'])
+@pytest.mark.parametrize('study',[False,True])
+async def test_queued_job_runs_its_original_source_and_publishes_one_anchored_research_only_result(job_settings,monkeypatch,period,study):
+    settings=job_settings;identity,_,batch=await queued(settings,period=period,study=study)
+    result=await jobs.work(settings,identity)
+    assert result['state']=='completed' and result['outcome']=='insufficient_evidence'
+    assert not result['trading_authorized'] and not result['qualification_eligible']
+    stored=rows(settings);job=stored['research_run_job'][0];assignment=stored['research_job_assignment'][0]
+    assert job['attempt']==1 and len(stored['research_run'])==len(stored['research_job_result'])==1
+    assert len(stored['research_artifact'])==7 and len(stored['strategy_trial'])==(5 if study else 1)
+    assert job['begins_at']==batch['starts_at'] and job['ends_at']==batch['development_end' if period=='development' else 'validation_end']
+    assert len(assignment['catalog']['records'])==1 and assignment['inputs']['source.tar.gz']['sha256']==job['source_hash']
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs,'catalog',forbidden);patch.setattr(jobs,'audit_input',forbidden);patch.setattr(jobs.run,'compute',forbidden)
+        assert await jobs.work(settings,identity)==result
+    for artifact in stored['research_artifact']:
+        assert checksum(settings.data_dir/artifact['relative_path'])==artifact['sha256']
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        control=conn.execute('SELECT * FROM control').fetchone()
+        assert control['execution_mode']=='disabled' and control['authorized_capital']==0
+
+
+@pytest.mark.asyncio
+async def test_technical_retry_reuses_one_catalog_input_packet_and_run_despite_later_arriving_data(job_settings,monkeypatch):
+    settings=job_settings;identity,_,batch=await queued(settings)
+    async def failed(*args,**kwargs):raise RuntimeError('Synthetic interrupted compute')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs.run,'compute',failed)
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    first=rows(settings);original=first['research_job_assignment'][0]
+    await add_native(settings,{'begins_at':batch['starts_at']+timedelta(minutes=2)})
+    monkeypatch.setattr(jobs,'catalog',forbidden);monkeypatch.setattr(jobs,'audit_input',forbidden)
+    result=await jobs.work(settings,identity);after=rows(settings)
+    assert result['state']=='completed' and after['research_run_job'][0]['attempt']==2
+    assert after['research_job_assignment'][0]==original and len(original['catalog']['records'])==1
+    assert first['research_run'][0]['id']==after['research_run'][0]['id'] and len(after['research_run'])==1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('sealed',[False,True])
+async def test_complete_output_or_sealed_result_recovers_publication_without_another_attempt_or_compute(job_settings,monkeypatch,sealed):
+    settings=job_settings;identity,_,_=await queued(settings)
+    async def failed(*args,**kwargs):raise RuntimeError('Synthetic crash at result publication boundary')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs,'publish' if sealed else 'seal',failed)
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    first=rows(settings);assert first['research_run_job'][0]['state']=='running'
+    assert len(first['research_job_result'])==int(sealed)
+    monkeypatch.setattr(jobs.run,'compute',forbidden);monkeypatch.setattr(jobs,'catalog',forbidden);monkeypatch.setattr(jobs,'audit_input',forbidden)
+    result=await jobs.work(settings,identity);after=rows(settings)
+    assert result['state']=='completed' and after['research_run_job'][0]['attempt']==1
+    assert len(after['research_run'])==len(after['research_job_result'])==1
+
+
+@pytest.mark.asyncio
+async def test_two_technical_attempts_exhaust_without_changing_original_inputs(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings);calls=[]
+    async def failed(*args,**kwargs):calls.append(1);raise RuntimeError('Synthetic worker interruption')
+    monkeypatch.setattr(jobs.run,'compute',failed)
+    for _ in range(2):
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    assert (await jobs.work(settings,identity))['reason']=='exhausted_or_invalid_evidence'
+    stored=rows(settings)
+    assert len(calls)==2 and stored['research_run_job'][0]['attempt']==2 and len(stored['research_job_assignment'])==1
+    assert len(stored['research_run'])==1 and not stored['research_job_result']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fault',['source','input','sealed_output'])
+async def test_corrupt_original_source_input_or_sealed_output_never_refreshes_or_recomputes(job_settings,monkeypatch,fault):
+    settings=job_settings;identity,_,_=await queued(settings)
+    async def failed(*args,**kwargs):raise RuntimeError('Synthetic stop before compute or publication')
+    if fault!='source':
+        with monkeypatch.context() as patch:
+            patch.setattr(jobs.run if fault=='input' else jobs,'compute' if fault=='input' else 'publish',failed)
+            with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    stored=rows(settings);job=stored['research_run_job'][0]
+    relative=job['source_path'] if fault=='source' else 'research/jobs/'+str(identity)+('/input/rounds.jsonl.gz' if fault=='input' else '/attempts/1/output/report.json')
+    damaged=settings.data_dir/relative;damaged.chmod(0o600);damaged.write_bytes(b'corrupted original bytes')
+    monkeypatch.setattr(jobs.run,'compute',forbidden);monkeypatch.setattr(jobs,'catalog',forbidden)
+    with pytest.raises(ValueError):await jobs.work(settings,identity)
+    assert rows(settings)['research_run_job'][0]['state']!='completed'
+    if fault!='sealed_output':
+        assert (await jobs.work(settings,identity))['reason']=='exhausted_or_invalid_evidence'
+
+
+@pytest.mark.asyncio
+async def test_missing_compact_input_is_recovered_only_against_original_hashes(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    async def failed(*args,**kwargs):raise RuntimeError('Synthetic first compute interruption')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs.run,'compute',failed)
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    before=rows(settings);packet=before['research_job_assignment'][0]
+    compact=settings.data_dir/'research/jobs'/str(identity)/'input/rounds.jsonl.gz';compact.unlink()
+    monkeypatch.setattr(jobs,'catalog',forbidden)
+    result=await jobs.work(settings,identity)
+    assert result['state']=='completed' and checksum(compact)==packet['inputs']['rounds.jsonl.gz']['sha256']
+    assert rows(settings)['research_job_assignment'][0]==packet
+
+
+@pytest.mark.asyncio
+async def test_sealed_result_survives_actual_dump_restore_and_publication_never_recomputes(job_settings,monkeypatch,tmp_path):
+    settings=job_settings;identity,_,_=await queued(settings)
+    async def failed(*args,**kwargs):raise RuntimeError('Synthetic pending publication')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs,'publish',failed)
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    before=rows(settings);dump=tmp_path/'job.dump'
+    subprocess.run(['pg_dump','--format=custom','--no-owner','--no-privileges','--dbname',settings.database_dsn,'--file',str(dump)],
+        check=True,capture_output=True,timeout=20)
+    with psycopg.connect(settings.database_dsn,autocommit=True) as conn:
+        assert conn.info.dbname=='peritus_test';conn.execute('DROP SCHEMA public CASCADE');conn.execute('CREATE SCHEMA public')
+    subprocess.run(['pg_restore','--exit-on-error','--no-owner','--no-privileges','--dbname',settings.database_dsn,str(dump)],
+        check=True,capture_output=True,timeout=20)
+    monkeypatch.setattr(jobs.run,'compute',forbidden);monkeypatch.setattr(jobs,'catalog',forbidden);monkeypatch.setattr(jobs,'audit_input',forbidden)
+    assert (await jobs.work(settings,identity))['state']=='completed'
+    after=rows(settings)
+    assert after['research_job_assignment']==before['research_job_assignment'] and after['research_job_result']==before['research_job_result']
+    assert after['research_run_job'][0]['attempt']==1
+    with psycopg.connect(settings.database_dsn) as conn:
+        sql=Path('deploy/restore-check.sh').read_text().split("<<'SQL'\n",1)[1].split('\nSQL\n',1)[0];conn.execute(sql)
+        with pytest.raises(psycopg.errors.RaiseException,match='guards are missing'):
+            with conn.transaction():conn.execute('ALTER TABLE research_job_result DISABLE TRIGGER research_job_result_guard');conn.execute(sql)
+
+
+@pytest.mark.parametrize('identity',['peritus_agent','peritus_research','peritus_lab','peritus_collector','peritus_check'])
+def test_private_assignments_and_sealed_outputs_revoke_stale_table_and_column_privileges(settings,identity):
+    with psycopg.connect(settings.database_dsn) as conn:
+        try:
+            conn.execute(f'GRANT USAGE ON SCHEMA public TO {ROLE}')
+            for table,column in (('research_job_assignment','catalog'),('research_job_result','report')):
+                conn.execute(f'GRANT SELECT,INSERT,UPDATE ON {table} TO {ROLE}')
+                conn.execute(f'GRANT SELECT({column}),UPDATE({column}) ON {table} TO {ROLE}')
+            install_grants(conn,identity);conn.execute(f'SET LOCAL ROLE {ROLE}')
+            for table,column in (('research_job_assignment','catalog'),('research_job_result','report')):
+                for query in (f'SELECT {column} FROM {table}',f'UPDATE {table} SET {column}={column}',f'INSERT INTO {table} DEFAULT VALUES'):
+                    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                        with conn.transaction():conn.execute(query)
+        finally:conn.rollback()
+
+
+@pytest.mark.asyncio
+async def test_original_catalog_input_and_sealed_result_are_permanent_and_cannot_become_financial_authority(job_settings,monkeypatch):
+    from psycopg.types.json import Jsonb
+    settings=job_settings;identity,_,_=await queued(settings);original=jobs.seal
+    async def inspected(guard,settings,job,spec,manifest,output):
+        report=jobs.read_json(output/'report.json');metadata=jobs.file_map(output,jobs.run.OUTPUTS)
+        for change in ({'trading_authorized':True},{'qualification_eligible':True},{'source_hash':'a'*64},{'execution_pnl':0}):
+            changed=report|change
+            with pytest.raises(psycopg.errors.RaiseException):
+                async with guard.connection.transaction():
+                    await guard.connection.execute('INSERT INTO research_job_result(job_id,run_id,report,report_hash,outputs,ordinal) VALUES(%s,%s,%s,%s,%s,%s)',
+                        (identity,job['run_id'],Jsonb(changed),jobs.digest(changed),Jsonb(metadata),job['attempt']))
+        return await original(guard,settings,job,spec,manifest,output)
+    async def pending(*args):raise RuntimeError('Synthetic pending publication')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs,'seal',inspected);patch.setattr(jobs,'publish',pending)
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    with psycopg.connect(settings.database_dsn) as conn:
+        for statement in ("UPDATE research_run_job SET state='technical_failure',error_code='WorkerFailure'",
+            "UPDATE research_job_assignment SET catalog='{}'",'DELETE FROM research_job_assignment',
+            'TRUNCATE research_job_result CASCADE',"UPDATE research_job_result SET report='{}'"):
+            with pytest.raises(psycopg.errors.RaiseException):
+                with conn.transaction():conn.execute(statement)
+
+
+def terminate_guard(settings):
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        assert conn.info.dbname=='peritus_test'
+        locked=conn.execute('''SELECT l.pid FROM pg_locks l JOIN pg_database d ON d.oid=l.database
+            WHERE d.datname='peritus_test' AND l.locktype='advisory' AND l.classid=0 AND l.objid=%s
+            AND l.objsubid=1 AND l.granted''',(LOCK,)).fetchall()
+        assert len(locked)==1
+        assert conn.execute('SELECT pg_terminate_backend(%s) AS killed',(locked[0]['pid'],)).fetchone()['killed']
+
+
+@pytest.mark.asyncio
+async def test_guard_connection_loss_during_original_input_audit_stops_thread_without_publication(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings);entered=threading.Event();exited=threading.Event()
+    def blocked(settings,job,assignment,spec,frozen,staging,stopped):
+        entered.set()
+        try:
+            if not stopped.wait(3):raise AssertionError('Fence loss did not stop native audit')
+            raise RuntimeError('Audit stopped after fence loss')
+        finally:exited.set()
+    monkeypatch.setattr(jobs,'audit_input',blocked)
+    task=asyncio.create_task(jobs.work(settings,identity))
+    assert await asyncio.to_thread(entered.wait,2)
+    terminate_guard(settings)
+    with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(task,3)
+    stored=rows(settings)
+    assert exited.is_set() and stored['research_run_job'][0]['state']=='running'
+    assert stored['research_job_assignment'][0]['inputs'] is None and not stored['research_run'] and not stored['research_artifact']
+    async with singleton(settings.database_dsn) as guard:assert guard is not None
+
+
+@pytest.mark.asyncio
+async def test_actual_compute_child_is_killed_on_guard_backend_loss_before_publication(job_settings,monkeypatch,tmp_path):
+    from test_frozen_source import project_copy
+    project=project_copy(tmp_path/'runtime');(project/'.venv').symlink_to(Path.cwd()/'.venv',target_is_directory=True)
+    engine=project/'src/peritus/engine/replay.py';engine.write_text('import time\ntime.sleep(5)\n'+engine.read_text())
+    settings=job_settings.model_copy(update={'config_file':project/'config/application.toml'})
+    identity,_,_=await queued(settings);entered=asyncio.Event();children=[];spawn=asyncio.create_subprocess_exec
+    async def watched_spawn(*args,**kwargs):
+        process=await spawn(*args,**kwargs);children.append(process);entered.set();return process
+    monkeypatch.setattr(jobs.run.asyncio,'create_subprocess_exec',watched_spawn)
+    task=asyncio.create_task(jobs.work(settings,identity));await asyncio.wait_for(entered.wait(),3)
+    terminate_guard(settings)
+    with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(task,3)
+    stored=rows(settings)
+    assert len(children)==1 and children[0].returncode is not None
+    assert stored['research_run_job'][0]['state']=='running' and stored['research_run'][0]['state']=='running'
+    assert not stored['research_job_result'] and not stored['research_artifact']
+    async with singleton(settings.database_dsn) as guard:assert guard is not None
+
+
+@pytest.mark.asyncio
+async def test_publication_backend_loss_rolls_back_all_artifacts_and_reuses_sealed_result(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings);entered=asyncio.Event()
+    execute=psycopg.AsyncConnection.execute
+    async def interrupted(self,query,*args,**kwargs):
+        value=await execute(self,query,*args,**kwargs)
+        if isinstance(query,str) and query.startswith('INSERT INTO research_artifact('):
+            entered.set();await asyncio.Event().wait()
+        return value
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.AsyncConnection,'execute',interrupted)
+        task=asyncio.create_task(jobs.work(settings,identity));await asyncio.wait_for(entered.wait(),3)
+        terminate_guard(settings)
+        with pytest.raises((asyncio.CancelledError,psycopg.OperationalError)):await asyncio.wait_for(task,3)
+    stored=rows(settings)
+    assert stored['research_run_job'][0]['state']=='running' and stored['research_run'][0]['state']=='running'
+    assert len(stored['research_job_result'])==1 and not stored['research_artifact']
+    monkeypatch.setattr(jobs.run,'compute',forbidden);monkeypatch.setattr(jobs,'catalog',forbidden)
+    assert (await jobs.work(settings,identity))['state']=='completed'
+    assert rows(settings)['research_run_job'][0]['attempt']==1
+
+
+@pytest.mark.asyncio
+async def test_surviving_catalog_file_is_adopted_after_assignment_insert_interruption(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings);execute=psycopg.AsyncConnection.execute
+    async def interrupted(self,query,*args,**kwargs):
+        if isinstance(query,str) and 'INSERT INTO research_job_assignment(' in query:raise OSError('Synthetic assignment insert interruption')
+        return await execute(self,query,*args,**kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.AsyncConnection,'execute',interrupted)
+        with pytest.raises(OSError):await jobs.work(settings,identity)
+    original=settings.data_dir/'research/jobs'/str(identity)/'catalog.json';identity_hash=checksum(original)
+    assert not rows(settings)['research_job_assignment']
+    monkeypatch.setattr(jobs,'catalog',forbidden)
+    assert (await jobs.work(settings,identity))['state']=='completed' and checksum(original)==identity_hash
+
+
+@pytest.mark.asyncio
+async def test_independent_research_fence_excludes_worker_until_released(job_settings):
+    settings=job_settings;identity,_,_=await queued(settings)
+    async with singleton(settings.database_dsn) as first:
+        assert first is not None
+        assert (await jobs.work(settings,identity))=={'state':'waiting','reason':'research_or_retention_active'}
+        assert rows(settings)['research_run_job'][0]['attempt']==0
+    assert (await jobs.work(settings,identity))['state']=='completed'
+
+
+@pytest.mark.asyncio
+async def test_expected_sql_refusal_does_not_lose_fence_during_rollback_but_backend_loss_still_cancels(settings):
+    # Hold the expected failed transaction across multiple watchdog ticks.
+    # Its advisory lock survives SQL rejection; terminating that backend does
+    # not. Exercise both while the foreground is deliberately idle in INERROR.
+    for terminate in (False,True):
+        async def owner():
+            async with singleton(settings.database_dsn) as guard:
+                with pytest.raises(psycopg.errors.DivisionByZero):
+                    async with guard.connection.transaction():
+                        try:await guard.connection.execute('SELECT 1/0')
+                        except psycopg.errors.DivisionByZero:
+                            await asyncio.sleep(.6)
+                            assert not guard.lost
+                            if terminate:
+                                terminate_guard(settings)
+                                await asyncio.Event().wait()
+                            raise
+                await guard.check()
+                assert not guard.lost
+        if terminate:
+            with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(owner(),3)
+        else:await asyncio.wait_for(owner(),3)
+
+
+@pytest.mark.asyncio
+async def test_worker_uses_actual_evaluator_permissions_without_table_owner_rights(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.info.dbname=='peritus_test'
+        conn.execute(f'GRANT USAGE ON SCHEMA public TO {ROLE}');install_grants(conn,'peritus_evaluator')
+    connect=psycopg.AsyncConnection.connect
+    async def restricted(*args,**kwargs):
+        connection=await connect(*args,**kwargs)
+        await connection.execute(f'SET ROLE {ROLE}');await connection.commit()
+        return connection
+    monkeypatch.setattr(psycopg.AsyncConnection,'connect',restricted)
+    assert (await jobs.work(settings,identity))['state']=='completed'
+
+
+@pytest.mark.asyncio
+async def test_completed_output_priority_prevents_manual_research_overwriting_unfinished_job(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    async def failed(*args):raise RuntimeError('Synthetic pending delivery')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs,'publish',failed)
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    monkeypatch.setattr(jobs.run,'catalog',forbidden)
+    assert await jobs.run.replay(settings)=={'skipped':'queued_job_recovery_required'}
+    async with make_pool(settings.database_dsn) as pool:
+        value=await tools.call(pool,settings,uuid.uuid4(),{'action':'read_job','job_id':str(identity)})
+        assert value['data']['phase']=='publication_pending'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fault',['catalog_hash','result_hash','publication_symlink'])
+async def test_corrupt_catalog_sealed_identity_or_published_path_does_not_trigger_compute(job_settings,monkeypatch,tmp_path,fault):
+    settings=job_settings;identity,_,_=await queued(settings)
+    async def failed(*args):raise RuntimeError('Synthetic pending publication')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs,'publish',failed)
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    if fault=='publication_symlink':
+        run_id=rows(settings)['research_run_job'][0]['run_id']
+        destination=settings.data_dir/'research/runs'/str(run_id);destination.parent.mkdir(exist_ok=True)
+        outside=tmp_path/'outside';outside.mkdir();destination.symlink_to(outside,target_is_directory=True)
+    else:
+        table,trigger,column=('research_job_assignment','research_job_assignment_guard','catalog_hash') if fault=='catalog_hash' else (
+            'research_job_result','research_job_result_permanent','report_hash')
+        with psycopg.connect(settings.database_dsn) as conn:
+            assert conn.info.dbname=='peritus_test';conn.execute(f'ALTER TABLE {table} DISABLE TRIGGER {trigger}')
+            try:conn.execute(f'UPDATE {table} SET {column}=%s',('0'*64,))
+            finally:conn.execute(f'ALTER TABLE {table} ENABLE TRIGGER {trigger}')
+    monkeypatch.setattr(jobs.run,'compute',forbidden);monkeypatch.setattr(jobs,'catalog',forbidden)
+    with pytest.raises(ValueError):await jobs.work(settings,identity)
+    assert rows(settings)['research_run_job'][0]['state']=='running'
+
+
+@pytest.mark.asyncio
+async def test_future_window_and_unhealthy_capture_do_not_consume_an_attempt(job_settings):
+    from test_research_tools import registration
+    settings=job_settings
+    async with make_pool(settings.database_dsn) as pool:
+        candidate=(await tools.call(pool,settings,uuid.uuid4(),registration()))['data']
+        request=await tools.call(pool,settings,uuid.uuid4(),{'action':'submit_run','variant_id':candidate['variant_id'],'batch_id':candidate['batch_id']})
+    identity=uuid.UUID(request['data']['job_id'])
+    assert (await jobs.work(settings,identity))['reason']=='anchored_period_unsettled'
+    assert rows(settings)['research_run_job'][0]['attempt']==0
+
+
+@pytest.mark.asyncio
+async def test_unhealthy_capture_and_unfinished_assigned_job_take_priority_over_new_work(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    with psycopg.connect(settings.database_dsn) as conn:conn.execute("UPDATE service_status SET state='unavailable' WHERE name='snapshot_collector'")
+    with pytest.raises(RuntimeError,match='capture health'):await jobs.work(settings,identity)
+    assert rows(settings)['research_run_job'][0]['attempt']==0
+    with psycopg.connect(settings.database_dsn) as conn:conn.execute("UPDATE service_status SET state='observing',updated_at=now() WHERE name='snapshot_collector'")
+    async def failed(*args,**kwargs):raise RuntimeError('Synthetic interrupted original task')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs.run,'compute',failed)
+        with pytest.raises(RuntimeError):await jobs.work(settings,identity)
+    async with make_pool(settings.database_dsn) as pool:
+        from test_research_tools import registration
+        candidate=(await tools.call(pool,settings,uuid.uuid4(),registration(top_n=2)))['data']
+        new=await tools.call(pool,settings,uuid.uuid4(),{'action':'submit_run','variant_id':candidate['variant_id'],'batch_id':candidate['batch_id']})
+    assert (await jobs.work(settings))['job_id']==str(identity)
+    stored=rows(settings)['research_run_job']
+    assert next(row for row in stored if str(row['id'])==new['data']['job_id'])['state']=='queued'
+
+
+@pytest.mark.asyncio
+async def test_private_service_umask_keeps_original_packet_private_and_published_development_group_readable(job_settings):
+    settings=job_settings;identity,_,_=await queued(settings)
+    original_mask=os.umask(0o077)
+    try:result=await jobs.work(settings,identity)
+    finally:os.umask(original_mask)
+    private=settings.data_dir/'research/jobs'/str(identity)
+    assert private.stat().st_mode&0o077==0 and (private/'input').stat().st_mode&0o077==0
+    published=settings.data_dir/'research/runs'/result['run_id']
+    for value in (published.parent,published,published/'input',published/'output'):
+        assert value.stat().st_mode&0o2777==0o2750
+    for artifact in rows(settings)['research_artifact']:
+        assert (settings.data_dir/artifact['relative_path']).stat().st_mode&0o777==0o440

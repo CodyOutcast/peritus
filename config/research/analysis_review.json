@@ -1,0 +1,45 @@
+{
+  "reviewed_on": "2026-10-21",
+  "version": "book_attribution_time_blocks_v1",
+  "sources": {
+    "circular_bootstrap": {
+      "url": "https://bashtage.github.io/arch/bootstrap/generated/arch.bootstrap.CircularBlockBootstrap.html",
+      "sha256": "3d2459b7253efe2fdea9ea31bed3625ca376a86ef2b019edf23a1bd50a5b4fa6",
+      "reference_release": "arch 8.0.0"
+    }
+  },
+  "implementation": "Reviewed local integer-money analysis; arch is a method reference, not a new dependency.",
+  "policy": {
+    "version": "book_attribution_time_blocks_v1",
+    "block_days": 2,
+    "minimum_complete_days": 20,
+    "resamples": 32768,
+    "seed": "peritus-paired-circular-v1",
+    "family_error_bps": 500,
+    "family_size": 30,
+    "endpoints": [
+      "cash",
+      "simple_momentum",
+      "uniform_top_n"
+    ],
+    "method": "paired circular block percentile intervals for mean daily account-denominated P&L/excess",
+    "family_rule": "Bonferroni across three baseline endpoints and ten configurations; stresses are descriptive only.",
+    "scope": "Exploratory approximation conditional on the frozen development model; no qualification or guaranteed coverage.",
+    "limitations": [
+      "Two-day blocks assume sufficiently stationary weak dependence; longer dependence and regime changes can invalidate coverage.",
+      "Resampling preserves paired book/cross-section aggregates, not a new execution path; it does not rerun orders.",
+      "Incomplete days, capture gaps and mismatched endpoint clocks suppress intervals; unfavorable days are never selectively dropped.",
+      "Twenty complete days is an analysis sufficiency floor, not a new funded waiting period or a claim of independent days.",
+      "Adjustment covers only the declared batch family; related unregistered/adaptive searches require separate review."
+    ]
+  },
+  "assumptions": {
+    "attribution": "USDC wallet cashflows plus conservative terminal recovery, including all landed rejection costs, rent and unclosed inventory. Cashflow and entry-notional-time totals reconcile to each simulated book.",
+    "creator_identity": "Authenticated pool coin_creator at first landed entry attempt. Missing/default identities remain unknown per order; this field does not prove creator or beneficial-owner independence.",
+    "sensitivity": "Subtract only positive top-one/top-three contributions from the fixed recorded book. No portfolio rerun, reinvestment or order selection changes.",
+    "boundaries": "First observed NAV within the frozen freshness limit after each UTC midnight. Actual paired clocks are retained; gaps, unavailable currency marks, mismatched/missing day boundaries and short samples suppress uncertainty intervals.",
+    "sampling": "All baseline endpoints share identical circular adjacent-two-day resamples of whole-book NAV increments, preserving cross-section/book pairing. Thirty nominal tests conservatively cover three baseline endpoints times the ten-configuration batch allowance.",
+    "sufficiency": "The fixed twenty-complete-day analysis floor is a reviewed modeling choice, not a statistically guaranteed threshold or an added wait before funded activation. Current at-most-seven-day development tools correctly have no numeric intervals.",
+    "qualification": "No new promotion, ready-queue, signer, capital or sealed-data authority. Approximate intervals and arithmetic concentration alone cannot qualify a strategy."
+  }
+}

@@ -1,0 +1,37 @@
+[Unit]
+Description=Peritus manual bounded development comparison and stress study
+After=postgresql@18-main.service
+Requires=postgresql@18-main.service
+PartOf=postgresql@18-main.service
+
+[Service]
+Type=oneshot
+User=peritus_evaluator
+Group=peritus_data
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/evaluate.env
+Environment=PYTHONDONTWRITEBYTECODE=1 POLARS_MAX_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ExecStart=/opt/peritus/app/.venv/bin/peritus study
+UMask=0027
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=100%
+MemoryMax=768M
+TasksMax=32
+TimeoutStartSec=900
+TimeoutStopSec=20
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/peritus/research
+# Do not mask host /proc subtrees here: that prevents an unprivileged
+# Bubblewrap PID namespace from mounting its own /proc. The worker gets a
+# fresh /proc and no host /sys; this user has no host kernel capabilities.
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+# Bubblewrap needs route/interface sockets to initialize its isolated loopback.
+# PrivateNetwork and --unshare-all still remove host network access.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET

@@ -1,0 +1,404 @@
+"""Serial original-input research jobs. Trusted evaluator only; no model I/O."""
+import asyncio
+from datetime import datetime,timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import threading
+import uuid
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from peritus.data.solana import Decoder
+from peritus.db import make_pool
+from peritus.operations.boundary import check as check_boundary
+from peritus.operations.records import issue,resolve,status
+from peritus.operations.job_archive import register as archive_register
+from peritus.research import run
+from peritus.research.dataset import catalog,freeze,stamp
+from peritus.research.evaluate import audit_compatible,durable,file_map,verify_files,fsync_dir
+from peritus.research.files import canonical,checksum,write_json
+from peritus.research.job_fence import singleton
+from peritus.research.policy import load_policy
+from peritus.research.spec import ReplaySpec,StudySpec
+from peritus.research.tools import json_value
+from peritus.research.calendar import batch_windows,windows
+
+CATALOG_LIMIT=128*1024**2
+PACKET_HEADROOM=768*1024**2  # bounded source/manifest/output copies and DB/filesystem overhead
+RETRYABLE=('Interrupted','WorkerFailure','ResourcePreempted')
+INVALID=(ValueError,KeyError,psycopg.errors.CheckViolation,psycopg.errors.RaiseException,psycopg.errors.ForeignKeyViolation)
+
+
+def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def validate_assignment(job,row):
+    value=row['catalog']
+    if (digest(value)!=row['catalog_hash'] or len(canonical(value))!=row['catalog_byte_size']
+        or value.get('version')!=('queued_development_catalog_v2' if job['calendar_version']=='prospective_v2' else 'queued_development_catalog_v1') or value.get('job_id')!=str(job['id'])
+        or value.get('source_hash')!=job['source_hash'] or value.get('config_hash')!=job['config_hash']
+        or value.get('period')!=job['period'] or stamp(value['begins_at'])!=job['begins_at'] or stamp(value['ends_at'])!=job['ends_at']):
+        raise ValueError('Original job catalog checksum or scope changed')
+    assigned=windows(value['evidence_windows'],336 if job['period']=='development' else 504) if value['version']=='queued_development_catalog_v2' else None
+    if assigned and (assigned[0]['begins_at']!=job['begins_at'] or assigned[-1]['ends_at']!=job['ends_at']):
+        raise ValueError('Original catalog intervals differ from the job')
+    for record in value['records']:
+        if not job['begins_at']<=stamp(record['due_at'])<job['ends_at'] or stamp(record['decided_at'])>=job['ends_at']:
+            raise ValueError('Original catalog escapes its anchored period')
+        if assigned and not any(
+            w['begins_at']<=stamp(record['due_at'])<w['ends_at'] and stamp(record['decided_at'])<w['ends_at']
+            for w in assigned):
+            raise ValueError('Original catalog includes an intervening gap')
+
+
+def path(settings,relative):
+    root=settings.data_dir.resolve();value=settings.data_dir/relative
+    if not value.resolve().is_relative_to(root):raise ValueError('Job artifact path escapes data directory')
+    for part in (value,*value.parents):
+        if part==settings.data_dir:break
+        if part.is_symlink():raise ValueError('Job artifact symlink refused')
+    return value
+
+
+def directory(settings,relative):
+    value=path(settings,relative)
+    missing=[part for part in (value,*value.parents) if part!=settings.data_dir and part.is_relative_to(settings.data_dir) and not part.exists()]
+    for part in reversed(missing):part.mkdir(mode=0o700);fsync_dir(part.parent)
+    return value
+
+
+def read_json(file,limit=16*1024**2):
+    if file.is_symlink() or not file.is_file() or file.stat().st_size>limit:raise ValueError('Job JSON path/size rejected')
+    def unique(pairs):
+        value={}
+        for key,item in pairs:
+            if key in value:raise ValueError('Ambiguous job JSON')
+            value[key]=item
+        return value
+    def invalid(_):raise ValueError('Nonfinite job JSON')
+    value=json.loads(file.read_text(),object_pairs_hook=unique,parse_constant=invalid)
+    if not isinstance(value,dict):raise ValueError('Job JSON object required')
+    return value
+
+
+async def threaded(function,pool,guard,settings,stopped,*args):
+    task=asyncio.create_task(asyncio.to_thread(function,*args))
+    try:return await run.wait_task(task,pool,guard,'Auditing the original queued research packet.',{'stage':'job_input'},settings)
+    finally:
+        if not task.done():stopped.set()
+        while not task.done():
+            try:await asyncio.shield(task)
+            except asyncio.CancelledError:continue
+            except Exception:break
+        if not task.cancelled():task.exception()
+
+
+async def health(guard,settings):
+    run.check_resources(settings)
+    row=await (await guard.execute("SELECT state,updated_at FROM service_status WHERE name='snapshot_collector'")).fetchone()
+    if not row or row['state']!='observing' or (datetime.now(timezone.utc)-row['updated_at']).total_seconds()>150:
+        raise RuntimeError('Research waits for live capture health')
+
+
+async def load_job(conn,identity):
+    return await (await conn.execute('''SELECT j.*,v.config,b.policy_hash,b.calendar_version FROM research_run_job j
+        JOIN strategy_variant v ON v.id=j.variant_id JOIN research_batch b ON b.id=j.batch_id WHERE j.id=%s''',(identity,))).fetchone()
+
+
+async def original_assignment(pool,guard,settings,job):
+    conn=guard.connection
+    row=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+    if row:
+        validate_assignment(job,row)
+        return row
+    base=directory(settings,'research/jobs/'+str(job['id']))
+    assignment=path(settings,'research/jobs/'+str(job['id'])+'/catalog.json')
+    if assignment.exists():
+        value=read_json(assignment,CATALOG_LIMIT)
+    else:
+        hours=336 if job['period']=='development' else 504
+        actual={}
+        if job['calendar_version']=='prospective_v2':
+            actual={'evidence_windows':await batch_windows(conn,job['batch_id'],job['period'])}
+        records,gaps=await catalog(pool,hours,**(actual or {'period_start':job['begins_at'],'period_end':job['ends_at']}))
+        value=json_value({'version':'queued_development_catalog_v2' if actual else 'queued_development_catalog_v1','job_id':job['id'],'period':job['period'],
+            'begins_at':job['begins_at'],'ends_at':job['ends_at'],'source_hash':job['source_hash'],
+            'config_hash':job['config_hash'],'records':records,'gaps':gaps,**actual})
+        if len(canonical(value))>CATALOG_LIMIT:raise ValueError('Original job catalog exceeds bound')
+        # Atomic rename is the assignment point even if the later DB insert
+        # crashes. A surviving packet is verified/adopted, never refreshed.
+        with tempfile.TemporaryDirectory(prefix='.catalog-',dir=base) as scratch:
+            temporary=Path(scratch)/'catalog.json';write_json(temporary,value)
+            os.replace(temporary,assignment);fsync_dir(base)
+    await guard.check()
+    async with conn.transaction():
+        await conn.execute('''INSERT INTO research_job_assignment(job_id,catalog,catalog_hash,catalog_byte_size)
+            VALUES(%s,%s,%s,%s)''',(job['id'],Jsonb(value),digest(value),len(canonical(value))))
+        await archive_register(conn,settings,job['id'],'assignment',('catalog.json',))
+    return await original_assignment(pool,guard,settings,job)
+
+
+def audit_input(settings,job,assignment,spec,frozen,staging,stopped):
+    project=settings.config_file.parent.parent.resolve();audit_compatible(project,frozen)
+    floor=settings.policy['collection']['local_disk_floor_bytes']
+    # Reserve room for original, transport and public copies of the compressed
+    # packet. Observe actual compression; never shorten the assigned catalog.
+    maximum_compressed=(shutil.disk_usage(settings.data_dir).free-floor-PACKET_HEADROOM)//3
+    if maximum_compressed<=0:raise RuntimeError('Original input audit waits for disk headroom')
+    write_json(staging/'spec.json',spec.model_dump())
+    shutil.copyfile(path(settings,job['source_path']),staging/'source.tar.gz')
+    records=[row|{'due_at':stamp(row['due_at']),'decided_at':stamp(row['decided_at'])} for row in assignment['catalog']['records']]
+    def progress(_):
+        if stopped.is_set():raise RuntimeError('Original input audit preempted')
+        compact=staging/'rounds.jsonl.gz';size=compact.stat().st_size if compact.exists() else 0
+        if size>maximum_compressed or shutil.disk_usage(settings.data_dir).free<floor+PACKET_HEADROOM+2*size:
+            raise RuntimeError('Original input audit waits for disk headroom')
+    return freeze(settings.data_dir,records,assignment['catalog']['gaps'],staging,Decoder(frozen/'config'),job['source_hash'],progress=progress,
+        evidence_windows=assignment['catalog'].get('evidence_windows'))
+
+
+async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped):
+    relative='research/jobs/'+str(job['id']);base=directory(settings,relative)
+    original=path(settings,relative+'/input')
+    expected=assignment['inputs']
+    missing=[]
+    if expected:
+        for name,identity in expected.items():
+            file=path(settings,relative+'/input/'+name)
+            if file.exists():verify_files(original,{name:identity})
+            else:missing.append(name)
+    if not original.exists() or missing:
+        with tempfile.TemporaryDirectory(prefix='.input-',dir=base) as scratch:
+            staging=Path(scratch)/'input';staging.mkdir(mode=0o700)
+            await threaded(audit_input,pool,guard,settings,stopped,settings,job,assignment,spec,frozen,staging,stopped)
+            metadata=file_map(staging,run.INPUTS)
+            if expected and metadata!=expected:raise ValueError('Recovered job inputs differ from the original packet')
+            durable(staging);await guard.check()
+            if not original.exists():os.replace(staging,original);fsync_dir(base)
+            else:
+                for name in missing:os.replace(staging/name,original/name)
+                durable(original);fsync_dir(base)
+    metadata=file_map(original,run.INPUTS);manifest=read_json(original/'manifest.json')
+    if checksum(original/'source.tar.gz')!=job['source_hash'] or read_json(original/'spec.json')!=spec.model_dump():
+        raise ValueError('Original input source/configuration differs')
+    unsigned=manifest.copy();identity=unsigned.pop('dataset_hash')
+    if digest(unsigned)!=identity or manifest.get('source_hash')!=job['source_hash'] or checksum(original/'rounds.jsonl.gz')!=manifest['rounds_sha256']:
+        raise ValueError('Original input dataset checksum differs')
+    if expected:
+        if expected!=metadata or assignment['dataset_hash']!=identity:raise ValueError('Original input identity changed')
+    else:
+        await guard.check()
+        async with guard.connection.transaction():
+            await guard.connection.execute('UPDATE research_job_assignment SET dataset_hash=%s,inputs=%s WHERE job_id=%s',
+                (identity,Jsonb(metadata),job['id']))
+            await archive_register(guard.connection,settings,job['id'],'input',run.INPUTS)
+    return original,manifest,metadata
+
+
+async def bind_run(guard,settings,job,spec,manifest):
+    kind=spec.kind
+    identity=digest({'kind':kind,'dataset':manifest['dataset_hash'],'config':spec.digest,'source':job['source_hash']})
+    run_id=uuid.uuid5(run.NAMESPACE,identity)
+    if job['run_id'] is not None and job['run_id']!=run_id:raise ValueError('Job cannot change its assigned result')
+    conn=guard.connection;await guard.check()
+    async with conn.transaction():
+        existing=await (await conn.execute('SELECT * FROM research_run WHERE id=%s',(run_id,))).fetchone()
+        if existing:
+            if (existing['identity_hash']!=identity or existing['variant_id']!=job['variant_id'] or existing['batch_id']!=job['batch_id']
+                or existing['source_hash']!=job['source_hash'] or existing['config_hash']!=job['config_hash']):
+                raise ValueError('Existing research result conflicts with original job')
+            if existing['state']=='technical_failure':
+                await conn.execute("UPDATE research_run SET state='running',error_type=NULL,finished_at=NULL WHERE id=%s",(run_id,))
+        else:
+            await conn.execute('''INSERT INTO research_run(id,identity_hash,kind,state,search_family,config_hash,source_hash,dataset_hash,
+                relative_path,config,variant_id,batch_id) VALUES(%s,%s,%s,'running',%s,%s,%s,%s,%s,%s,%s,%s)''',
+                (run_id,identity,kind,spec.name,spec.digest,job['source_hash'],manifest['dataset_hash'],
+                    'research/runs/'+str(run_id),Jsonb(spec.model_dump()),job['variant_id'],job['batch_id']))
+        if job['run_id'] is None:await conn.execute('UPDATE research_run_job SET run_id=%s WHERE id=%s',(run_id,job['id']))
+        if isinstance(spec,StudySpec):
+            from peritus.engine.study import reference_specs
+            for role,reference in reference_specs(spec).items():
+                if role=='candidate':continue
+                counted=await (await conn.execute('''SELECT v.id FROM strategy_variant v JOIN strategy_trial t ON t.variant_id=v.id
+                    WHERE v.config_hash=%s AND t.batch_id=%s''',(reference.digest,job['batch_id']))).fetchone()
+                if not counted:raise ValueError('Queued study lacks a mandatory counted reference')
+                await conn.execute('INSERT INTO research_run_reference(run_id,role,variant_id) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING',
+                    (run_id,role,counted['id']))
+    return run_id
+
+
+async def seal(guard,settings,job,spec,manifest,output):
+    metadata=file_map(output,run.OUTPUTS);report=read_json(output/'report.json')
+    run.validate_report(report,spec,manifest,job['source_hash'],spec.kind)
+    if report.get('qualification_eligible') is not False:raise ValueError('Job cannot qualify financial evidence')
+    durable(output);fsync_dir(output.parent);await guard.check()
+    async with guard.connection.transaction():
+        await guard.connection.execute('''INSERT INTO research_job_result(job_id,run_id,report,report_hash,outputs,ordinal)
+            VALUES(%s,%s,%s,%s,%s,%s)''',(job['id'],job['run_id'],Jsonb(report),digest(report),Jsonb(metadata),job['attempt']))
+        await archive_register(guard.connection,settings,job['id'],'output',run.OUTPUTS)
+
+
+async def publish(guard,settings,job,assignment,result):
+    if job['state']!='completed':await health(guard,settings)
+    validate_assignment(job,assignment)
+    base='research/jobs/'+str(job['id']);original=path(settings,base+'/input')
+    output=path(settings,base+'/attempts/'+str(result['ordinal'])+'/output')
+    verify_files(original,assignment['inputs']);verify_files(output,result['outputs'])
+    report=read_json(output/'report.json')
+    if report!=result['report'] or digest(report)!=result['report_hash']:raise ValueError('Sealed report changed')
+    manifest=read_json(original/'manifest.json')
+    spec=(StudySpec if job['config']['kind']=='replay_study' else ReplaySpec).model_validate(job['config'])
+    run.validate_report(report,spec,manifest,job['source_hash'],spec.kind)
+    destination=path(settings,'research/runs/'+str(result['run_id']))
+    # The service uses a private umask. Published development evidence needs
+    # the existing peritus_data group traversal/read boundary explicitly.
+    directory(settings,'research/runs').chmod(0o2750)
+    if not destination.exists():
+        run.check_resources(settings)
+        needed=sum(item['byte_size'] for item in [*assignment['inputs'].values(),*result['outputs'].values()])
+        if shutil.disk_usage(settings.data_dir).free<needed+settings.policy['collection']['local_disk_floor_bytes']:
+            raise RuntimeError('Publication waits for disk headroom')
+        with tempfile.TemporaryDirectory(prefix='.job-publish-',dir=destination.parent) as scratch:
+            staged=Path(scratch)/'run';staged.mkdir(mode=0o750);staged.chmod(0o2750)
+            for folder,names,source in (('input',run.INPUTS,original),('output',run.OUTPUTS,output)):
+                target=staged/folder;target.mkdir(mode=0o750);target.chmod(0o2750)
+                for name in names:shutil.copyfile(source/name,target/name);(target/name).chmod(0o440)
+            verify_files(staged/'input',assignment['inputs']);verify_files(staged/'output',result['outputs'])
+            durable(staged);await guard.check();os.replace(staged,destination);fsync_dir(destination.parent)
+    path(settings,str(destination.relative_to(settings.data_dir)))
+    for folder,metadata in (('input',assignment['inputs']),('output',result['outputs'])):
+        verify_files(path(settings,str((destination/folder).relative_to(settings.data_dir))),metadata)
+    if job['state']!='completed':await health(guard,settings)
+    await guard.check();conn=guard.connection
+    # Publication runs on the SAME backend holding the singleton. Connection
+    # loss rolls back this whole transaction; no separate lease/fencing protocol.
+    async with conn.transaction():
+        for folder,metadata in (('input',assignment['inputs']),('output',result['outputs'])):
+            for name,item in metadata.items():
+                relative=str((destination/folder/name).relative_to(settings.data_dir))
+                old=await (await conn.execute('SELECT * FROM research_artifact WHERE run_id=%s AND name=%s',(result['run_id'],name))).fetchone()
+                if old and (old['sha256']!=item['sha256'] or old['byte_size']!=item['byte_size'] or old['relative_path']!=relative):
+                    raise ValueError('Published job artifact conflicts')
+                await conn.execute('INSERT INTO research_artifact(run_id,name,relative_path,sha256,byte_size) VALUES(%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',
+                    (result['run_id'],name,relative,item['sha256'],item['byte_size']))
+        row=await (await conn.execute('SELECT * FROM research_run WHERE id=%s',(result['run_id'],))).fetchone()
+        summary={{'portfolio_replay':'replay','replay_study':'study'}[spec.kind]:report['summary'],'data':manifest['acceptance']}
+        if row['state']=='completed':
+            if row['summary']!=summary or row['outcome']!=report['outcome']:raise ValueError('Published result conflicts with sealed output')
+        else:await conn.execute("UPDATE research_run SET state='completed',summary=%s,outcome=%s,finished_at=now(),error_type=NULL WHERE id=%s",
+            (Jsonb(summary),report['outcome'],result['run_id']))
+        if job['state']!='completed':await conn.execute("UPDATE research_run_job SET state='completed' WHERE id=%s",(job['id'],))
+    return {'job_id':str(job['id']),'run_id':str(result['run_id']),'state':'completed','outcome':report['outcome'],
+        'trading_authorized':False,'qualification_eligible':False}
+
+
+async def completed(guard,settings,job,assignment,result):
+    """Small published receipt remains usable after verified bulk cache expiry."""
+    validate_assignment(job,assignment)
+    report=result['report']
+    if (digest(report)!=result['report_hash'] or report.get('source_hash')!=job['source_hash']
+        or report.get('config_hash')!=job['config_hash'] or report.get('dataset_hash')!=assignment['dataset_hash']
+        or report.get('trading_authorized') is not False or report.get('qualification_eligible') is not False
+        or report.get('execution_pnl') is not None):raise ValueError('Completed job receipt identity changed')
+    artifact=await (await guard.execute("SELECT * FROM research_artifact WHERE run_id=%s AND name='report.json'",(result['run_id'],))).fetchone()
+    expected='research/runs/'+str(result['run_id'])+'/output/report.json'
+    if not artifact or artifact['relative_path']!=expected or any(artifact[key]!=result['outputs']['report.json'][key] for key in ('sha256','byte_size')):
+        raise ValueError('Completed report publication identity changed')
+    report_file=path(settings,expected)
+    if report_file.stat().st_size!=artifact['byte_size'] or checksum(report_file)!=artifact['sha256'] or read_json(report_file)!=report:
+        raise ValueError('Completed report cache checksum changed')
+    return {'job_id':str(job['id']),'run_id':str(result['run_id']),'state':'completed','outcome':report['outcome'],
+        'trading_authorized':False,'qualification_eligible':False}
+
+
+async def selected(guard,identity=None):
+    running=await (await guard.execute("SELECT id FROM research_run_job WHERE state='running' ORDER BY created_at,id LIMIT 1")).fetchone()
+    if running:
+        if identity is not None and running['id']!=identity:return None
+        return await load_job(guard.connection,running['id'])
+    if identity is not None:return await load_job(guard.connection,identity)
+    row=await (await guard.execute('''SELECT id FROM research_run_job WHERE ready_at<=clock_timestamp()
+        AND (state='queued' OR (state='technical_failure' AND attempt<2 AND error_code=ANY(%s)))
+        ORDER BY (run_id IS NOT NULL) DESC,created_at,id LIMIT 1''',(list(RETRYABLE),))).fetchone()
+    return await load_job(guard.connection,row['id']) if row else None
+
+
+async def work(settings,identity=None):
+    if identity is not None and not isinstance(identity,uuid.UUID):raise ValueError('Research job ID must be a UUID')
+    boundary=await asyncio.to_thread(check_boundary,settings)
+    if boundary['state']!='passed':raise RuntimeError('Queued research requires passing capture boundary preflight')
+    async with make_pool(settings.database_dsn) as pool,singleton(settings.database_dsn) as guard:
+        if guard is None:return {'state':'waiting','reason':'research_or_retention_active'}
+        job=await selected(guard,identity)
+        if not job:return {'state':'waiting','reason':'no_ready_job_or_unfinished_job_first'}
+        if job['state']=='cancelled':return {'job_id':str(job['id']),'state':'cancelled','run_id':str(job['run_id']) if job['run_id'] else None}
+        if job['state']=='completed':
+            result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
+            assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+            if not result or not assignment:raise ValueError('Completed queued job lacks its original evidence')
+            return await completed(guard,settings,job,assignment,result)
+        if job['ready_at']>datetime.now(timezone.utc):return {'job_id':str(job['id']),'state':'waiting','reason':'anchored_period_unsettled'}
+        if job['state']=='technical_failure' and (job['attempt']>=2 or job['error_code'] not in RETRYABLE):
+            return {'job_id':str(job['id']),'state':'technical_failure','reason':'exhausted_or_invalid_evidence'}
+        stopped=threading.Event()
+        try:
+            await health(guard,settings)
+            result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
+            assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+            if result:return await publish(guard,settings,job,assignment,result)
+            if job['state']=='running':
+                # Adopt complete original output before consuming the retry.
+                previous=path(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
+                if assignment and assignment['inputs'] and job['run_id'] and all((previous/name).exists() for name in run.OUTPUTS):
+                    spec=(StudySpec if job['config']['kind']=='replay_study' else ReplaySpec).model_validate(job['config'])
+                    manifest=read_json(path(settings,'research/jobs/'+str(job['id'])+'/input/manifest.json'))
+                    await seal(guard,settings,job,spec,manifest,previous)
+                    result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
+                    return await publish(guard,settings,job,assignment,result)
+                await guard.execute("UPDATE research_run_job SET state='technical_failure',error_code='Interrupted' WHERE id=%s",(job['id'],))
+                if job['attempt']>=2:return {'state':'technical_failure','reason':'attempts_exhausted','job_id':str(job['id'])}
+            await guard.execute("UPDATE research_run_job SET state='running',attempt=attempt+1,error_code=NULL WHERE id=%s",(job['id'],))
+            job=await load_job(guard.connection,job['id'])
+            spec=(StudySpec if job['config']['kind']=='replay_study' else ReplaySpec).model_validate(job['config'])
+            if spec.digest!=job['config_hash'] or job['policy_hash']!=load_policy(settings.config_file.parent).digest:
+                raise ValueError('Queued source/configuration/policy differs from the frozen batch')
+            base=directory(settings,'research/jobs/'+str(job['id']))
+            async with run.pinned_kernel(settings.config_file.parent.parent,path(settings,job['source_path']),job['source_hash'],base) as frozen:
+                audit_compatible(settings.config_file.parent.parent.resolve(),frozen)
+                assignment=await original_assignment(pool,guard,settings,job)
+                original,manifest,_=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped)
+                await bind_run(guard,settings,job,spec,manifest)
+                job=await load_job(guard.connection,job['id'])
+                output=directory(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
+                await guard.check()
+                await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind)
+                await guard.check();await seal(guard,settings,job,spec,manifest,output)
+            assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+            result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
+            receipt=await publish(guard,settings,job,assignment,result)
+            await resolve(pool,'research_job_failure')
+            await status(pool,'research_job','completed','Original queued research result published; no qualification or trading.',receipt)
+            return receipt
+        except BaseException as exc:
+            stopped.set()
+            # A dead guard must not write stale failure state over its successor.
+            if not guard.lost:
+                try:
+                    await guard.check()
+                    sealed=await (await guard.execute('SELECT 1 FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
+                    previous=path(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
+                    complete_output=job['run_id'] is not None and all((previous/name).is_file() for name in run.OUTPUTS)
+                    if not sealed and (not complete_output or isinstance(exc,INVALID)):
+                        code='InvalidEvidence' if isinstance(exc,INVALID) else ('Interrupted' if isinstance(exc,asyncio.CancelledError) else 'WorkerFailure')
+                        await guard.execute("UPDATE research_run_job SET state='technical_failure',error_code=%s WHERE id=%s AND state='running'",(code,job['id']))
+                        if job['run_id']:
+                            await guard.execute("UPDATE research_run SET state='technical_failure',error_type=%s,finished_at=now() WHERE id=%s AND state='running'",(code,job['run_id']))
+                    await issue(pool,'research_job_failure','Queued research waits for recovery',
+                        'Original source, catalog and input identity are retained. Sealed output is never recomputed. Error type: '+type(exc).__name__)
+                except Exception:pass
+            raise

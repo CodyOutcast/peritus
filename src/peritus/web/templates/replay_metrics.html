@@ -1,0 +1,13 @@
+{% set account_currency=run.config.get('account_currency', 'USDC') %}
+{% set replay=run.summary.get('replay',{}) %}
+<p class="muted prose">Development portfolio simulation · long-only · at most {{ run.config.top_n }} held or reserved positions · {{ run.config.horizon_minutes }}-minute planned hold. Native SOL books have no currency conversion; network costs and rent use frozen research assumptions. Archived USDC books retain their original conversion model.</p>
+{% if replay.get('trade_statistics') %}<p class="muted prose">Trade-return SQN: {{ replay.trade_statistics.sqn if replay.trade_statistics.sqn is not none else 'Unavailable' }} · {{ replay.trade_statistics.n }} completed trades. Diagnostic only; correlated trades are not independent evidence.</p>{% endif %}
+<div class="metrics">
+  <article><span>Modeled net P&amp;L · {{ account_currency }}</span><strong>{{ replay.get('modeled_net_pnl_account','—') }}</strong><small>Conservative liquidation NAV; simulated</small></article>
+  <article><span>Modeled round trips</span><strong>{{ replay.get('counts',{}).get('round_trips',0) }}</strong><small>One shared cash-and-position book</small></article>
+  <article><span>Retained positions</span><strong>{{ replay.get('positions',[])|length }}</strong><small>{{ replay.get('terminal_stranded_mints',[])|length }} lack a usable liquidation mark</small></article>
+  <article><span>Maximum drawdown</span><strong>{{ '%.2f'|format(replay.get('maximum_drawdown_bps',0)/100) }}%</strong><small>Includes zero marks for unusable inventory</small></article>
+</div>
+<p class="muted prose">{{ quality.get('rounds',0) }} audited sampling rounds. Seven-day capture gate {{ 'passed' if quality.get('capture_seven_day_gate') else 'pending' }}. This replay has no qualification or funding authority; costs and fills have not been established through forward execution evidence.</p>
+
+{% if replay.get('attribution') %}{% set attribution=replay.attribution %}{% include 'attribution_metrics.html' %}{% endif %}

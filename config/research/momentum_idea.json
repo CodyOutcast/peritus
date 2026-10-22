@@ -1,0 +1,8 @@
+{
+  "title": "Liquidity and age conditioned momentum",
+  "mechanism_key": "liquidity_age_conditioned_momentum",
+  "feature_family": "price_momentum",
+  "universe": "canonical_pump_sol",
+  "mechanism": "Trailing returns conditioned on graduation age and physical reserve depth identify continuing demand in recently graduated canonical PumpSwap tokens.",
+  "falsifier": "The fixed long-only strategy fails the frozen net-SOL SQN, P&L, drawdown or opportunity gates on development, untouched validation or future quote-backed shadow, or depends on an isolated parameter optimum."
+}

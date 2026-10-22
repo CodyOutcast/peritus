@@ -1,0 +1,37 @@
+[Unit]
+Description=Peritus fixed trusted research tool broker (prepared, manual only)
+After=postgresql@18-main.service
+Requires=postgresql@18-main.service
+PartOf=postgresql@18-main.service
+ConditionPathExists=/etc/peritus/research-tools-approved
+
+[Service]
+Type=simple
+User=peritus_evaluator
+Group=peritus_agent
+SupplementaryGroups=peritus_data
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/evaluate.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/peritus/app/.venv/bin/peritus research-tool-broker
+RuntimeDirectory=peritus-tools
+RuntimeDirectoryMode=0750
+UMask=0077
+Restart=no
+TimeoutStopSec=10
+KillMode=control-group
+CPUQuota=25%
+MemoryMax=192M
+TasksMax=16
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/peritus/research /var/lib/peritus/job-archive
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

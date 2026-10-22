@@ -1,0 +1,51 @@
+{% set account_currency=run.config.get('account_currency', 'USDC') %}
+{% set study=run.summary.get('study',{}) %}
+<p class="muted prose">Development comparison and stress study · {{ study.get('protocol',{}).get('roles',['candidate','simple_momentum','uniform_top_n'])|length }} independent top-{{ run.config.top_n }} books · ten mandatory execution cases. Each book starts with the same cash and position budgets. Central candidate and fixed references share eligible cohorts. Realized exposure can differ; comparison returns do not establish an edge at identical exposure.</p>
+<p class="muted prose">Uniform top-N uses one fixed seed. Full-cohort equal weighting appears only in the separate gross price diagnostic. Cash reference net P&amp;L: {{ study.get('cash_reference',{}).get('modeled_net_pnl_account','—') }} {{ account_currency }}. Results across books or cases are never added together.</p>
+{% if study.get('cases') %}
+<div class="table-scroll"><table class="study-table">
+<caption>Modeled net results in {{ account_currency }} · all costs use frozen research assumptions</caption>
+<thead><tr><th scope="col">Case / selection</th><th scope="col">Net P&amp;L</th><th scope="col">Budget-matched excess</th><th scope="col">Excess · equal recorded entry exposure</th><th scope="col">Round trips / retained</th><th scope="col">Treatment exercised</th><th scope="col">Exposure equals candidate</th></tr></thead>
+<tbody>{% for name,case in study.cases.items() %}{% for role,book in case.books.items() %}
+{% set comparison=case.comparisons.get(role,{}) %}
+<tr><th scope="row">{{ name|replace('_',' ') }}<br><span class="muted">{{ role|replace('_',' ') }}</span></th>
+<td>{{ book.summary.modeled_net_pnl_account }}</td><td>{{ comparison.get('budget_matched_net_excess_account','—') }}</td><td>{{ comparison.get('equal_recorded_entry_exposure_excess_account') if comparison.get('equal_recorded_entry_exposure_excess_account') is not none else '—' }}</td>
+<td>{{ book.summary.get('counts',{}).get('round_trips',0) }} / {{ book.summary.get('positions',[])|length }}</td>
+<td>{{ 'Observed' if book.treatment_exercised else 'Unexercised' }}</td>
+<td>{{ ('Yes' if comparison.realized_exposure_path_equal else 'No') if comparison else ('Central candidate' if role=='candidate' else 'Separate configuration') }}</td></tr>
+{% endfor %}{% endfor %}</tbody></table></div>
+{% endif %}
+<p class="muted prose">Candidate excess subtracts the reference book's net result from the candidate's. Exposure equality compares held counts and deployed entry notional over time. Retained positions still consume slots and may have zero recoverable value. A treatment being exercised is not a pass.</p>
+{% if study.get('insufficient_reasons') %}<p class="muted prose">Insufficient evidence: {{ study.insufficient_reasons|join(', ')|replace('_',' ') }}.</p>{% endif %}
+{% set diagnostic=study.get('full_cohort_factor_diagnostic',{}).get('summary',{}) %}
+<p class="muted prose">Separate full-cohort gross diagnostic: {{ diagnostic.get('complete_decisions',0) }} complete horizon decisions. It uses sampled prices and has no execution costs or traded full-cohort portfolio.</p>
+<p class="muted prose">Minute snapshots can map 5/15/30-second delays to the same endpoint. Liquidity loss, a ten-minute feed outage and seeded post-entry unsellability are hypothetical faults. Seven-day capture gate {{ 'passed' if quality.get('capture_seven_day_gate') else 'pending' }}. Sealed tests, calibrated execution, verified ownership and shadow evidence remain required.</p>
+
+{% set baseline=study.get('cases',{}).get('baseline',{}) %}
+{% set attribution=baseline.get('books',{}).get('candidate',{}).get('summary',{}).get('attribution',{}) %}
+{% if attribution %}{% include 'attribution_metrics.html' %}{% endif %}
+{% if study.get('analysis') %}{% set analysis=study.analysis %}
+<h3>Paired time-block uncertainty</h3>
+<p class="muted prose">{{ analysis.state|replace('_',' ') }} · {{ analysis.boundary_days }} boundary-sampled UTC days. Intervals require at least {{ analysis.policy.minimum_complete_days }} complete days and use adjacent two-day blocks, keeping compared books together. This analysis threshold adds no funded waiting period. Partial days and missing capture never become zero returns. Development exports support up to 21 days; intervals remain unavailable until their complete-day floor is met.</p>
+{% if analysis.insufficient_reasons %}<p class="muted prose">{{ analysis.insufficient_reasons|join(', ')|replace('_',' ') }}. Numeric intervals are unavailable.</p>{% endif %}
+<div class="table-scroll"><table class="study-table"><caption>Baseline only · mean daily {{ account_currency }} P&amp;L versus cash or budget-matched reference excess</caption><thead><tr><th scope="col">Reference</th><th scope="col">Observed daily mean</th><th scope="col">Adjusted approximate interval</th></tr></thead><tbody>
+{% for role,result in analysis.estimates.items() %}<tr><th scope="row">{{ role|replace('_',' ') }}</th><td>{{ result.mean_daily_pnl_or_excess_account if result.mean_daily_pnl_or_excess_account is not none else '—' }}</td><td>{{ result.adjusted_interval_account|join(' → ') if result.adjusted_interval_account else '—' }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted prose">The nominal family error allowance is 5% across three baseline endpoints and ten configurations. These exploratory approximations assume sufficiently stable time dependence; they do not establish guaranteed coverage, exact matched gross exposure, independent holdout performance or qualification.</p>
+{% endif %}
+{% if baseline.get('comparisons') %}<h3>Daily budget-matched excess</h3>
+<div class="table-scroll"><table class="study-table"><caption>Baseline · all observed UTC dates, including partial edges</caption><thead><tr><th scope="col">UTC date / reference</th><th scope="col">Candidate change</th><th scope="col">Reference change</th><th scope="col">Net excess · {{ account_currency }}</th></tr></thead><tbody>
+{% for role,comparison in baseline.comparisons.items() %}{% for day in comparison.get('daily_budget_matched_excess',[]) %}<tr><th scope="row">{{ day.utc_date }} · {{ role|replace('_',' ') }}</th><td>{{ day.candidate_change_account }}</td><td>{{ day.reference_change_account }}</td><td>{{ day.net_excess_account }}</td></tr>{% endfor %}{% endfor %}
+</tbody></table></div>{% endif %}
+
+{% if study.get('parameter_stability') %}{% set stability=study.parameter_stability %}
+<h3>Registered parameter stability</h3>
+<p class="muted prose">Three fixed candidate lookbacks: the central setting and its five-minute neighbors. The planned {{ run.config.horizon_minutes }}-minute holding horizon, warmup, cash/risk limits and execution policy stay fixed. Simple momentum and uniform references keep the central {{ run.config.lookback_minutes }}-minute lookback. Every lookback runs all ten cases; no winning configuration is selected automatically.</p>
+<div class="table-scroll"><table class="study-table"><caption>Baseline lookback grid · development diagnostics</caption><thead><tr><th scope="col">Configuration / minutes</th><th scope="col">Net P&amp;L · {{ account_currency }}</th><th scope="col">Change from central</th><th scope="col">Excess vs fixed momentum</th><th scope="col">Excess vs fixed uniform</th><th scope="col">Round trips / mints / retained</th><th scope="col">Eligible cohort matches central</th></tr></thead><tbody>
+{% for role,result in stability.cases.baseline.configurations.items() %}<tr><th scope="row">{{ role|replace('_',' ') }} · {{ result.lookback_minutes }}</th><td>{{ result.modeled_net_pnl_account }}</td><td>{{ result.delta_from_central_net_account }}</td><td>{{ result.fixed_reference_comparisons.simple_momentum.budget_matched_net_excess_account }}</td><td>{{ result.fixed_reference_comparisons.uniform_top_n.budget_matched_net_excess_account }}</td><td>{{ result.round_trips }} / {{ result.distinct_closed_mints }} / {{ result.retained_positions }}</td><td>{{ 'Yes' if result.formation_matches_central else 'No · insufficient evidence' }}</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="table-scroll"><table class="study-table"><caption>All mandatory cases · range across the three candidate lookbacks</caption><thead><tr><th scope="col">Case</th><th scope="col">Net P&amp;L range · {{ account_currency }}</th><th scope="col">Eligible cohorts match</th><th scope="col">Positive net settings</th><th scope="col">Positive excess vs fixed momentum / uniform</th></tr></thead><tbody>
+{% for name,result in stability.cases.items() %}<tr><th scope="row">{{ name|replace('_',' ') }}</th><td>{{ result.net_pnl_range_account|join(' → ') }}</td><td>{{ 'Yes' if result.formation_cohorts_equal else 'No · insufficient evidence' }}</td><td>{{ result.positive_net_configurations }} / 3</td><td>{{ result.positive_excess_configurations.simple_momentum }} / {{ result.positive_excess_configurations.uniform_top_n }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted prose">Five configurations count against the same ten-configuration batch allowance. Neighbor eligibility differences, low opportunities or unexercised stresses remain insufficient evidence. Skipped-decision reasons are retained separately from cohort fingerprints; no shared future intersection is imposed. These local lookback comparisons do not establish broad parameter robustness, statistical significance, matched gross exposure or qualification. Full results retain every setting and case.</p>
+{% endif %}

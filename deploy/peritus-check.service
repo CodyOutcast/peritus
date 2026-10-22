@@ -1,0 +1,19 @@
+[Unit]
+Description=Peritus explicit read-only provider and model smoke checks
+After=postgresql@18-main.service network-online.target
+
+[Service]
+Type=oneshot
+User=peritus_check
+Group=peritus_check
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/checks.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/peritus/app/.venv/bin/peritus check-integrations
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=192M
+TimeoutStartSec=300

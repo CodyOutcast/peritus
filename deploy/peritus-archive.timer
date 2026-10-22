@@ -1,0 +1,8 @@
+[Unit]
+Description=Upload closed Peritus evidence segments
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=60
+RandomizedDelaySec=5
+[Install]
+WantedBy=timers.target

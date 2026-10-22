@@ -1,0 +1,29 @@
+{
+  "version": "outer_instruction_analysis_v1",
+  "reviewed_on": "2026-10-21",
+  "router": {
+    "program": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+    "idl": "../idl/jupiter_router.json",
+    "source": "https://raw.githubusercontent.com/jup-ag/rfq-v2-sdk/d776a8b1f611c12c75d72467c7cfdbb9c2193bda/fill-decoder/idls/aggregator.json",
+    "source_sha256": "30bc8470bb67fdac80e0a368aaff29fcb34476d453cf14bd9861fb968a2d4925",
+    "reference_decoder": "https://github.com/jup-ag/rfq-v2-sdk/blob/d776a8b1f611c12c75d72467c7cfdbb9c2193bda/fill-decoder/src/aggregator.rs",
+    "authority_derivation": "https://github.com/jup-ag/jupiter-amm-implementation/blob/f491615410c4c7f52995fa23ada6656253f228f5/jupiter/src/lib.rs",
+    "wire": "Exact-input route/shared route v1 and v2; full discriminator/args/vector consumption; one PumpSwap Buy/Sell/V2/V3 leg, full weight and no intermediate index. Zero integrator and positive-slippage fee fields. Only v2 fixed account prefixes are analyzed for current build instructions."
+  },
+  "pump": {
+    "idl": "../idl/pump_swap_instructions.json",
+    "source": "https://raw.githubusercontent.com/pump-fun/pump-public-docs/8cda1fa30ea658b20909d8aedf002047119388d2/idl/pump_amm.json",
+    "source_sha256": "b7d8c57a4d9c4dd0109a9ab893052352333252d4eedced10ac091d4d66cab89b",
+    "wire": "buy, buy_exact_quote_in and sell; current buy OptionBool is one strict bool byte. No unknown tail or legacy missing-argument default. Decoding does not verify CPI account order or ownership."
+  },
+  "primitives": {
+    "system": "https://docs.rs/solana-system-interface/3.3.0/src/solana_system_interface/instruction.rs.html",
+    "token": "https://github.com/solana-program/token/blob/f62a0b05415e64b0af0823864bbb2df2a49f5d49/interface/src/instruction.rs",
+    "associated": "https://github.com/solana-program/associated-token-account/blob/d7c71c85bd23c77387bc4f09a27a2551ecfc7453/interface/src/instruction.rs",
+    "compute": "https://docs.rs/solana-compute-budget-interface/3.1.0/solana_compute_budget_interface/enum.ComputeBudgetInstruction.html",
+    "fee_formula": "https://solana.com/docs/core/fees",
+    "sdk_crosscheck": "Installed locked solders 0.29.0 independently produces System transfer/create-with-seed and compute unit limit/price bytes and account lists."
+  },
+  "scope": "Outer instruction analysis only. Binds fixed route accounts, derived ATAs/seeded WSOL setup, recipient/amount/compute bounds and cleanup wallet. No signing or execution path. Remaining CPI accounts, token-program assumption, on-chain owners/controls/balances, account absence and closure permissions, lookup tables, program deployment identity, implicit ATA/volume rent, full network fees and simulated effects remain unverified. All authority/state/CPI/simulation/fill flags stay false.",
+  "output_bound": "floor(quoted_output * (10000-slippage_bps) / 10000) is used only as a conservative lower bound. It must cover both approved minimum and reported threshold. This does not assert the deployed router's exact rounding or execution price. A future simulator must prove actual output and effects independently."
+}

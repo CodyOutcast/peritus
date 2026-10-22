@@ -1,0 +1,20 @@
+{
+  "name": "liquidity_age_residual_momentum_v1",
+  "mechanism": "Trailing returns unexplained by current age and physical depth rank later sampled returns within the recorded capture cohort.",
+  "falsifier": "Residual momentum fails to beat both equal-weight eligible tokens and unadjusted momentum on fresh, cost-aware forward evidence.",
+  "feature": "residual_momentum",
+  "lookback_minutes": 15,
+  "horizon_minutes": 15,
+  "warmup_minutes": 30,
+  "minimum_age_minutes": 30,
+  "decision_minutes": 5,
+  "minimum_names": 20,
+  "direction": "long_only",
+  "top_n": 3,
+  "observation_max_age_seconds": 120,
+  "entry_delay_seconds": 15,
+  "endpoint_tolerance_seconds": 90,
+  "minimum_complete_decisions": 100,
+  "maximum_trials": 10,
+  "development_only": true
+}

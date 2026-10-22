@@ -1,0 +1,29 @@
+{
+  "reviewed_on": "2026-10-20",
+  "sources": {
+    "solana-program/token-2022/interface/src/extension/mod.rs": {
+      "url": "https://raw.githubusercontent.com/solana-program/token-2022/1f7b9c2a02fa674003ec3f060c865073107d7673/interface/src/extension/mod.rs",
+      "sha256": "d273a87617b06f4a813a2c3c3bbab8180a0a4c657d836a95475259eca9e40f5a"
+    },
+    "solana-program/token-2022/interface/src/extension/metadata_pointer/mod.rs": {
+      "url": "https://raw.githubusercontent.com/solana-program/token-2022/1f7b9c2a02fa674003ec3f060c865073107d7673/interface/src/extension/metadata_pointer/mod.rs",
+      "sha256": "db4f962e95f2a652b8faf06c8821cb2c7e6ecd31e90cc27d46df0ca143768633"
+    },
+    "solana-program/token-2022/interface/src/extension/immutable_owner.rs": {
+      "url": "https://raw.githubusercontent.com/solana-program/token-2022/1f7b9c2a02fa674003ec3f060c865073107d7673/interface/src/extension/immutable_owner.rs",
+      "sha256": "8346ba8c6b309d75280550585a1bd7b6a43f0059db9fda0fc4d43d5ac408647d"
+    },
+    "solana-program/token-metadata/interface/src/state.rs": {
+      "url": "https://raw.githubusercontent.com/solana-program/token-metadata/9f54923e51b0c3e3d408dac70f45d36d07d2150a/interface/src/state.rs",
+      "sha256": "865edf6b1d21d913403308e4bd6347d7210e02489c46c243ecd5210995f791de"
+    }
+  },
+  "mint_allowlist": {
+    "18": "MetadataPointer",
+    "19": "TokenMetadata"
+  },
+  "vault_allowlist": {
+    "7": "ImmutableOwner"
+  },
+  "other_extensions": "unsupported; exclude rather than assume transfer semantics"
+}

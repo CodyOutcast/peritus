@@ -1,0 +1,11 @@
+{% set account_currency=run.config.get('account_currency', 'USDC') %}
+<h3>Contribution and concentration</h3>
+{% set mint=attribution.by_mint %}{% set creator=attribution.by_pool_coin_creator %}
+<div class="metrics">
+<article><span>Largest positive mint contribution</span><strong>{{ '%.2f'|format(mint.concentration.positive_profit.largest_share_bps/100) ~ '%' if mint.concentration.positive_profit.largest_share_bps is not none else '—' }}</strong><small>Share of all positive contributions</small></article>
+<article><span>Largest mint capital-time share</span><strong>{{ '%.2f'|format(mint.concentration.entry_notional_time.largest_share_bps/100) ~ '%' if mint.concentration.entry_notional_time.largest_share_bps is not none else '—' }}</strong><small>Based on deployed entry notional</small></article>
+<article><span>P&amp;L excluding best mint · {{ account_currency }}</span><strong>{{ mint.remove_top_positive_contributors['1'].remaining_book_pnl_account }}</strong><small>Fixed-path arithmetic sensitivity</small></article>
+<article><span>Buys with unknown creator</span><strong>{{ attribution.unknown_creator_buys }}</strong><small>{{ 'Recorded identities complete' if attribution.creator_identity_complete else 'Identity coverage incomplete' }}</small></article>
+</div>
+<p class="muted prose">Net contributions reconcile to {{ attribution.net_contribution_account }} {{ account_currency }}, including rejected attempts and terminal recovery marks. Excluding the three best positive mint contributors leaves {{ mint.remove_top_positive_contributors['3'].remaining_book_pnl_account }} {{ account_currency }}. No capital is reallocated and no orders are rerun.</p>
+<p class="muted prose">Creator groups use the pool's coin-creator field at the first landed entry attempt. This is not verified common ownership. Missing identities stay in one unknown group; later observations never backfill them. Excluding the best positive recorded creator group leaves {{ creator.remove_top_positive_contributors['1'].remaining_book_pnl_account }} {{ account_currency }}. Full mint and creator contributions, concentration measures and retained exposure are in the report.</p>

@@ -1,0 +1,33 @@
+[Unit]
+Description=Peritus single original-input research job (prepared, manual only)
+After=postgresql@18-main.service
+Requires=postgresql@18-main.service
+PartOf=postgresql@18-main.service
+ConditionPathExists=/etc/peritus/research-jobs-approved
+
+[Service]
+Type=oneshot
+User=peritus_evaluator
+Group=peritus_data
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/evaluate.env
+Environment=PYTHONDONTWRITEBYTECODE=1 POLARS_MAX_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ExecStart=/opt/peritus/app/.venv/bin/peritus research-job
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=100%
+MemoryMax=768M
+TasksMax=32
+TimeoutStartSec=1200
+TimeoutStopSec=20
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/peritus/research /var/lib/peritus/job-archive
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET

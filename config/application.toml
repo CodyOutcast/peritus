@@ -1,0 +1,112 @@
+# Fixed application policy. Credentials remain in service-scoped environment files.
+[application]
+network = "mainnet-beta"
+timezone = "Asia/Shanghai"
+bind = "127.0.0.1"
+port = 8000
+
+[dashboard]
+idle_seconds = 1800
+absolute_seconds = 43200
+login_attempts_per_15_minutes = 10
+
+[operations]
+# Collection, archives, backups, integrity/health and bounded retention continue.
+# Research startup requires a separate deliberate readiness/enablement step.
+profile = "collection_only"
+
+[collection]
+# Migration discovery is free; token/account trade subscriptions are excluded.
+pumpportal_url = "wss://pumpportal.fun/api/data"
+segment_seconds = 60
+segment_max_bytes = 4194304
+local_disk_floor_bytes = 10737418240
+
+[storage]
+cos_prefix = "peritus/"
+activity_days = 7
+routine_log_days = 14
+error_log_days = 30
+failed_scratch_days = 7
+local_cache_days = 28
+# Eight days protect the seven-day audit window plus archival/cutoff grace.
+minimum_market_cache_days = 8
+local_cache_target_bytes = 21474836480
+prune_batch_files = 1000
+
+[jupiter]
+# One local allowance for Price, candidate builds and explicit checks. Keep
+# capture headroom. This is a ceiling, not a plan entitlement or a paid purchase.
+requests_per_minute = 30
+background_per_minute = 24
+daily_limit = 10000
+background_daily_limit = 8000
+monthly_limit = 200000
+background_monthly_limit = 150000
+
+[llm]
+primary = "deepinfra"
+fallback = "deepseek"
+required_release = "DeepSeek-V4.1-Flash-1017"
+deepinfra_model = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+deepseek_model = "deepseek-flash"
+daily_budget_usd = 10
+monthly_budget_usd = 150
+# Conservative upper rates reserve costs before requests; never assume cache hits.
+input_usd_per_million_ceiling = 1
+output_usd_per_million_ceiling = 3
+
+[llm.profiles.routine]
+deepinfra_effort = "low"
+deepseek_effort = "low"
+max_tokens = 2048
+
+[llm.profiles.research]
+deepinfra_effort = "high"
+deepseek_effort = "high"
+max_tokens = 8192
+
+[llm.profiles.review]
+deepinfra_effort = "max"
+deepseek_effort = "max"
+max_tokens = 16384
+
+[capture]
+max_tracked_pools = 200
+verification_batch = 8
+rpc_interval_seconds = 0.25
+rpc_daily_limit = 25000
+rpc_monthly_limit = 800000
+verification_poll_seconds = 15
+pool_snapshot_seconds = 60
+snapshot_batch = 20
+snapshot_max_age_seconds = 120
+untracked_refresh_seconds = 600
+maximum_pool_age_days = 7
+cohort_quote = "So11111111111111111111111111111111111111112"
+admission_policy = "sol-depth-activity-followup-v2"
+# Capture filters are deliberately wider than future funded entry rules.
+minimum_quote_sol = 5
+retention_quote_sol = 3
+followup_minutes = 90
+maximum_full_pools = 300
+scout_batch = 500
+maximum_snapshot_rpc_calls = 15
+verification_daily_limit = 2500
+reconciliation_daily_limit = 800
+# Quote-account observations share the total/background RPC caps and this
+# smaller sub-cap; no new execution observer is scheduled by this setting.
+execution_daily_limit = 400
+activity_batch = 60
+activity_refresh_seconds = 300
+activity_max_age_seconds = 900
+activity_minimum_age_minutes = 120
+activity_quiet_minutes = 30
+minimum_volume_h1_usd = 500
+minimum_volume_m5_usd = 100
+reconciliation_poll_seconds = 900
+reconciliation_page_size = 100
+reconciliation_transactions_per_poll = 8
+# Slots across batches are recorded; pool/vault/mint share one bank per pool.
+maximum_round_seconds = 20
+quote_mark_max_slot_lag = 300

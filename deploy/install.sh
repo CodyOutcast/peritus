@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Root-only local deployment. Usage: sudo bash deploy/install.sh <public-IP>
+# Requires PostgreSQL 18, checksum-verified uv/Caddy, and the managed Python runtime.
+if [[ $EUID -ne 0 || $# -ne 1 ]]; then
+  echo 'Usage: sudo bash deploy/install.sh <public-IP>' >&2
+  exit 2
+fi
+command -v uv >/dev/null
+command -v caddy >/dev/null
+command -v psql >/dev/null
+command -v bwrap >/dev/null
+peritus_source=$(cd "$(dirname "$0")/.." && pwd)
+for peritus_identity in peritus_lab peritus_collector peritus_proxy peritus_check peritus_research peritus_agent peritus_evaluator peritus_model; do
+  if ! id "$peritus_identity" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir "/var/lib/$peritus_identity" --shell /usr/sbin/nologin "$peritus_identity"
+  fi
+done
+getent group peritus_data >/dev/null || groupadd --system peritus_data
+getent group peritus_capture >/dev/null || groupadd --system peritus_capture
+getent group peritus_job_archive >/dev/null || groupadd --system peritus_job_archive
+# Remove obsolete memberships as well as installing the new grants. The model
+# and research identities get no capture, scratch or published-report file access.
+for peritus_identity in peritus_agent peritus_research peritus_lab peritus_model; do
+  for peritus_group in peritus_capture peritus_data peritus_job_archive; do
+    if [[ " $(id -nG "$peritus_identity") " == *" $peritus_group "* ]]; then
+      gpasswd -d "$peritus_identity" "$peritus_group"
+    fi
+  done
+done
+# Published development evidence is separate from native capture and sealed work.
+for peritus_identity in peritus_collector peritus_evaluator peritus_lab; do
+  usermod -a -G peritus_data "$peritus_identity"
+done
+for peritus_identity in peritus_collector peritus_evaluator; do
+  usermod -a -G peritus_capture "$peritus_identity"
+  usermod -a -G peritus_job_archive "$peritus_identity"
+done
+install -d -m 0755 /opt/peritus/app /etc/peritus
+install -d -m 0755 -o root -g root /var/lib/peritus
+install -d -m 2750 -o peritus_collector -g peritus_capture /var/lib/peritus/raw
+install -d -m 2750 -o peritus_collector -g peritus_capture /var/lib/peritus/normalized
+install -d -m 2750 -o peritus_evaluator -g peritus_data /var/lib/peritus/research
+install -d -m 0700 -o peritus_evaluator -g peritus_evaluator /var/lib/peritus/evaluation
+install -d -m 2750 -o peritus_evaluator -g peritus_job_archive /var/lib/peritus/job-archive
+install -d -m 0700 -o postgres -g postgres /var/lib/peritus/backups
+install -d -m 0700 -o peritus_proxy -g peritus_proxy /var/lib/peritus-proxy
+# Caddy uses the service account's native home; keep its ACME state persistent.
+usermod --home /var/lib/peritus-proxy peritus_proxy
+if systemctl cat peritus-lab.service >/dev/null 2>&1; then
+  systemctl stop peritus-archive.timer peritus-backup.timer
+  if systemctl cat peritus-monitor.timer >/dev/null 2>&1; then
+    systemctl stop peritus-monitor.timer peritus-monitor.service
+  fi
+  if systemctl cat peritus-integrity.timer >/dev/null 2>&1; then
+    systemctl stop peritus-integrity.timer peritus-integrity.service
+  fi
+  if systemctl cat peritus-maintenance.timer >/dev/null 2>&1; then
+    systemctl stop peritus-maintenance.timer peritus-screen.timer peritus-maintenance.service
+  fi
+  systemctl stop peritus-archive.service peritus-backup.service peritus-check.service
+  if systemctl cat peritus-screen.service >/dev/null 2>&1; then
+    systemctl stop peritus-screen.service
+  fi
+  if systemctl cat peritus-replay.service >/dev/null 2>&1; then
+    systemctl stop peritus-replay.service
+  fi
+  if systemctl cat peritus-study.service >/dev/null 2>&1; then
+    systemctl stop peritus-study.service
+  fi
+  if systemctl cat peritus-stability.service >/dev/null 2>&1; then
+    systemctl stop peritus-stability.service
+  fi
+  for peritus_manual_unit in peritus-research-tools.service peritus-research-job.service peritus-inference.service; do
+    if systemctl cat "$peritus_manual_unit" >/dev/null 2>&1; then
+      systemctl stop "$peritus_manual_unit"
+    fi
+  done
+  mapfile -t peritus_evaluation_units < <(systemctl list-units --all --plain --no-legend 'peritus-evaluate-*.service' | awk '{print $1}')
+  if [[ ${#peritus_evaluation_units[@]} -gt 0 ]]; then
+    systemctl stop "${peritus_evaluation_units[@]}"
+  fi
+  systemctl stop peritus-collector peritus-lab peritus-proxy
+fi
+find /var/lib/peritus/raw /var/lib/peritus/normalized -type d -exec chgrp peritus_capture {} +
+find /var/lib/peritus/raw /var/lib/peritus/normalized -type d -exec chmod 2750 {} +
+find /var/lib/peritus/raw /var/lib/peritus/normalized -type f ! -name '*.open' -exec chgrp peritus_capture {} +
+find /var/lib/peritus/raw /var/lib/peritus/normalized -type f ! -name '*.open' -exec chmod 0640 {} +
+# Previously published files were owned by the former coordinator identity.
+# Revoke that identity's owner access, including cached compact input/scratch.
+chown -R peritus_evaluator:peritus_evaluator /var/lib/peritus/research
+find /var/lib/peritus/research -type d -exec chmod 0700 {} +
+find /var/lib/peritus/research -type f -exec chmod 0600 {} +
+chown peritus_evaluator:peritus_data /var/lib/peritus/research
+chmod 2750 /var/lib/peritus/research
+# Only published development/released evaluation trees receive data-group read.
+# Queued jobs, requests and unfinished staging must never be widened on upgrade.
+for peritus_public_tree in runs evaluations; do
+  if [[ -d "/var/lib/peritus/research/$peritus_public_tree" && ! -L "/var/lib/peritus/research/$peritus_public_tree" ]]; then
+    chown -R peritus_evaluator:peritus_data "/var/lib/peritus/research/$peritus_public_tree"
+    find "/var/lib/peritus/research/$peritus_public_tree" -type d -exec chmod 2750 {} +
+    find "/var/lib/peritus/research/$peritus_public_tree" -type f -exec chmod 0440 {} +
+  fi
+done
+install -d -m 0700 -o peritus_evaluator -g peritus_evaluator /var/lib/peritus/research/jobs /var/lib/peritus/research/requests
+rsync -a --delete --exclude=.git --exclude='.env*' --exclude=.venv --exclude=local_work --exclude=.pytest_cache --exclude=__pycache__ "$peritus_source/" /opt/peritus/app/
+chown -R root:root /opt/peritus/app
+UV_PYTHON_INSTALL_DIR=/opt/peritus/python uv sync --project /opt/peritus/app --locked --no-dev
+runuser -u postgres -- psql -v ON_ERROR_STOP=1 -f /opt/peritus/app/deploy/bootstrap.sql
+runuser -u postgres -- env PERITUS_DATABASE_DSN="dbname=peritus user=postgres host=/var/run/postgresql options='-c role=peritus_owner'" PERITUS_CONFIG_FILE=/opt/peritus/app/config/application.toml /opt/peritus/app/.venv/bin/peritus migrate
+runuser -u postgres -- psql -v ON_ERROR_STOP=1 -d peritus -f /opt/peritus/app/deploy/permissions.sql
+# Validate the actual identity/layout after the upgrade revokes obsolete grants,
+# before restarting any data consumers. This does not evaluate sealed data.
+runuser -u peritus_evaluator -- env PERITUS_DATABASE_DSN="dbname=peritus user=peritus_evaluator host=/var/run/postgresql" PERITUS_CONFIG_FILE=/opt/peritus/app/config/application.toml /opt/peritus/app/.venv/bin/peritus check-data-boundary
+/opt/peritus/app/.venv/bin/python /opt/peritus/app/deploy/configure.py --env-file "$peritus_source/.env" --endpoint "$1"
+runuser -u postgres -- psql -v ON_ERROR_STOP=1 -d peritus <<'SQL'
+INSERT INTO service_status(name,state,summary) VALUES
+ ('lab','running','Private dashboard deployed. Provider checks and chain verification are available.'),
+ ('research','collection_only','Collection-only operation; optional baseline screens and autonomous research remain disabled. Manual research requires audited history and deliberate enablement; qualification and trading remain disabled.'),
+ ('execution','disabled','No signer or transaction submission process exists. Authorized capital is zero.')
+ON CONFLICT(name) DO UPDATE SET state=excluded.state,summary=excluded.summary,updated_at=now();
+-- A new reviewed source must publish its own native audit projection. Retain
+-- all original capture/audit rows while clearing the previous readiness view.
+INSERT INTO service_status(name,state,summary,details) VALUES
+ ('collection_integrity','unavailable','New deployed source awaits scheduled native integrity checks.',
+  '{"development_data_ready":false,"research_enabled":false,"trading_authorized":false}')
+ON CONFLICT(name) DO UPDATE SET state=excluded.state,summary=excluded.summary,
+ details=excluded.details,updated_at=now();
+SQL
+install -m 0644 /opt/peritus/app/deploy/peritus-*.service /opt/peritus/app/deploy/peritus-*.timer /etc/systemd/system/
+caddy fmt --overwrite /etc/peritus/Caddyfile
+caddy validate --config /etc/peritus/Caddyfile --adapter caddyfile
+systemctl daemon-reload
+# Collection-only is the default handoff. Optional heavy research is never
+# automatically re-enabled on upgrade, including a previously enabled screen.
+systemctl disable --now peritus-screen.timer
+systemctl enable peritus-lab peritus-collector peritus-proxy peritus-archive.timer peritus-backup.timer peritus-maintenance.timer peritus-monitor.timer peritus-integrity.timer
+systemctl restart peritus-lab peritus-collector peritus-proxy
+systemctl start peritus-archive.timer peritus-backup.timer peritus-maintenance.timer peritus-monitor.timer peritus-integrity.timer
+echo 'Peritus deployed. Use your configured owner login; verify HTTPS and service health.'

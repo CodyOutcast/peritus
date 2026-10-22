@@ -1,0 +1,55 @@
+{
+  "reviewed_on": "2026-10-21",
+  "model": "canonical-sol-pumpswap-v1-quotes-v1",
+  "maximum_fee_slot_skew": 150,
+  "sdk": {
+    "version": "2.1.0",
+    "tarball_url": "https://registry.npmjs.org/@pump-fun/pump-swap-sdk/-/pump-swap-sdk-2.1.0.tgz",
+    "tarball_sha256": "1ef56832347f06653acf154d8e2072f1bfc9343f0e6c203cf4517bb1948e8865"
+  },
+  "sources": {
+    "sdk/fees.ts": {
+      "url": "https://www.npmjs.com/package/@pump-fun/pump-swap-sdk/v/2.1.0?activeTab=code",
+      "path": "src/sdk/fees.ts",
+      "sha256": "45d55d0faca9aec48aca2637f885973602182012ab9623c703f42fec9be164c1"
+    },
+    "sdk/buy.ts": {
+      "url": "https://www.npmjs.com/package/@pump-fun/pump-swap-sdk/v/2.1.0?activeTab=code",
+      "path": "src/sdk/buy.ts",
+      "sha256": "f0da0f9a62fe2eab0c5780205b61abcce8d20686f81b7896a9b00db377bc0f12"
+    },
+    "sdk/sell.ts": {
+      "url": "https://www.npmjs.com/package/@pump-fun/pump-swap-sdk/v/2.1.0?activeTab=code",
+      "path": "src/sdk/sell.ts",
+      "sha256": "97bf00f0f7b4d1d694a0143f603b8f103bdcc0943a86cfdc75492eb52ca8d94b"
+    },
+    "sdk/util.ts": {
+      "url": "https://www.npmjs.com/package/@pump-fun/pump-swap-sdk/v/2.1.0?activeTab=code",
+      "path": "src/sdk/util.ts",
+      "sha256": "f1e43eb6d5e3ce1ac4014935208a961bfac331aab5151d15b58c6272f95a6737"
+    },
+    "FEE_PROGRAM_README.md": {
+      "url": "https://raw.githubusercontent.com/pump-fun/pump-public-docs/main/docs/FEE_PROGRAM_README.md",
+      "sha256": "c03c0cc79970456f9af1a54283d56bf8f752667dd95511640f42a4fb743cd72d"
+    },
+    "PUMP_SWAP_README.md": {
+      "url": "https://raw.githubusercontent.com/pump-fun/pump-public-docs/main/docs/PUMP_SWAP_README.md",
+      "sha256": "58edc63278cf87ff464f8ff7efd55bed83f55045319e483454abd075c34956fa"
+    },
+    "VIRTUAL_QUOTE_RESERVES_FEE_ADJUSTMENT.md": {
+      "url": "https://raw.githubusercontent.com/pump-fun/pump-public-docs/main/docs/VIRTUAL_QUOTE_RESERVES_FEE_ADJUSTMENT.md",
+      "sha256": "76fd3c72d644ee4ce2ba201279beb7e326f71f3954451874e44abfd16812901a"
+    },
+    "PUMP_SWAP_TRADE_V2.md": {
+      "url": "https://raw.githubusercontent.com/pump-fun/pump-public-docs/main/docs/instructions/PUMP_SWAP_TRADE_V2.md",
+      "sha256": "37a3d42e0e47ed065344b2be7c1194b7a5bc52dc56a18ba2237c1c2d535a932a"
+    }
+  },
+  "supported": "Canonical SOL quote pools; v1 exact-base buy/sell; dynamic SOL fee tiers; fixed mayhem supply basis; signed virtual reserves; fee buckets; configured creator-rate override; global buy/sell flags. Buyback share is included in aggregate protocol cost, never an extra charge.",
+  "unsupported": [
+    "cashback",
+    "holder_rewards",
+    "unknown_nonzero_account_tails"
+  ],
+  "scope": "Research quotes only. No portfolio, route, network fee, rent, landing or execution readiness claim."
+}

@@ -1,0 +1,43 @@
+{
+  "reviewed_on": "2026-10-21",
+  "version": "matched_replay_stability_v2",
+  "parameter_stability": {
+    "version": "fixed_lookback_neighbors_v1",
+    "parameter": "lookback_minutes",
+    "delta_minutes": 5,
+    "configurations": {
+      "candidate": {
+        "config_hash": "ed158bff4c0b37f08a6172a122078ba1974db699ffcfe6c142193b9ffc345604",
+        "lookback_minutes": 15
+      },
+      "simple_momentum": {
+        "config_hash": "530f38891b379ce5bd0c49a74d8f7a5d47ae8cb7a509938018228f971e8cbf74",
+        "lookback_minutes": 15
+      },
+      "uniform_top_n": {
+        "config_hash": "94187dc1416183c7702a8e7a2fb05510ca1b92d1603460f95fb6dd2aacedfd44",
+        "lookback_minutes": 15
+      },
+      "shorter_lookback": {
+        "config_hash": "eb94d9370f5fd1e75962970d1d514dab36b4affda19cea8b73a92283143c5602",
+        "lookback_minutes": 10
+      },
+      "longer_lookback": {
+        "config_hash": "9bd0d0b7222c8d107abf2b85cb8f009a242a6b83442330447dd88e31975615b2",
+        "lookback_minutes": 20
+      }
+    },
+    "reference_rule": "Simple momentum and uniform references keep the central lookback. All three candidate lookbacks run every case.",
+    "scope": "Development stability diagnostics only; no automatic winning configuration, horizon change or promotion."
+  },
+  "assumptions": {
+    "grid": "One fixed axis: central lookback minus five minutes, central, plus five minutes. Default 10/15/20 minutes; all three run every mandatory execution case.",
+    "controls": "Holding horizon, warmup, age/technical eligibility, cash, sizing, slot cap, seed and execution treatments stay fixed. Eligibility fingerprints compare decision clocks, status and names, while diagnostic reasons are retained separately. Actual neighbor eligibility differences remain explicit insufficient evidence; no future intersection or fill matching.",
+    "references": "Simple momentum and fixed-seeded uniform top-N keep the central lookback. Neighbors use the same candidate feature/ranking rule, not another plain-momentum reference.",
+    "accounting": "Five configurations, including two fixed references, reserve counted trials atomically before any dataset computation. Failures count. No automatic allowance increase or calendar reset; previously tested exact configurations reuse their slots.",
+    "comparisons": "All modeled net results, central deltas and fixed-reference excesses remain visible. Exposure may differ. Positive setting counts and ranges are descriptive; no winner, p-value, new primary horizon or qualification.",
+    "sufficiency": "Each candidate lookback needs the frozen round-trip/mint floors and no overdue baseline inventory. Every candidate lookback must exercise every mandatory stress. Sparse neighbors remain insufficient.",
+    "scope": "Local one-axis parameter evidence only. Exact matched-gross-exposure cohort excess, ownership, accepted execution/cost coverage, sealed evaluation and quote-backed shadow remain required."
+  },
+  "accounting_policy": "native_sol_rank_budget_v2"
+}

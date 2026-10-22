@@ -1,0 +1,8 @@
+[Unit]
+Description=Check Peritus collection independently of the dashboard and Codex
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=60
+AccuracySec=5
+[Install]
+WantedBy=timers.target

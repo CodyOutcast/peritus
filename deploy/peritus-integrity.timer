@@ -1,0 +1,8 @@
+[Unit]
+Description=Peritus scheduled native evidence and usable-day checks
+[Timer]
+OnBootSec=120
+OnUnitInactiveSec=60
+AccuracySec=5
+[Install]
+WantedBy=timers.target

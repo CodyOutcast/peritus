@@ -1,0 +1,8 @@
+[Unit]
+Description=Peritus daily bounded retention
+[Timer]
+OnCalendar=*-*-* 03:20:00 UTC
+Persistent=true
+RandomizedDelaySec=60
+[Install]
+WantedBy=timers.target

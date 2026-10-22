@@ -1,0 +1,257 @@
+from datetime import datetime,timedelta,timezone
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import uuid
+
+import httpx
+import psycopg
+from psycopg.rows import dict_row
+from pydantic import SecretStr
+import pytest
+
+from peritus.db import make_pool
+from peritus.operations import monitor as subject
+from peritus.operations.records import issue,resolve,status
+from test_capture_boundary import install_grants,ROLE
+
+
+HOST={'disk_free':20*1024**3,'memory_available':1024**3,'clock_synchronized':True}
+
+
+def healthy(now):
+    return {'database_at':now.isoformat(),'snapshot_minutes':60,'future_rounds':False,
+        'overdue_archives':0,'unrecovered_gaps':0,'overdue_verifications':0,'rpc_daily':0,'rpc_monthly':0}
+
+
+@pytest.mark.parametrize('change,expected',[
+    ('stale','monitor_collector'),('future','monitor_clock'),('unsynced','monitor_clock'),
+    ('missing_minute','monitor_snapshot_minutes'),('disk','monitor_disk'),('quota','monitor_rpc'),
+    ('archive','monitor_overdue_archives'),('paused','monitor_snapshot_collector')])
+def test_independent_health_rejects_fresh_but_paused_stale_or_incomplete_capture(change,expected):
+    from peritus.settings import load_settings
+    settings=load_settings();now=datetime.now(timezone.utc);h=healthy(now);host=dict(HOST)
+    services={name:{'updated_at':now,'state':state} for name,(_,state) in subject.SERVICES.items()}
+    services['collection_integrity']={'updated_at':now,'state':'waiting'}
+    assert subject.failures(settings,h,services,host,now)=={}
+    if change=='stale':services['collector']['updated_at']=now-timedelta(seconds=90,microseconds=1)
+    elif change=='future':h['database_at']=(now+timedelta(seconds=6)).isoformat()
+    elif change=='unsynced':host['clock_synchronized']=False
+    elif change=='missing_minute':h['snapshot_minutes']=59
+    elif change=='disk':host['disk_free']=settings.policy['collection']['local_disk_floor_bytes']-1
+    elif change=='quota':h['rpc_monthly']=settings.policy['capture']['rpc_monthly_limit']*9//10
+    elif change=='archive':h['overdue_archives']=1
+    elif change=='paused':services['snapshot_collector']['state']='paused'
+    assert expected in subject.failures(settings,h,services,host,now)
+
+
+async def seed_health(pool):
+    async with pool.connection() as conn:
+        now=(await (await conn.execute('SELECT now() AS now')).fetchone())['now']
+        for offset in range(2,62):
+            due=now.replace(second=0,microsecond=0)-timedelta(minutes=offset);identity=uuid.uuid4()
+            await conn.execute('''INSERT INTO artifact(id,kind,relative_path,sha256,byte_size,row_count,verified_remote_at)
+                VALUES(%s,'fixture',%s,%s,0,0,now())''',(identity,str(identity),'0'*64))
+            await conn.execute('''INSERT INTO snapshot_round(id,decided_at,due_at,policy_version,selected_pools,candidate_count,refreshed_count)
+                VALUES(%s,%s,%s,'labeled-monitor-fixture','{}',0,0)''',(identity,due,due))
+    for name,(_,state) in subject.SERVICES.items():await status(pool,name,state,'Labeled monitor fixture only')
+    await status(pool,'collection_integrity','waiting','Labeled monitor fixture only')
+
+
+@pytest.mark.asyncio
+async def test_actual_aggregate_window_and_guarded_health_do_not_accept_uptime_as_data(settings):
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        report=await subject.inspect(pool,settings,HOST,datetime.now(timezone.utc))
+        assert report['state']=='healthy'
+        assert report['health']['snapshot_minutes']==60
+        assert report['research_data_accepted'] is False and report['trading_authorized'] is False
+        async with pool.connection() as conn:
+            await conn.execute('DELETE FROM snapshot_round WHERE due_at=(SELECT min(due_at) FROM snapshot_round)')
+        report=await subject.inspect(pool,settings,HOST,datetime.now(timezone.utc))
+        assert report['checks_failed']==['monitor_snapshot_minutes']
+        async with pool.connection() as conn:
+            assert (await (await conn.execute("SELECT resolved_at FROM issue WHERE code='monitor_snapshot_minutes'")).fetchone())['resolved_at'] is None
+
+
+@pytest.mark.asyncio
+async def test_lost_delivery_reply_restore_and_recovery_preserve_original_revision_and_retry(settings,tmp_path):
+    sent=[];fail=True;now=datetime.now(timezone.utc)
+    async def handler(request):
+        sent.append(json.loads(request.content))
+        if fail:raise httpx.ReadTimeout('private receiver token must never escape',request=request)
+        return httpx.Response(204)
+    async with make_pool(settings.database_dsn) as pool:
+        await issue(pool,'fixture_outage','Reviewed fixture outage','Inspect fixture','critical')
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            assert await subject.deliver(pool,client,'https://receiver.invalid/private-token',now)=={'delivered':0,'failed':1}
+        await issue(pool,'fixture_outage','Reviewed fixture outage','Inspect fixture','critical')
+    dump=tmp_path/'monitor.dump'
+    subprocess.run(['pg_dump','--format=custom','--no-owner','--no-privileges','--dbname',settings.database_dsn,'--file',str(dump)],
+        check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=20)
+    with psycopg.connect(settings.database_dsn,autocommit=True) as conn:
+        assert conn.info.dbname=='peritus_test'
+        conn.execute('DROP SCHEMA public CASCADE');conn.execute('CREATE SCHEMA public')
+    subprocess.run(['pg_restore','--exit-on-error','--no-owner','--no-privileges','--dbname',settings.database_dsn,str(dump)],
+        check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=20)
+    fail=False
+    async with make_pool(settings.database_dsn) as pool:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            assert await subject.deliver(pool,client,'https://receiver.invalid/private-token',now+timedelta(seconds=299))=={'delivered':0,'failed':0}
+            assert len(sent)==1
+            assert await subject.deliver(pool,client,'https://receiver.invalid/private-token',now+timedelta(seconds=301))=={'delivered':1,'failed':0}
+            assert sent[0]==sent[1]
+            await resolve(pool,'fixture_outage')
+            assert await subject.deliver(pool,client,'https://receiver.invalid/private-token',now+timedelta(seconds=602))=={'delivered':1,'failed':0}
+            assert sent[-1]['state']=='resolved' and sent[-1]['revision']==2
+            assert sent[-1]['delivery_id']!=sent[0]['delivery_id']
+            await issue(pool,'fixture_outage','Reviewed fixture outage','Inspect fixture','critical')
+            assert await subject.deliver(pool,client,'https://receiver.invalid/private-token',now+timedelta(seconds=903))=={'delivered':1,'failed':0}
+            assert sent[-1]['state']=='open' and sent[-1]['revision']==3
+
+
+@pytest.mark.asyncio
+async def test_changed_incident_during_delivery_cannot_acknowledge_new_revision(settings):
+    now=datetime.now(timezone.utc)
+    async with make_pool(settings.database_dsn) as pool:
+        await issue(pool,'fixture','Original reviewed incident','Original action')
+        async def handler(request):
+            await issue(pool,'fixture','Revised reviewed incident','New action','critical')
+            return httpx.Response(204)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await subject.deliver(pool,client,'https://receiver.invalid',now)
+        async with pool.connection() as conn:
+            row=await (await conn.execute("SELECT * FROM issue WHERE code='fixture'")).fetchone()
+            assert row['alert_revision']==2 and row['alert_delivered_revision'] is None
+
+
+@pytest.mark.asyncio
+async def test_database_loss_still_posts_explicit_unavailable_heartbeat_without_secrets(settings):
+    posts=[]
+    def handler(request):posts.append(json.loads(request.content));return httpx.Response(204)
+    settings=settings.model_copy(update={'database_dsn':'dbname=peritus_test user=ubuntu host=/nonexistent/fixture/socket connect_timeout=1',
+        'monitor_heartbeat_url':SecretStr('https://receiver.invalid/private-token')})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        report=await subject.monitor(settings,client=client,host=HOST)
+    assert report['state']=='unavailable' and report['heartbeat_delivered'] is True
+    assert len(posts)==1 and posts[0]['checks_failed']==['monitor_database']
+    assert 'private-token' not in json.dumps(report) and 'nonexistent' not in json.dumps(posts)
+
+
+@pytest.mark.asyncio
+async def test_monitor_requires_both_destinations_and_busy_duplicate_cannot_emit_false_heartbeat(settings):
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        report=await subject.monitor(settings,host=HOST)
+        assert report['state']=='degraded' and 'monitor_delivery' in report['checks_failed']
+        async with pool.connection() as conn:
+            await conn.execute('SELECT pg_advisory_lock(%s)',(subject.LOCK,));await conn.commit()
+            report=await subject.monitor(settings,host=HOST)
+            assert report=={'state':'busy'}
+            await conn.execute('SELECT pg_advisory_unlock(%s)',(subject.LOCK,));await conn.commit()
+
+
+@pytest.mark.asyncio
+async def test_receivers_cannot_redirect_or_receive_non_https_and_raw_response_never_escapes():
+    seen=[]
+    def handler(request):seen.append(request.url);return httpx.Response(302,headers={'Location':'https://other.invalid'},text='private-error')
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError,match='HTTPS'):await subject.post(client,'http://receiver.invalid',{})
+        with pytest.raises(ValueError,match='refused') as exc:await subject.post(client,'https://receiver.invalid',{})
+        assert len(seen)==1 and 'private-error' not in str(exc.value)
+
+
+def test_monitor_aggregate_and_incident_delivery_work_with_actual_check_grants_only(database):
+    with psycopg.connect(database,row_factory=dict_row) as conn:
+        try:
+            conn.execute(f'GRANT USAGE ON SCHEMA public TO {ROLE}')
+            install_grants(conn,'peritus_check');conn.execute(f'SET LOCAL ROLE {ROLE}')
+            health=conn.execute('SELECT collection_health() AS health').fetchone()['health']
+            assert set(health)==set(healthy(datetime.now(timezone.utc)))
+            conn.execute("INSERT INTO issue(code,severity,summary,action) VALUES('fixture','warning','Reviewed fixture','Inspect')")
+            conn.execute("UPDATE issue SET alert_attempt_revision=alert_revision,alert_attempted_at=now() WHERE code='fixture'")
+            conn.execute("UPDATE issue SET resolved_at=now() WHERE code='fixture'")
+            assert conn.execute("SELECT alert_revision FROM issue WHERE code='fixture'").fetchone()['alert_revision']==2
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                with conn.transaction():conn.execute('SELECT * FROM snapshot_round')
+        finally:conn.rollback()
+
+
+def test_monitor_environment_allowlist_does_not_inherit_provider_or_storage_keys():
+    spec=importlib.util.spec_from_file_location('peritus_monitor_configure',Path('deploy/configure.py'))
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    common={'PERITUS_CONFIG_FILE':'/fixture/config','PERITUS_DATA_DIR':'/fixture/data','DEEPINFRA_API_KEY':'private-fixture'}
+    values={'HELIUS_API_KEY':'private-fixture','DEEPSEEK_API_KEY':'private-fixture','COS_SECRET_KEY':'private-fixture',
+        'PERITUS_ALERT_WEBHOOK_URL':'https://receiver.invalid/fixture'}
+    environment=module.monitor_environment(common,values)
+    assert set(environment)=={'PERITUS_CONFIG_FILE','PERITUS_DATA_DIR','PERITUS_DATABASE_DSN',
+        'PERITUS_ALERT_WEBHOOK_URL','PERITUS_HEARTBEAT_URL'}
+    assert 'private-fixture' not in json.dumps(environment)
+
+
+@pytest.mark.asyncio
+async def test_failed_alert_delivery_stays_degraded_during_original_retry_wait(settings):
+    settings=settings.model_copy(update={'monitor_alert_url':SecretStr('https://alerts.invalid/private-token'),
+        'monitor_heartbeat_url':SecretStr('https://heartbeat.invalid/private-token')})
+    posts=[]
+    def handler(request):
+        posts.append(request)
+        return httpx.Response(503 if request.url.host=='alerts.invalid' else 204,text='private fixture response')
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        await issue(pool,'fixture','Reviewed fixture','Inspect fixture')
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        first=await subject.monitor(settings,client=client,host=HOST)
+        assert first['state']=='degraded' and 'monitor_alert_delivery' in first['checks_failed']
+        second=await subject.monitor(settings,client=client,host=HOST)
+        assert second['state']=='degraded'
+        assert 'monitor_alert_delivery' in second['checks_failed']
+        assert 'private-token' not in json.dumps(second) and 'private fixture' not in json.dumps(second)
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            row=await (await conn.execute("SELECT alert_revision,resolved_at FROM issue WHERE code='monitor_alert_delivery'")).fetchone()
+            assert row['resolved_at'] is None and row['alert_revision']==1
+
+
+@pytest.mark.asyncio
+async def test_collection_only_maintenance_retains_incidents_without_running_strategy_review(settings,monkeypatch):
+    from peritus.operations import maintenance
+    async def forbidden(*args):raise AssertionError('Optional research must stay off in collection-only mode')
+    monkeypatch.setattr(maintenance,'seed_history',forbidden)
+    monkeypatch.setattr(maintenance,'library',forbidden)
+    result=await maintenance.maintain(settings)
+    assert result['scope']=='collection_only'
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_review')).fetchone())['n']==0
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_failure_is_visible_in_persisted_health_and_recovery_resolves_original_incident(settings):
+    settings=settings.model_copy(update={'monitor_alert_url':SecretStr('https://alerts.invalid/private-token'),
+        'monitor_heartbeat_url':SecretStr('https://heartbeat.invalid/private-token')})
+    fail=True
+    def handler(request):
+        return httpx.Response(503 if fail and request.url.host=='heartbeat.invalid' else 204,
+            text='private fixture receiver error')
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            first=await subject.monitor(settings,client=client,host=HOST)
+            assert first['state']=='degraded' and first['heartbeat_delivered'] is False
+            assert 'monitor_heartbeat_delivery' in first['checks_failed']
+            async with pool.connection() as conn:
+                stored=await (await conn.execute("SELECT state,details FROM service_status WHERE name='collection_monitor'")).fetchone()
+                assert stored['state']=='degraded' and stored['details']==first
+                incident=await (await conn.execute("SELECT * FROM issue WHERE code='monitor_heartbeat_delivery'")).fetchone()
+                assert incident['resolved_at'] is None and incident['alert_revision']==1
+            fail=False
+            recovered=await subject.monitor(settings,client=client,host=HOST)
+            assert recovered['state']=='healthy' and recovered['heartbeat_delivered'] is True
+            async with pool.connection() as conn:
+                incident=await (await conn.execute("SELECT * FROM issue WHERE code='monitor_heartbeat_delivery'")).fetchone()
+                assert incident['resolved_at'] is not None and incident['alert_revision']==2
+                stored=await (await conn.execute("SELECT state,details FROM service_status WHERE name='collection_monitor'")).fetchone()
+                assert stored['state']=='healthy' and stored['details']==recovered
+            assert 'private-token' not in json.dumps(first) and 'private fixture' not in json.dumps(first)

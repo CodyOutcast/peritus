@@ -1,0 +1,8 @@
+[Unit]
+Description=Peritus daily fixed-baseline development diagnostic
+[Timer]
+OnCalendar=*-*-* 03:00:00 UTC
+Persistent=true
+RandomizedDelaySec=60
+[Install]
+WantedBy=timers.target

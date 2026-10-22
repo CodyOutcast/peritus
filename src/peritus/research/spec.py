@@ -1,0 +1,120 @@
+"""Frozen exploratory hypothesis. It cannot authorize a trading workflow."""
+import hashlib
+import json
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator, AliasChoices
+
+
+class MomentumSpec(BaseModel):
+    model_config=ConfigDict(extra='forbid',frozen=True)
+    name: str=Field(pattern=r'^[a-z][a-z0-9_]{1,63}$')
+    mechanism: str=Field(min_length=20,max_length=2000)
+    falsifier: str=Field(min_length=20,max_length=2000)
+    signal_currency: Literal['USDC','SOL']='USDC'
+    feature: Literal['residual_momentum','momentum']
+    lookback_minutes: int=Field(ge=1,le=240)
+    horizon_minutes: int=Field(ge=5,le=60)
+    warmup_minutes: int=Field(ge=1,le=240)
+    minimum_age_minutes: int=Field(ge=0,le=10080)
+    decision_minutes: int=Field(ge=1,le=60)
+    minimum_names: int=Field(ge=5,le=200)
+    direction: Literal['long_only']
+    top_n: int=Field(ge=1,le=5)
+    observation_max_age_seconds: int=Field(ge=60,le=300)
+    entry_delay_seconds: int=Field(ge=1,le=60)
+    endpoint_tolerance_seconds: int=Field(ge=1,le=120)
+    maximum_trials: int=Field(ge=1,le=10)
+    development_only: Literal[True]
+
+    @model_validator(mode='after')
+    def causal_history(self):
+        if self.warmup_minutes<self.lookback_minutes:
+            raise ValueError('Warmup must include the complete lookback')
+        if 60%self.decision_minutes:
+            raise ValueError('Decision interval must divide a UTC hour')
+        return self
+
+    @property
+    def digest(self):
+        return hashlib.sha256(json.dumps(self.model_dump(),sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+
+class ScreenSpec(MomentumSpec):
+    minimum_complete_decisions: int=Field(ge=1,le=100000)
+
+
+class ReplaySpec(MomentumSpec):
+    kind: Literal['portfolio_replay']
+    cost_model: Literal['reference_conversion_fixed_costs_v1','native_sol_rank_budget_v2']
+    account_currency: Literal['USDC','SOL']='USDC'
+    token_allocation_bps: int=Field(strict=True,ge=1,le=2000,default=2000)
+    normalization: Literal['linear_rank','equal_weight','positive_score']='linear_rank'
+    maximum_drawdown_bps: int=Field(strict=True,ge=1,le=4000,default=4000)
+    initial_cash_units: int=Field(validation_alias=AliasChoices('initial_cash_units','initial_cash_micros'),strict=True,ge=1000000,le=10**12)
+    position_budget_units: int=Field(validation_alias=AliasChoices('position_budget_units','position_budget_micros'),strict=True,ge=0,le=10**11)
+    minimum_cash_units: int=Field(validation_alias=AliasChoices('minimum_cash_units','minimum_cash_micros'),strict=True,ge=100000,le=10**11)
+    maximum_operation_lamports: int=Field(strict=True,ge=1000000,le=10**11)
+    network_fee_lamports: int=Field(strict=True,ge=1,le=10**8)
+    account_rent_lamports: int=Field(strict=True,ge=1,le=10**8)
+    conversion_spread_bps: int=Field(strict=True,ge=0,le=1000)
+    uncertain_friction_bps: int=Field(strict=True,ge=0,le=1000)
+    maximum_entry_cost_bps: int=Field(strict=True,ge=1,le=5000)
+    maximum_pool_participation_bps: int=Field(strict=True,ge=1,le=1000)
+    order_timeout_seconds: int=Field(strict=True,ge=60,le=600)
+    exit_delay_seconds: int=Field(strict=True,ge=1,le=60)
+    exit_retry_seconds: int=Field(strict=True,ge=1,le=300)
+    cooldown_minutes: int=Field(strict=True,ge=0,le=1440)
+    rejection_bps: int=Field(strict=True,ge=0,le=10000)
+    rejection_seed: str=Field(min_length=1,max_length=100)
+    depth_bps: int=Field(strict=True,ge=1000,le=10000)
+    minimum_round_trips: int=Field(strict=True,ge=1,le=100000)
+
+    @model_validator(mode='before')
+    @classmethod
+    def explicit_account_units(cls,value):
+        if isinstance(value,dict) and value.get('cost_model')=='native_sol_rank_budget_v2' and any(
+            key in value for key in ('initial_cash_micros','position_budget_micros','minimum_cash_micros')):
+            raise ValueError('Native SOL cash must use explicit lamport account-unit fields')
+        return value
+
+    @model_validator(mode='after')
+    def paper_budget(self):
+        if self.cost_model=='native_sol_rank_budget_v2':
+            if self.account_currency!='SOL' or self.signal_currency!='SOL' or self.conversion_spread_bps!=0:
+                raise ValueError('Native SOL books require SOL cash and zero conversion spread')
+            if self.position_budget_units!=0:
+                raise ValueError('Native SOL budgets are normalized fractions, not fixed per-position cash')
+            if self.minimum_cash_units>=self.initial_cash_units:
+                raise ValueError('Gas reserve exceeds initial cash')
+        elif self.account_currency!='USDC':
+            raise ValueError('Legacy conversion model requires USDC cash')
+        elif self.position_budget_units*self.top_n+self.minimum_cash_units>self.initial_cash_units:
+            raise ValueError('Simulated position budgets exceed initial cash')
+        if self.network_fee_lamports+self.account_rent_lamports>=self.maximum_operation_lamports:
+            raise ValueError('Operation limit cannot cover costs and inventory')
+        return self
+
+
+class StudySpec(ReplaySpec):
+    kind: Literal['replay_study']
+    study_version: Literal['matched_replay_stress_v1','matched_replay_stability_v2']
+    selection_role: Literal['candidate','simple_momentum','uniform_top_n','shorter_lookback','longer_lookback']
+
+    @model_validator(mode='after')
+    def fixed_study_baseline(self):
+        if self.rejection_bps!=0 or self.depth_bps!=10000:
+            raise ValueError('Study requires an unstressed baseline')
+        if self.maximum_trials<3:
+            raise ValueError('Study must budget all three selection configurations')
+        if self.study_version=='matched_replay_stress_v1' and self.selection_role in ('shorter_lookback','longer_lookback'):
+            raise ValueError('Stability configurations require the v2 protocol')
+        if self.study_version=='matched_replay_stability_v2':
+            if self.maximum_trials<5:
+                raise ValueError('Stability study must budget all five configurations')
+            if self.selection_role in ('candidate','simple_momentum','uniform_top_n') and not (
+                6<=self.lookback_minutes<=235 and self.lookback_minutes+5<=self.warmup_minutes):
+                raise ValueError('Stability requires both five-minute neighbors inside the same warmup')
+        if self.conversion_spread_bps>500 or self.uncertain_friction_bps>500 or self.network_fee_lamports>50000000:
+            raise ValueError('Study must allow the complete doubled-friction treatment')
+        return self

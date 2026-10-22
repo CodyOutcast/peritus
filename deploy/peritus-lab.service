@@ -1,0 +1,33 @@
+[Unit]
+Description=Peritus private operator dashboard
+After=postgresql@18-main.service network-online.target
+Requires=postgresql@18-main.service
+PartOf=postgresql@18-main.service
+
+[Service]
+User=peritus_lab
+Group=peritus_lab
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/lab.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/peritus/app/.venv/bin/peritus serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+InaccessiblePaths=/var/lib/peritus/raw /var/lib/peritus/normalized /var/lib/peritus/evaluation
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
