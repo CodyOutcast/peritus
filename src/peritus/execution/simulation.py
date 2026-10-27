@@ -8,7 +8,7 @@ from solders.transaction import VersionedTransaction,SanitizeError
 
 from peritus.data.rpc import ReadOnlyRPC
 from peritus.data.solana import AMM
-from peritus.execution import accounts,rpc_evidence,token_flows,observation,native_flows,trade_bounds,amm_economics,statements,wallet_boundary,compute
+from peritus.execution import accounts,rpc_evidence,token_flows,observation,native_flows,trade_bounds,amm_economics,statements,wallet_boundary,compute,effect_accounts,instruction_policy
 from peritus.execution.cpi import bind_pump
 from peritus.execution.instructions import primitive
 from peritus.execution.transaction import verify_prepared
@@ -19,7 +19,7 @@ class SimulationError(ValueError):
 
 
 class SimulationRPC(ReadOnlyRPC):
-    allowed=ReadOnlyRPC.allowed|{'getBlockHeight','getFeeForMessage','simulateTransaction'}
+    allowed=ReadOnlyRPC.allowed|{'getBlockHeight','getFeeForMessage','simulateTransaction','getVersion'}
 
     async def call(self,method,params):
         # Keep read-only RPC separate: no ordinary collector acquires a general
@@ -102,29 +102,25 @@ def normalize_result(value,candidate):
 
 def trace_diagnostics(order,build,packet,limits,candidate,result,config=None,*,now=None):
     keys=candidate.resolved_accounts;bindings=[];unreviewed=[];failure=[]
-    message=VersionedTransaction.from_bytes(base64.b64decode(candidate.transaction_base64)).message
-    for group in result['inner_instructions']:
-        stack={1:keys[message.instructions[group['index']].program_id_index]['pubkey']}
-        for ordinal,ix in enumerate(group['instructions']):
-            depth=ix['stackHeight'];program=keys[ix['programIdIndex']]['pubkey']
-            parent=stack.get(depth-1);stack={k:v for k,v in stack.items() if k<depth};stack[depth]=program
-            raw=base64.b64decode(ix['data_base64']);addresses=[keys[i]['pubkey'] for i in ix['accounts']]
-            if program==AMM and depth==2 and group['index']==candidate.swap_index:
-                try:bindings.append(bind_pump(order,build,packet,limits,program,addresses,raw,config=config,now=now))
-                except ValueError:failure.append('pump_role_or_amount_binding')
-            else:
-                # Even recognized primitive bytes are not a complete nested
-                # account/effect check. Preserve their location and ancestry.
-                try:decoded=primitive(program,raw)
-                except ValueError:decoded=None
-                unreviewed.append({'outer_index':group['index'],'inner_index':ordinal,'program':program,
-                    'stack_height':depth,'parent':parent,'decoded_kind':decoded['kind'] if decoded else None,
-                    'source_encoding':ix['source_encoding'],'original_wire_verified':ix['original_wire_verified']})
+    for ix in token_flows.instructions(candidate,result):
+        if ix['inner_index'] is None:continue
+        depth=ix['depth'];program=ix['program'];raw=ix['data'];addresses=[keys[i]['pubkey'] for i in ix['accounts']]
+        if program==AMM and depth==2 and ix['outer_index']==candidate.swap_index:
+            try:bindings.append(bind_pump(order,build,packet,limits,program,addresses,raw,config=config,now=now))
+            except ValueError:failure.append('pump_role_or_amount_binding')
+        else:
+            # This historical field describes the Pump-binding stage only. The
+            # complete instruction_policy below owns recipient/ancestry verdicts.
+            try:decoded=primitive(program,raw)
+            except ValueError:decoded=None
+            unreviewed.append({'outer_index':ix['outer_index'],'inner_index':ix['inner_index'],'program':program,
+                'stack_height':depth,'parent':ix['parent'],'decoded_kind':decoded['kind'] if decoded else None,
+                'source_encoding':ix['source_encoding'],'original_wire_verified':ix['source_encoding']!='parsed_semantics'})
     if result['node_simulation_succeeded'] and len(bindings)!=1:failure.append('one_bound_pump_cpi_required')
     return {'bound_pump_calls':bindings,'unreviewed_inner_instructions':unreviewed,'binding_failures':failure}
 
 
-async def observe(candidate,order,build,packet,limits,rpc,maximum_network_fee_lamports,*,config=None,compute_source=None):
+async def observe(candidate,order,build,packet,limits,rpc,maximum_network_fee_lamports,*,config=None,compute_source=None,runtime_review=None):
     """One original-message observation: height, exact message fee, simulation."""
     if isinstance(candidate,compute.Derived):
         if not isinstance(compute_source,dict) or set(compute_source)!={'parent','diagnostic'}:
@@ -137,7 +133,15 @@ async def observe(candidate,order,build,packet,limits,rpc,maximum_network_fee_la
         raise SimulationError('invalid_network_fee_bound')
     start=datetime.now(timezone.utc);remaining=(candidate.valid_until-start).total_seconds()
     if remaining<=0:raise SimulationError('stale_unsigned_candidate')
+    runtime=None
+    if runtime_review is not None:
+        from peritus.execution.acceptance import Review
+        if not isinstance(runtime_review,Review) or runtime_review.source_hash!=order.source_hash:
+            raise SimulationError('explicit_runtime_owner_review_required')
     async with asyncio.timeout(min(10,remaining)):
+        if runtime_review is not None:
+            from peritus.execution.acceptance import runtime_declaration
+            runtime={'review_hash':runtime_review.digest,'before':runtime_declaration(await rpc.call('getVersion',[]))}
         minimum=packet['programs']['slot']
         height=accounts.integer(await rpc.call('getBlockHeight',[{'commitment':'confirmed','minContextSlot':minimum}]),1)
         if height>candidate.last_valid_block_height:raise SimulationError('expired_original_blockhash')
@@ -153,6 +157,10 @@ async def observe(candidate,order,build,packet,limits,rpc,maximum_network_fee_la
         try:core_result,rent,observation_profile=observation.split(response['value'],candidate)
         except (ValueError,TypeError,KeyError,OverflowError):raise SimulationError('invalid_simulation_observation') from None
         result=normalize_result(core_result,candidate)
+        if runtime is not None:
+            from peritus.execution.acceptance import runtime_matches
+            runtime['after']=runtime_declaration(await rpc.call('getVersion',[]))
+            runtime['matches_review']=all(runtime_matches(runtime[name],runtime_review) for name in ('before','after'))
         result['rent_observation']=rent
         observed_fee=result['balance_metadata']['fee_lamports']
         if observed_fee is not None and int(observed_fee)!=lamports:raise SimulationError('simulation_fee_mismatch')
@@ -160,6 +168,7 @@ async def observe(candidate,order,build,packet,limits,rpc,maximum_network_fee_la
     if end>=candidate.valid_until or end<start:raise SimulationError('stale_simulation_observation')
     diagnostics=trace_diagnostics(order,build,packet,limits,candidate,result,config,now=end)
     native_reconciliation=native_flows.reconcile(candidate,result,diagnostics,order,limits)
+    account_postconditions=effect_accounts.reconcile(candidate,result,native_reconciliation)
     token_reconciliation=token_flows.reconcile(candidate,result,diagnostics,native_reconciliation)
     bound_reconciliation=trade_bounds.reconcile(order,build,candidate,result,diagnostics,token_reconciliation)
     wallet_reconciliation=wallet_boundary.reconcile(order,build,candidate,result,diagnostics,token_reconciliation,bound_reconciliation)
@@ -167,6 +176,8 @@ async def observe(candidate,order,build,packet,limits,rpc,maximum_network_fee_la
         bound_reconciliation,simulation_slot=slot,config=config)
     statement_reconciliation=statements.reconcile(order,build,candidate,result,diagnostics,token_reconciliation,
         bound_reconciliation,economic_reconciliation,config)
+    instruction_reconciliation=instruction_policy.reconcile(order,build,candidate,result,diagnostics,native_reconciliation,
+        token_reconciliation,statement_reconciliation,config=config)
     completed=datetime.now(timezone.utc)
     if completed>=candidate.valid_until or completed<end:raise SimulationError('stale_simulation_observation')
     report={'version':'unsigned_simulation_diagnostic_v1','candidate_hash':candidate.digest,
@@ -177,12 +188,15 @@ async def observe(candidate,order,build,packet,limits,rpc,maximum_network_fee_la
         'observation_profile':observation_profile,'observation_profile_hash':accounts.digest(observation_profile),
         'result':result,'trace_analysis':diagnostics,'token_transfer_reconciliation':token_reconciliation,
         'native_balance_reconciliation':native_reconciliation,
+        'account_postconditions':account_postconditions,
         'actual_trade_bounds':bound_reconciliation,
         'wallet_token_boundary':wallet_reconciliation,
         'amm_economic_comparison':economic_reconciliation,
         'cpi_statements':statement_reconciliation,
+        'instruction_policy':instruction_reconciliation,
         'program_binaries_verified':False,'cpi_accounts_verified':False,'effects_verified':False,
         'simulation_verified':False,'fill_authorized':False,'signing_authorized':False,'submission_authorized':False}
+    if runtime is not None:report['runtime_observations']=runtime
     if isinstance(candidate,compute.Derived):
         report|={'version':'unsigned_final_compute_diagnostic_v1','compute_derivation':{
             key:getattr(candidate,key) for key in ('parent_candidate_hash','measurement_diagnostic_hash',
@@ -205,4 +219,7 @@ def rejection_code(diagnostic):
         ('wallet_token_boundary','wallet_boundary_mismatch'),('amm_economic_comparison','amm_model_disagreement'),
         ('cpi_statements','cpi_statement_disagreement')):
         if diagnostic[key]['violations']:return code
+    if diagnostic.get('account_postconditions',{}).get('violations'):return 'account_postcondition_mismatch'
+    if diagnostic.get('instruction_policy',{}).get('violations'):return 'instruction_policy_mismatch'
+    if diagnostic.get('runtime_observations',{}).get('matches_review') is False:return 'reviewed_runtime_mismatch'
     return None

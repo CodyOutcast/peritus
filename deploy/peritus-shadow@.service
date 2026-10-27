@@ -1,0 +1,31 @@
+[Unit]
+Description=Peritus one bounded modeled shadow action for book %i (prepared, disabled)
+After=postgresql@18-main.service
+Requires=postgresql@18-main.service
+PartOf=postgresql@18-main.service
+ConditionPathExists=/etc/peritus/shadow-approved
+
+[Service]
+Type=oneshot
+User=peritus_evaluator
+Group=peritus_data
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/shadow.env
+Environment=PYTHONDONTWRITEBYTECODE=1 POLARS_MAX_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ExecStart=/opt/peritus/app/.venv/bin/peritus shadow-step %i
+UMask=0077
+Nice=0
+CPUQuota=75%
+MemoryMax=768M
+TasksMax=32
+TimeoutStartSec=45
+TimeoutStopSec=15
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/peritus/evaluation
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

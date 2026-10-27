@@ -7,46 +7,74 @@ import asyncio
 from datetime import datetime,timezone
 import hashlib
 import json
+import uuid
 
 from peritus.execution.jupiter import BuildOrder,BuildEvidence,BuildError,build_once,parse_build
 from peritus.operations.jupiter_requests import Requests,JupiterDeferred,rate_hint
 
 
 def from_row(row):
-    fields={key:row[key] for key in BuildOrder.model_fields if key!='operation_id'}
+    fields={key:row[key] for key in BuildOrder.model_fields if key not in ('operation_id','sender_tip_lamports')}
+    fields['sender_tip_lamports']=int(row.get('sender_tip_lamports',0))
     fields['operation_id']=row['id']
+    for key in ('decision_at','not_before','expires_at'):fields[key]=fields[key].astimezone(timezone.utc)
     for key in ('amount','minimum_output'):fields[key]=int(fields[key])
     order=BuildOrder.model_validate(fields)
     if order.digest!=row['request_hash']:raise ValueError('Persisted quote identity changed')
     return order
 
 
-async def admit(pool,settings,order,source_run_id,variant_id):
+def intent_binding(row,root,attempt):
+    """Original quote lineage; an old quote cannot become a new attempt."""
+    bound=row.get('bound_intent_id');ordinal=row.get('bound_attempt')
+    return ((bound==root['id'] and ordinal==attempt and (row['order_id']==root['id'])==(attempt==0)) if bound is not None else
+        ordinal is None and row['order_id']==root['id'] and attempt==0)
+
+
+async def admit(pool,settings,order,source_run_id,variant_id,*,intent_id=None,attempt=None):
     async with pool.connection() as conn:
-        return await admit_in_transaction(conn,settings,order,source_run_id,variant_id)
+        return await admit_in_transaction(conn,settings,order,source_run_id,variant_id,intent_id=intent_id,attempt=attempt)
 
 
-async def admit_in_transaction(conn,settings,order,source_run_id,variant_id):
-    """Keep a quote operation atomic with its shadow reservation when present."""
+def admission_plan(settings,order,source_run_id,variant_id,intent_id,attempt):
+    """One quote identity/statement for async and wallet-transaction callers."""
     order=BuildOrder.model_validate(order.model_dump())
+    if intent_id is not None:intent_id=uuid.UUID(str(intent_id))
+    if (intent_id is None)!=(attempt is None) or (attempt is not None and (type(attempt) is not int or not 0<=attempt<=2)):
+        raise ValueError('Quote original intent/attempt binding required')
     if not settings.trading_wallet_address or order.wallet!=settings.trading_wallet_address:
         raise ValueError('Quote wallet does not match configured public wallet')
-    existing=await (await conn.execute('SELECT * FROM jupiter_build_operation WHERE order_id=%s',(order.order_id,))).fetchone()
-    if existing:
-        if (existing['id']!=order.operation_id or existing['source_run_id']!=source_run_id
-            or existing['variant_id']!=variant_id or from_row(existing)!=order):
-            raise ValueError('Existing logical quote order is immutable')
-        return existing
-    values=order.model_dump();values.pop('operation_id')
-    columns=['id','source_run_id','variant_id','request_hash',*values]
-    params=[order.operation_id,source_run_id,variant_id,order.digest,*values.values()]
-    await conn.execute('INSERT INTO jupiter_build_operation('+','.join(columns)+') VALUES('+','.join(['%s']*len(params))+
-        ') ON CONFLICT(order_id) DO NOTHING',params)
-    row=await (await conn.execute('SELECT * FROM jupiter_build_operation WHERE order_id=%s',(order.order_id,))).fetchone()
-    if (row['id']!=order.operation_id or row['source_run_id']!=source_run_id
-        or row['variant_id']!=variant_id or from_row(row)!=order):
+    fields=order.model_dump();fields.pop('operation_id')
+    values={'id':order.operation_id,'source_run_id':source_run_id,'variant_id':variant_id,'request_hash':order.digest,
+        **fields,'bound_intent_id':intent_id,'bound_attempt':attempt}
+    sql='INSERT INTO jupiter_build_operation('+','.join(values)+') VALUES('+','.join(['%s']*len(values))+') ON CONFLICT(order_id) DO NOTHING'
+    return order,values,sql
+
+
+def admitted(row,order,values):
+    if row is None or any(row[k]!=v for k,v in values.items()) or from_row(row)!=order:
         raise ValueError('Existing logical quote order is immutable')
     return row
+
+
+async def admit_in_transaction(conn,settings,order,source_run_id,variant_id,*,intent_id=None,attempt=None):
+    """Same atomic admission for the existing async shadow coordinator."""
+    order,values,sql=admission_plan(settings,order,source_run_id,variant_id,intent_id,attempt)
+    row=await (await conn.execute('SELECT * FROM jupiter_build_operation WHERE order_id=%s',(order.order_id,))).fetchone()
+    if row is None:
+        await conn.execute(sql,list(values.values()))
+        row=await (await conn.execute('SELECT * FROM jupiter_build_operation WHERE order_id=%s',(order.order_id,))).fetchone()
+    return admitted(row,order,values)
+
+
+def admit_sync(conn,settings,order,source_run_id,variant_id,*,intent_id,attempt):
+    """Use the caller's financial wallet transaction, without a nested lock."""
+    order,values,sql=admission_plan(settings,order,source_run_id,variant_id,intent_id,attempt)
+    row=conn.execute('SELECT * FROM jupiter_build_operation WHERE order_id=%s',(order.order_id,)).fetchone()
+    if row is None:
+        conn.execute(sql,list(values.values()))
+        row=conn.execute('SELECT * FROM jupiter_build_operation WHERE order_id=%s',(order.order_id,)).fetchone()
+    return admitted(row,order,values)
 
 
 def receipt(row,order):

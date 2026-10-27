@@ -17,7 +17,6 @@ from peritus.data.solana import Decoder
 from peritus.data.execution import ExecutionDecoder
 from peritus.data.token_extensions import review_pool
 from peritus.research.files import canonical,checksum,private_artifact,write_json
-from peritus.research.finalists import window_lock,disclose
 
 STATE_FIELDS=('pool','mint','quote_mint','slot','available_at','valid','error','base_reserve','quote_reserve',
               'virtual_quote_reserve','effective_quote_reserve','base_decimals','spot_quote')
@@ -135,6 +134,7 @@ def extract_round(root,record,decoder,execution_decoder=None):
 
 
 async def catalog(pool,hours,now=None,*,period_start=None,period_end=None,evidence_windows=None):
+    from peritus.research.finalists import window_lock,disclose
     if not 1<=hours<=504:raise ValueError('Dataset window must be between one hour and twenty-one days')
     cutoff=(now or datetime.now(timezone.utc))-timedelta(minutes=2)
     if evidence_windows is not None:

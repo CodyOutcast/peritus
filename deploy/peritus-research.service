@@ -1,0 +1,35 @@
+[Unit]
+Description=Peritus bounded checkpointed research scheduler turn (disabled by default)
+After=postgresql@18-main.service peritus-research-tools.service peritus-inference.service
+Requires=postgresql@18-main.service
+OnSuccess=peritus-research-job.service
+ConditionPathExists=/etc/peritus/research-approved
+
+[Service]
+Type=oneshot
+User=peritus_agent
+Group=peritus_agent
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/research.env
+Environment=PYTHONDONTWRITEBYTECODE=1 LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false
+ExecStart=/opt/peritus/app/.venv/bin/peritus research-step
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=25%
+MemoryMax=192M
+TasksMax=16
+TimeoutStartSec=1800
+TimeoutStopSec=20
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

@@ -74,17 +74,20 @@ def verify_files(directory,expected):
     if file_map(directory,expected)!=expected:raise ValueError('Frozen evaluation artifact changed')
 
 
-def audit_compatible(project,frozen):
+def audit_paths(project):
     # The coordinator's native auditor is allowed only if its actual code and
     # decoder/fee/token definitions are identical to the committed source. A
     # later decoder cannot silently reinterpret an earlier strategy's input.
-    paths=[*sorted((project/'src/peritus/data').glob('*.py')),
+    return [*sorted((project/'src/peritus/data').glob('*.py')),
         project/'src/peritus/research/dataset.py',project/'src/peritus/research/files.py',
         # Compare the native decoder's actual schemas. Adding an unrelated
         # execution IDL must not invalidate an already committed native source.
         *(project/'config/idl'/name for name in ('pump.json','pump_amm.json','pump_fees.json')),
         project/'config/execution_review.json',project/'config/token_extensions_review.json']
-    for path in paths:
+
+
+def audit_compatible(project,frozen):
+    for path in audit_paths(project):
         old=frozen/path.relative_to(project)
         if not old.is_file() or checksum(path)!=checksum(old):raise ValueError('Native auditor differs from committed source')
 

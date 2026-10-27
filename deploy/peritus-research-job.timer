@@ -1,0 +1,9 @@
+[Unit]
+Description=Peritus admitted serial job recovery and fixed-rule checks (disabled by default)
+[Timer]
+OnBootSec=90
+OnUnitInactiveSec=60
+AccuracySec=5
+Unit=peritus-research-job.service
+[Install]
+WantedBy=timers.target

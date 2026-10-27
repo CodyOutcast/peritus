@@ -301,3 +301,30 @@ def test_private_shadow_equations_are_denied_after_stale_execute_grant(settings,
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 with conn.transaction():conn.execute("SELECT shadow_v2_initial('{}')")
         finally:conn.rollback()
+
+
+def test_sql_posting_matches_binary_python_order_for_mixed_case_base58_accounts(database):
+    from peritus.data.solana import SOL
+    book,_=fixture_book();before=shadow.initial(book)
+    accounts=['rent:AYY8xuLRrse9w2kxYFt7shgWALTNoDJKpCSyYwvkExW4',
+        'rent:ArNmaABhEcMgmbbE6ETmAiZ7cvyQKbrtq7NSf5Qj4SnR']
+    transfers=[(SOL,'wallet:cash',account,1) for account in reversed(accounts)]
+    transfers.extend((account.split(':',1)[1],'external:fixture','inventory:fixture',1) for account in reversed(accounts))
+    expected=deepcopy(before);bookkeeper.post(expected,NOW,'labeled collation regression',transfers)
+    with psycopg.connect(database,row_factory=dict_row) as conn:
+        actual=conn.execute('SELECT shadow_v2_post(%s,%s) AS value',(Jsonb(before),Jsonb(transfers))).fetchone()['value']
+        assert actual==expected
+        keys=[(row['asset'],row['account']) for row in actual['balances']]
+        assert keys==sorted(keys) and [r['account'] for r in actual['balances'] if r['account'].startswith('rent:')]==accounts
+        source=Path('deploy/restore-check.sh').read_text()
+        block=source.split('-- shadow_balance_binary_order_restore_v1_begin')[1].split('-- shadow_balance_binary_order_restore_v1_end')[0]
+        check='DO $$ BEGIN\n'+block+'END $$;'
+        conn.execute(check)
+        # A restore lacking the canonical fix must be visibly refused.
+        with pytest.raises(psycopg.errors.RaiseException,match='locale independent'):
+            with conn.transaction():
+                original=conn.execute("SELECT pg_get_functiondef('shadow_v2_post(jsonb,jsonb)'::regprocedure) AS value").fetchone()['value']
+                legacy=original.replace('ORDER BY asset COLLATE "C",account COLLATE "C"','ORDER BY asset,account')
+                conn.execute(legacy);conn.execute(check)
+        conn.execute(check)
+    assert before==shadow.initial(book)

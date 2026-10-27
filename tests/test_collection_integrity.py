@@ -8,7 +8,7 @@ import pytest
 
 from peritus.db import make_pool
 from peritus.operations import integrity
-from peritus.research.job_fence import singleton
+from peritus.research.job_fence import singleton,CAPTURE_CACHE_LOCK
 from test_capture_boundary import ROLE,install_grants
 from test_private_evaluation import add_native
 
@@ -109,7 +109,7 @@ async def test_corrupt_or_changed_provenance_is_never_usable_and_restore_retries
 @pytest.mark.asyncio
 async def test_resource_refusal_and_busy_worker_cannot_publish_false_readiness(audit_settings,monkeypatch):
     settings=audit_settings
-    async with singleton(settings.database_dsn):
+    async with singleton(settings.database_dsn,key=CAPTURE_CACHE_LOCK):
         assert (await integrity.inspect(settings))['state']=='busy'
     def refused(*args):raise RuntimeError('Labeled resource pressure')
     monkeypatch.setattr(integrity,'check_resources',refused)
@@ -117,6 +117,23 @@ async def test_resource_refusal_and_busy_worker_cannot_publish_false_readiness(a
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         row=conn.execute("SELECT state,details FROM service_status WHERE name='collection_integrity'").fetchone()
         assert row['state']=='unavailable' and row['details']['development_data_ready'] is False
+
+
+@pytest.mark.asyncio
+async def test_native_audit_refreshes_while_research_owns_its_serial_fence(audit_settings):
+    settings=audit_settings
+    await add_native(settings,{'begins_at':datetime.now(timezone.utc).replace(second=0,microsecond=0)-timedelta(minutes=5)})
+    with psycopg.connect(settings.database_dsn) as conn:
+        conn.execute("INSERT INTO service_status(name,state,summary,updated_at) VALUES('collection_integrity','waiting','labeled stale audit',now()-interval '301 seconds')")
+    async with singleton(settings.database_dsn) as research:
+        assert research is not None
+        report=await integrity.inspect(settings)
+        assert report['checked_this_run']==1
+        await research.check()
+        # Existing research admission remains exclusive, independent of audit.
+        async with singleton(settings.database_dsn) as other:assert other is None
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute("SELECT updated_at>now()-interval '5 seconds' FROM service_status WHERE name='collection_integrity'").fetchone()==(True,)
 
 
 @pytest.mark.asyncio
@@ -204,13 +221,24 @@ def test_readiness_ui_uses_stored_evidence_and_cannot_promote_stale_data(client,
     assert client.get('/api/status').status_code==401
     assert login(client).status_code==303
     assert client.get('/api/status').json()['data_readiness']['state']=='unavailable'
-    report={'accepted_dates':['2026-10-01'],'development_dates':[],'days':[],
+    today=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
+    dates=[(today-timedelta(days=i)).date().isoformat() for i in range(14,0,-1)]
+    report={'accepted_dates':dates,'development_dates':dates,'days':[],
+        'development_begins_at':(today-timedelta(days=14)).isoformat(),'development_ends_at':today.isoformat(),
+        'auditor_hash':client.app.state.research_identities[1],
         'development_data_ready':True,'research_enabled':False,'trading_authorized':False}
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute("INSERT INTO service_status(name,state,summary,details) VALUES('collection_integrity','ready','Labeled UI projection fixture',%s)",
             (Jsonb(report),))
     assert client.get('/api/status').json()['data_readiness']['development_data_ready'] is True
-    assert '2026-10-01' in client.get('/').text
+    assert dates[0] in client.get('/').text
+    with psycopg.connect(settings.database_dsn) as conn:
+        conn.execute("UPDATE service_status SET details=jsonb_set(details,'{auditor_hash}',to_jsonb(repeat('0',64))) WHERE name='collection_integrity'")
+    changed=client.get('/api/status').json()
+    assert not changed['data_readiness']['development_data_ready']
+    assert changed['lifecycle'][0]['state']=='waiting_for_data'
+    with psycopg.connect(settings.database_dsn) as conn:
+        conn.execute("UPDATE service_status SET details=%s WHERE name='collection_integrity'",(Jsonb(report),))
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute("UPDATE service_status SET state='waiting' WHERE name='collection_integrity'")
     assert not client.get('/api/status').json()['data_readiness']['development_data_ready']

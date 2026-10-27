@@ -9,6 +9,7 @@ from peritus.data.solana import AMM,SOL,TOKEN,TOKEN_2022
 from peritus.execution import accounts,observation,token_flows
 from peritus.execution.cpi import user_volume
 from peritus.execution.instructions import SYSTEM,ASSOCIATED,Reader
+from peritus.execution import sender_contract
 
 
 def system_instruction(raw):
@@ -59,7 +60,7 @@ def reconcile(candidate,result,trace_analysis,order,limits):
         if volume is not None and rent.get('state')=='observed':
             if observed[volume_address]['lamports']<observation.minimum_balance(rent['account'],volume['space']):
                 violations.add('user_volume_below_rent')
-    total_funding=0;rent_funding=0;input_funding=0;closed=set();allocated={}
+    total_funding=0;rent_funding=0;input_funding=0;sender_tips=0;closed=set();allocated={}
     initialized=set()
 
     def move(source,target,amount,kind,location):
@@ -88,7 +89,21 @@ def reconcile(candidate,result,trace_analysis,order,limits):
             volume_cpi=(address==volume_address and volume is not None and roles.get('user')==order.wallet
                 and instruction['parent']==AMM and instruction['depth']==3 and instruction['outer_index']==candidate.swap_index)
             if funding:
-                source=metas[0];amount=decoded['lamports'];total_funding+=amount
+                source=metas[0];amount=decoded['lamports']
+                if address==sender_contract.RECIPIENT:
+                    if (not order.sender_tip_lamports or tag!=2 or amount!=order.sender_tip_lamports
+                        or instruction['depth']!=1 or instruction['inner_index'] is not None
+                        or instruction['outer_index']!=len(candidate.instruction_fingerprints)-1
+                        or keys[source]['pubkey']!=order.wallet or not keys[source]['isSigner']
+                        or keys[target]['isSigner'] or sender_tips):
+                        violations.add('sender_tip_original_instruction_required')
+                    sender_tips+=amount
+                    value=observed.get(address)
+                    if value is None or value['owner']!=SYSTEM or value['executable'] or accounts.data(value):
+                        violations.add('sender_tip_system_postcondition')
+                    move(source,target,amount,'sender_tip',location)
+                    continue
+                total_funding+=amount
                 if tag in (0,3) and running[target]!=0:violations.add('native_create_target_prefunded')
                 if keys[source]['pubkey']!=order.wallet:violations.add('unapproved_native_funder')
                 # Plain setup funding may wrap the wallet's SOL. Account rent
@@ -205,6 +220,7 @@ def reconcile(candidate,result,trace_analysis,order,limits):
                     'rent_reserve_lamports':str(minimum)})
         elif tag not in (21,22):pending.add('unreviewed_token_native_effects')
     funding_cap=(order.amount if order.side=='buy' else 0)+limits.maximum_setup_lamports
+    if sender_tips!=order.sender_tip_lamports:violations.add('sender_tip_amount_disagreement')
     if total_funding>funding_cap:violations.add('native_setup_funding_bound')
     if rent_funding>limits.maximum_setup_lamports:violations.add('native_rent_funding_bound')
     if input_funding>(order.amount if order.side=='buy' else 0):violations.add('native_wrapped_input_funding_bound')

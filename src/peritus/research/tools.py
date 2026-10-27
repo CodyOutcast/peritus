@@ -50,6 +50,10 @@ def configuration(settings,request):
     model,file=(ReplaySpec,'momentum_replay.json') if request.analysis=='portfolio_replay' else (StudySpec,'momentum_stability.json')
     base=model.model_validate_json((config/file).read_text());changes=request.parameters.model_dump()
     changes['warmup_minutes']=max(base.warmup_minutes,request.parameters.lookback_minutes+(5 if isinstance(base,StudySpec) else 0))
+    if request.action=='propose_experiment':
+        reviewed=json.loads((config/'feature_review.json').read_text())['primitives'][request.parameters.feature]
+        changes.update(name='reviewed_'+request.parameters.feature+'_development_v1',
+            mechanism='Reviewed causal primitive: '+reviewed+'. The linked original hypothesis card declares the proposed explanation and prediction.')
     return model.model_validate(base.model_dump()|changes)
 
 
@@ -111,14 +115,83 @@ async def report(conn,settings,run_id):
     return row,await asyncio.to_thread(read),artifact['sha256']
 
 
-async def execute(conn,settings,call_id,request):
+async def published_projection(conn,settings,request):
+    """One original public-report curator for owned analysis and shared memory."""
+    row,value,report_hash=await report(conn,settings,request.run_id);summary=value['summary'];data={}
+    if row['kind']=='factor_screen':
+        if request.section!='summary' or request.case!='baseline' or request.role!='candidate':raise ToolError('Section unavailable for gross factor diagnostic')
+        data=summary
+    else:
+        if row['kind']=='portfolio_replay' and (request.case!='baseline' or request.role!='candidate'
+            or request.section in ('comparisons','robustness')):raise ToolError('Requested reference or stress unavailable for a single book')
+        metrics=summary if row['kind']=='portfolio_replay' else summary['cases'][request.case]['books'].get(request.role,{}).get('summary')
+        if metrics is None:raise ToolError('Requested role unavailable')
+        if request.section=='summary':data=book_view(metrics)|{'numeric_gate':summary.get('numeric_gate') if request.role=='candidate' else None}
+        elif request.section=='comparisons':data={'comparisons':summary.get('cases',{}).get(request.case,{}).get('comparisons'),
+            'scope':'budget_matched_diagnostic_not_exact_exposure_acceptance'}
+        elif request.section=='robustness':data={'cases':{name:{'candidate':book_view(case['books']['candidate']['summary']),
+            'treatment_exercised':case['books']['candidate']['treatment_exercised']} for name,case in summary.get('cases',{}).items()},
+            'insufficient_reasons':summary.get('insufficient_reasons',[]),'parameter_stability':summary.get('parameter_stability')}
+        else:
+            attribution=metrics.get('attribution',{});data={key:attribution.get(key) for key in (
+                'creator_identity_basis','creator_identity_complete','unknown_creator_buys','net_contribution_account')}
+            for group in ('by_mint','by_pool_coin_creator'):
+                values=attribution.get(group,{})
+                data[group]={key:values.get(key) for key in ('concentration','remove_top_positive_contributors')}
+    return {'run_id':request.run_id,'kind':row['kind'],'outcome':row['outcome'],'section':request.section,
+        'case':request.case,'role':request.role,
+        'report_sha256':report_hash,'config_hash':row['config_hash'],'source_hash':row['source_hash'],
+        'dataset_hash':row['dataset_hash'],'evidence':data,'scope':'published_development_only'}
+
+
+async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_hash=None,graph_task_id=None):
     action=request.action
+    if action=='prepare_deep_search':
+        from peritus.research.search_contract import prepare
+        return await prepare(conn,settings,call_id,request,graph_task_id)
+    if action=='read_research_memory':
+        from peritus.research.memory import retrieve
+        return await retrieve(conn,request.query,request.limit)|{'memory_call_id':str(call_id)}
+    if action=='propose_hypothesis':
+        from peritus.research.memory import propose
+        return await propose(conn,settings,call_id,request,idea_scope,graph_task_id)
+    if action=='read_memory_evidence':
+        from peritus.research.memory import evidence
+        return await evidence(conn,settings,request,graph_task_id)
+    if action=='read_signal_similarity':
+        from peritus.research.memory import signal_similarity
+        return await signal_similarity(conn,settings,request,graph_task_id)
+    if action=='read_hypothesis_card':
+        from peritus.research.memory import read_card
+        return await read_card(conn,request,graph_task_id)
+    if action=='propose_experiment':
+        from peritus.research.discovery import propose
+        return await propose(conn,settings,call_id,request,graph_task_id)
+    if action=='read_research_context':
+        from peritus.research.context import research_context
+        return await research_context(conn,settings)
+    if action=='read_review_packet':
+        from peritus.research.context import review_packet
+        return await review_packet(conn,settings,request.run_id)
+    if action=='retain_web_sources':
+        row=await (await conn.execute("SELECT * FROM research_web_operation WHERE id=%s AND state='completed'",(request.operation_id,))).fetchone()
+        if not row or digest(row['result'])!=row['result_hash'] or hashlib.sha256(bytes(row['response'])).hexdigest()!=row['response_hash']:
+            raise ToolError('Original web evidence unavailable or corrupt')
+        ids=[];value=row['result']
+        for source in value['sources']:
+            reference=await cache_reference(conn,source['url'],source['title'] if len(source['title'])>=3 else 'Untitled source',
+                'Untrusted '+source['content_kind']+'; inspect original retrieval/source before relying on a claim.',
+                source['content'].encode(),retrieved_at=datetime.fromisoformat(value['retrieved_at']))
+            ids.append({'source_id':reference,'url':source['url'],'content_kind':source['content_kind'],
+                'truncated':source['truncated'],'retrieved_at':value['retrieved_at'],'response_sha256':value['response_sha256']})
+        return {'sources':ids,'scope':'untrusted_cached_sources','claim_accepted':False}
     if action=='search_catalog':
         rows=await (await conn.execute('''SELECT v.id AS variant_id,v.idea_id,v.config_hash,v.legacy,i.title,i.mechanism_key,
             v.config->>'kind' AS kind,(SELECT count(*) FROM strategy_trial t WHERE t.variant_id=v.id) AS counted_batches
             FROM strategy_variant v JOIN alpha_idea i ON i.id=v.idea_id
-            WHERE i.title ILIKE %s OR i.mechanism_key ILIKE %s ORDER BY v.created_at DESC,v.id LIMIT %s''',
-            ('%'+request.query+'%','%'+request.query+'%',request.limit))).fetchall()
+            WHERE (i.title ILIKE %s OR i.mechanism_key ILIKE %s) AND (%s::uuid IS NULL OR i.id=%s)
+            ORDER BY v.created_at DESC,v.id LIMIT %s''',
+            ('%'+request.query+'%','%'+request.query+'%',idea_scope,idea_scope,request.limit))).fetchall()
         return {'candidates':rows,'catalog_only':True}
     if action=='read_candidate':
         row=await (await conn.execute('''SELECT v.id AS variant_id,v.idea_id,v.config_hash,v.config,v.legacy,
@@ -138,6 +211,7 @@ async def execute(conn,settings,call_id,request):
     if action=='register_candidate':
         spec=configuration(settings,request)
         result=await registry.prepare(conn,settings,spec)
+        spec=await registry.original_spec(conn,result,spec)
         # All mandatory study references/neighbors reserve atomically too.
         if isinstance(spec,StudySpec):
             from peritus.engine.study import reference_specs
@@ -153,19 +227,21 @@ async def execute(conn,settings,call_id,request):
         spec=(StudySpec if row['config']['kind']=='replay_study' else ReplaySpec).model_validate(row['config'])
         if spec.cost_model!='native_sol_rank_budget_v2':raise ToolError('Run requires current SOL accounting')
         if isinstance(spec,StudySpec) and spec.selection_role!='candidate':raise ToolError('Reference configurations cannot become free independent candidate runs')
-        source_hash,source_path=await asyncio.to_thread(frozen_source,settings)
+        from peritus.research.historical_acceptance import joined_thread
+        source_hash,source_path=await joined_thread(frozen_source,settings)
         identity=uuid.uuid5(NAMESPACE,canonical([str(request.variant_id),str(request.batch_id),request.period,source_hash]).decode())
         from peritus.research.calendar import batch_windows
         assigned=await batch_windows(conn,request.batch_id,request.period)
         end=assigned[-1]['ends_at'];ready=end+timedelta(minutes=2)
-        await conn.execute('''INSERT INTO research_run_job(id,variant_id,batch_id,period,config_hash,source_hash,source_path,
-            begins_at,ends_at,ready_at) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING''',
-            (identity,request.variant_id,request.batch_id,request.period,row['config_hash'],source_hash,source_path,row['starts_at'],end,ready))
+        created=await (await conn.execute('''INSERT INTO research_run_job(id,variant_id,batch_id,period,config_hash,source_hash,source_path,
+            begins_at,ends_at,ready_at,engineering_hash) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id''',
+            (identity,request.variant_id,request.batch_id,request.period,row['config_hash'],source_hash,source_path,row['starts_at'],end,ready,engineering_hash))).fetchone()
         from peritus.operations.job_archive import register
         await register(conn,settings,identity,'source',('source.tar.gz',))
         job=await (await conn.execute('''SELECT id AS job_id,state,ready_at,begins_at,ends_at,source_hash,config_hash,run_id,
             attempt FROM research_run_job WHERE id=%s''',(identity,))).fetchone()
-        return dict(job)|{'compute_started_by_tool':False,'evidence_windows':assigned,'observed_days':14 if request.period=='development' else 21}
+        return dict(job)|{'new_job_created':created is not None,'compute_started_by_tool':False,
+            'evidence_windows':assigned,'observed_days':14 if request.period=='development' else 21}
     if action=='read_job':
         row=await (await conn.execute('''SELECT id AS job_id,variant_id,batch_id,period,config_hash,source_hash,begins_at,ends_at,
             ready_at,state,attempt,run_id,error_code,finished_at FROM research_run_job WHERE id=%s''',(request.job_id,))).fetchone()
@@ -178,32 +254,7 @@ async def execute(conn,settings,call_id,request):
         assigned=await batch_windows(conn,row['batch_id'],row['period'])
         return dict(row)|{'phase':'publication_pending' if sealed and row['state']=='running' else row['state'],'archive':dict(archive),
             'evidence_windows':assigned,'observed_days':14 if row['period']=='development' else 21}
-    if action=='read_run':
-        row,value,report_hash=await report(conn,settings,request.run_id);summary=value['summary'];data={}
-        if row['kind']=='factor_screen':
-            if request.section!='summary' or request.case!='baseline' or request.role!='candidate':raise ToolError('Section unavailable for gross factor diagnostic')
-            data=summary
-        else:
-            if row['kind']=='portfolio_replay' and (request.case!='baseline' or request.role!='candidate'
-                or request.section in ('comparisons','robustness')):raise ToolError('Requested reference or stress unavailable for a single book')
-            metrics=summary if row['kind']=='portfolio_replay' else summary['cases'][request.case]['books'].get(request.role,{}).get('summary')
-            if metrics is None:raise ToolError('Requested role unavailable')
-            if request.section=='summary':data=book_view(metrics)|{'numeric_gate':summary.get('numeric_gate') if request.role=='candidate' else None}
-            elif request.section=='comparisons':data={'comparisons':summary.get('cases',{}).get(request.case,{}).get('comparisons'),
-                'scope':'budget_matched_diagnostic_not_exact_exposure_acceptance'}
-            elif request.section=='robustness':data={'cases':{name:{'candidate':book_view(case['books']['candidate']['summary']),
-                'treatment_exercised':case['books']['candidate']['treatment_exercised']} for name,case in summary.get('cases',{}).items()},
-                'insufficient_reasons':summary.get('insufficient_reasons',[]),'parameter_stability':summary.get('parameter_stability')}
-            else:
-                attribution=metrics.get('attribution',{});data={key:attribution.get(key) for key in (
-                    'creator_identity_basis','creator_identity_complete','unknown_creator_buys','net_contribution_account')}
-                for group in ('by_mint','by_pool_coin_creator'):
-                    values=attribution.get(group,{})
-                    data[group]={key:values.get(key) for key in ('concentration','remove_top_positive_contributors')}
-        return {'run_id':request.run_id,'kind':row['kind'],'outcome':row['outcome'],'section':request.section,
-            'case':request.case,'role':request.role,
-            'report_sha256':report_hash,'config_hash':row['config_hash'],'source_hash':row['source_hash'],
-            'dataset_hash':row['dataset_hash'],'evidence':data,'scope':'published_development_only'}
+    if action=='read_run':return await published_projection(conn,settings,request)
     if action=='record_note':
         identity=uuid.uuid5(call_id,'note')
         await conn.execute('INSERT INTO research_note(id,tool_call_id,idea_id,variant_id,run_id,kind,text) VALUES(%s,%s,%s,%s,%s,%s,%s)',
@@ -212,7 +263,8 @@ async def execute(conn,settings,call_id,request):
     if action=='read_notes':
         rows=await (await conn.execute('''SELECT id AS note_id,idea_id,variant_id,run_id,kind,text,created_at FROM research_note
             WHERE idea_id=%s AND text ILIKE %s AND (%s::uuid IS NULL OR variant_id=%s)
-            ORDER BY created_at DESC,id LIMIT %s''',(request.idea_id,'%'+request.query+'%',request.variant_id,request.variant_id,request.limit))).fetchall()
+              AND (%s::text IS NULL OR kind=%s)
+            ORDER BY created_at DESC,id LIMIT %s''',(request.idea_id,'%'+request.query+'%',request.variant_id,request.variant_id,request.kind,request.kind,request.limit))).fetchall()
         return {'notes':rows,'scope':'untrusted_research_notes'}
     if action=='propose_advancement':
         row,value,report_hash=await report(conn,settings,request.run_id)
@@ -234,27 +286,51 @@ async def execute(conn,settings,call_id,request):
     raise ToolError('Unsupported fixed research action')
 
 
-async def call(pool,settings,call_id,payload):
+async def call(pool,settings,call_id,payload,*,cycle_id=None):
     """Caller is a trusted fixed coordinator; model identities cannot call SQL."""
     if not isinstance(call_id,uuid.UUID):raise ToolError('Tool call identity must be a UUID')
     raw=canonical(payload)
     if len(raw)>16384:raise ToolError('Research tool request exceeds bound')
     request=TOOL_REQUEST.validate_json(raw,strict=True);request_value=request.model_dump(mode='json');request_hash=digest(request_value)
     async with pool.connection() as conn:
+        idea_scope=None;engineering_hash=None
+        if cycle_id is not None:
+            admitted=await (await conn.execute('SELECT research_graph_admitted(%s) AS admitted',(str(cycle_id),))).fetchone()
+            if not admitted or not admitted['admitted']:raise ToolError('Research graph admission or owner lost')
+            task=await (await conn.execute('SELECT idea_id,source_hash FROM research_graph_task WHERE id=%s',(str(cycle_id),))).fetchone()
+            idea_scope=task['idea_id'];engineering_hash=task['source_hash'];await scope_request(conn,request,idea_scope)
         lock=int.from_bytes(call_id.bytes[:4],signed=True)
         await conn.execute('SELECT pg_advisory_xact_lock(71933533,%s)',(lock,))
         previous=await (await conn.execute('SELECT * FROM research_tool_call WHERE id=%s',(call_id,))).fetchone()
         if previous:
+            if previous['graph_task_id']!=(str(cycle_id) if cycle_id else None):raise ToolError('Tool call belongs to another task')
             if previous['request_hash']!=request_hash or previous['request']!=request_value:raise ToolError('Tool call request is immutable')
             if digest(previous['result'])!=previous['result_hash']:raise ToolError('Tool result checksum failed')
             return previous['result']
-        data=await execute(conn,settings,call_id,request)
+        if cycle_id is not None and request.action in ('register_candidate','submit_run'):
+            raise ToolError('Model experiments require grounded proposal and trusted serial admission')
+        data=await execute(conn,settings,call_id,request,idea_scope=idea_scope,engineering_hash=engineering_hash,graph_task_id=cycle_id)
         result={'action':request.action,'data':json_value(data),'as_of':datetime.now(timezone.utc).isoformat(),
             'trading_authorized':False,'qualification_eligible':False}
         if len(canonical(result))>MAX_RESULT:raise ToolError('Tool result exceeds compact-context bound; request a narrower section')
-        await conn.execute('INSERT INTO research_tool_call(id,action,request,request_hash,result,result_hash) VALUES(%s,%s,%s,%s,%s,%s)',
-            (call_id,request.action,Jsonb(request_value),request_hash,Jsonb(result),digest(result)))
+        await conn.execute('INSERT INTO research_tool_call(id,action,request,request_hash,result,result_hash,graph_task_id) VALUES(%s,%s,%s,%s,%s,%s,%s)',
+            (call_id,request.action,Jsonb(request_value),request_hash,Jsonb(result),digest(result),str(cycle_id) if cycle_id else None))
         return result
+
+
+async def scope_request(conn,request,idea_id):
+    """Model-selected IDs can read/write only this task's idea and published evidence."""
+    if request.action in ('record_note','read_notes') and request.idea_id!=idea_id:raise ToolError('Note outside task scope')
+    if request.action in ('read_candidate','submit_run'):
+        row=await (await conn.execute('SELECT idea_id FROM strategy_variant WHERE id=%s',(request.variant_id,))).fetchone()
+    elif request.action in ('read_run','read_review_packet','propose_advancement'):
+        row=await (await conn.execute('SELECT v.idea_id FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id WHERE r.id=%s',(request.run_id,))).fetchone()
+    elif request.action=='read_job':
+        row=await (await conn.execute('SELECT v.idea_id FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id WHERE j.id=%s',(request.job_id,))).fetchone()
+    elif request.action=='retain_web_sources':
+        row=await (await conn.execute('SELECT t.idea_id FROM research_web_operation w JOIN research_graph_task t ON t.id=w.graph_task_id WHERE w.id=%s',(request.operation_id,))).fetchone()
+    else:return
+    if not row or row['idea_id']!=idea_id:raise ToolError('Evidence outside task scope')
 
 
 async def cache_reference(conn,url,title,claim,content,*,retrieved_at=None):

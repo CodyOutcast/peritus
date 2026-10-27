@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import os
 import pwd
 import signal
+import uuid
 
 from peritus.research.files import canonical
 from peritus.research.local_rpc import LocalServer,endpoint as local_endpoint
@@ -20,6 +21,8 @@ class Broker(LocalServer):
     def __init__(self,pool,settings,agent_uid,client=None):
         super().__init__(agent_uid);self.pool=pool;self.settings=settings
         self.router=llm.ModelRouter(settings,pool,client)
+        from peritus.research.web_sources import WebRouter
+        self.web_router=WebRouter(settings,pool,client)
 
     async def response(self,request):
         reply={'version':protocol.VERSION,'operation_id':str(request.operation_id),'contract':request.contract,
@@ -27,9 +30,20 @@ class Broker(LocalServer):
             'scope':'untrusted_model_proposal','trading_authorized':False,'qualification_eligible':False}
         messages=[{'role':'system','content':SYSTEM},*[message.model_dump() for message in request.messages]]
         try:
+            scope=None;scope_check=None
+            if request.cycle_id is not None:
+                if request.operation_id!=uuid.uuid5(request.cycle_id,'model/'+str(request.decision)):
+                    raise ValueError('Graph operation identity rejected')
+                scope={'cycle_id':str(request.cycle_id),'decision':request.decision}
+                async def check_graph():
+                    async with self.pool.connection() as conn:
+                        row=await (await conn.execute('SELECT research_graph_admitted(%s) AS admitted',(str(request.cycle_id),))).fetchone()
+                    if not row or not row['admitted']:raise llm.ModelFenceLost('Research graph owner or admission lost')
+                scope_check=check_graph
+                await check_graph()
             async with asyncio.timeout(protocol.CALL_TIMEOUT):
                 result=await self.router.complete(messages,request.profile,request.max_tokens,
-                    operation_id=request.operation_id,response_model=protocol.CONTRACTS[request.contract])
+                    operation_id=request.operation_id,response_model=protocol.CONTRACTS[request.contract],scope=scope,scope_check=scope_check)
             if result['operation_id']!=str(request.operation_id):raise ValueError('Inference operation identity changed')
             reply.update(status='completed',result=result['result'],code=None,provenance={
                 key:result[key] for key in ('provider','model','profile','request_id','response_contract_hash')})
@@ -57,8 +71,21 @@ class Broker(LocalServer):
             if wire.peer_uid(writer)!=self.agent_uid:return
             try:
                 raw=await wire.read(reader,protocol.REQUEST_LIMIT)
-                request=protocol.Envelope.model_validate_json(canonical(raw),strict=True)
+                web=raw.get('version')=='research_web_v2'
+                request=(protocol.WebEnvelope if web else protocol.Envelope).model_validate_json(canonical(raw),strict=True)
             except (ValueError,TimeoutError):return
+            if web:
+                reply={'version':'research_web_v2','operation_id':str(request.operation_id),'status':'busy','code':'model_busy'}
+                if not self.active and not self.stopping:
+                    self.active=True
+                    try:
+                        async with asyncio.timeout(protocol.CALL_TIMEOUT):reply.update(await self.web_router.complete(request))
+                        if reply['status']=='completed':reply['code']=None
+                    except Exception:reply.update(status='unavailable',code='web_unavailable')
+                    finally:self.active=False
+                reply=protocol.WebReply.model_validate_json(canonical(reply),strict=True).model_dump(mode='json')
+                await wire.write(writer,reply,protocol.REPLY_LIMIT)
+                return
             if self.active or self.stopping:
                 reply={'version':protocol.VERSION,'operation_id':str(request.operation_id),'contract':request.contract,
                     'status':'busy','result':None,'provenance':None,'code':'model_busy','retry_at':None,

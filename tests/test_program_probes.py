@@ -77,7 +77,7 @@ async def test_private_program_probe_freezes_review_before_rpc_and_deduplicates_
         assert all('data_ref' in value and 'data' not in value for value in row['packet']['bank']['values'])
         assert 'fixture-key' not in json.dumps(row,default=str)
         assert conn.execute("SELECT (details->>'execution_calls')::int AS n FROM provider_cursor WHERE source LIKE 'helius_rpc_%'").fetchone()['n']==6
-        for statement in ('DELETE FROM execution_program_probe','TRUNCATE execution_program_probe',
+        for statement in ('DELETE FROM execution_program_probe','TRUNCATE execution_program_probe CASCADE',
             "UPDATE execution_program_probe SET state='technical_failure'","UPDATE execution_program_probe SET review_hash=repeat('0',64)"):
             with pytest.raises(psycopg.errors.RaiseException):
                 with conn.transaction():conn.execute(statement)

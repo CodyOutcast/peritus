@@ -21,7 +21,7 @@ from peritus.operations.jupiter_requests import JupiterDeferred
 def review_identity(config):
     root=Path(__file__).parents[1]
     files=[root/'data'/name for name in ('solana.py','token_extensions.py','rpc.py')]
-    files+=[root/'execution'/name for name in ('accounts.py','instructions.py','probe.py','jupiter.py')]
+    files+=[root/'execution'/name for name in ('accounts.py','instructions.py','probe.py','jupiter.py','sender_contract.py')]
     hashes=[hashlib.sha256(p.read_bytes()).hexdigest() for p in files]
     hashes+=[hashlib.sha256((config/'token_extensions_review.json').read_bytes()).hexdigest(),
         hashlib.sha256((config/'research/account_review.json').read_bytes()).hexdigest(),

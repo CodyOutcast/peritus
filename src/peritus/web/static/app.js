@@ -12,14 +12,211 @@ function element(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
+function renderEvidence(data) {
+  const stages = document.querySelector('#evidence-stages');
+  if (stages && data.lifecycle) {
+    stages.replaceChildren();
+    for (const item of data.lifecycle) {
+      const description = element('div');
+      description.append(element('h3', item.state.replaceAll('_', ' ')), element('p', item.reason.replaceAll('_', ' ')),
+        element('small', `${item.batch_id ?? 'No registered batch'} · Research ${item.research_paused ? 'paused' : 'enabled'}`));
+      const row = element('article', undefined, 'service'); row.append(description); stages.append(row);
+    }
+  }
+  const records = data.published?.records;
+  const count = document.querySelector('#qualification-count');
+  if (count && records) count.textContent = `${data.published.qualified} QUALIFIED ASSESSMENTS · ${data.published.release_eligible} RELEASE RECORDS`;
+  for (const kind of ['qualification', 'release']) {
+    const target = document.querySelector(`#${kind}-records`);
+    if (!target || !records) continue;
+    target.replaceChildren();
+    for (const item of records[kind]) {
+      const description = element('div');
+      description.append(element('h3', kind === 'release' ? `Release proposal ${item.id}` : item.outcome.replaceAll('_', ' ')),
+        element('p', kind === 'release' ? 'Separate activation and capital authorization required.'
+          : `${[...item.missing_reasons, ...item.failed_reasons].join(', ').replaceAll('_', ' ') || 'Original assessment recorded'}. ${item.missing_reason_count} missing / ${item.failed_reason_count} failed reasons; up to 32 of each shown.`));
+      const link = element('a', kind === 'release' ? 'Exact original release manifest ↗' : 'Original qualification report ↗');
+      link.href = `/published/${kind}/${item.id}/report.json`;
+      description.append(link, element('small', `Book ${item.book_id ?? item.id} · source ${item.source_hash} · configuration ${item.config_hash} · document ${item.original_hash}`));
+      const row = element('article', undefined, 'service'); row.append(description); target.append(row);
+    }
+    if (!records[kind].length) target.append(element('p', kind === 'release'
+      ? 'No eligible release manifest is published. Qualification and an immutable release are required before activation can be considered.'
+      : 'No original qualification assessment is published.', 'empty'));
+  }
+  if (!data.pnl) return;
+  renderFunded(data.pnl.funded);
+  const history = data.pnl.historical, book = data.pnl.shadow;
+  for (const [id, item] of [['historical-pnl', history], ['shadow-pnl', book]]) {
+    const target = document.querySelector(`#${id}`);
+    if (target) target.textContent = item ? `${item.metrics.modeled_net_pnl_account ?? '—'} ${item.metrics.account_currency ?? 'unavailable currency'}` : '—';
+  }
+  const historical = document.querySelector('#historical-evidence');
+  if (historical) {
+    historical.replaceChildren();
+    if (history) {
+      const metrics = history.metrics;
+      historical.append(element('p', `Stored ${history.as_of} · ${history.outcome.replaceAll('_', ' ')} · source ${history.source_hash}`, 'muted prose'));
+      const link = element('a', 'Original development report ↗'); link.href = `/research/${history.id}`; historical.append(link);
+      historical.append(element('p', `Maximum drawdown ${metrics.maximum_drawdown_bps ?? 'unavailable'} bps · ${metrics.retained_positions ?? 'unavailable'} retained positions. Recorded costs in ${metrics.account_currency ?? 'unavailable currency'}: ${JSON.stringify(metrics.costs_account ?? {})}`, 'muted prose'));
+      if (history.curve) {
+        const curve = history.curve, figure = element('figure', undefined, 'equity-curve');
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '-5 -5 610 110'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Recorded daily closing liquidation NAV');
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); line.setAttribute('points', curve.points); svg.append(line);
+        figure.append(svg, element('figcaption', `${curve.first_date} → ${curve.last_date} · daily closing NAV range ${curve.minimum} → ${curve.maximum} ${metrics.account_currency ?? 'unavailable currency'}`)); historical.append(figure);
+      }
+      const daily = metrics.daily ?? [];
+      if (daily.length) {
+        const scroll = element('div', undefined, 'table-scroll'), table = element('table', undefined, 'study-table');
+        table.append(element('caption', `Recorded daily closing liquidation NAV · ${metrics.account_currency ?? 'unavailable currency'} · first ${daily.length} of ${metrics.daily_points_total} points`));
+        const header = element('tr'); for (const title of ['UTC date', 'Closing NAV', 'Daily change']) header.append(element('th', title));
+        const head = element('thead'); head.append(header); const body = element('tbody');
+        for (const point of daily) {
+          const row = element('tr'); for (const field of ['utc_date', 'closing_nav_account', 'change_account']) row.append(element('td', point[field] ?? 'unavailable')); body.append(row);
+        }
+        table.append(head, body); scroll.append(table); historical.append(scroll);
+      } else historical.append(element('p', 'No daily equity series was stored in this original report.', 'empty'));
+    } else historical.append(element('p', 'No completed development replay is available in the recent published evidence. Missing results are unavailable, rather than zero profit.', 'empty'));
+  }
+  const shadow = document.querySelector('#shadow-evidence');
+  if (shadow) {
+    shadow.replaceChildren();
+    if (book) {
+      const coverage = book.coverage, wallet = book.wallet_sol;
+      shadow.append(element('p', `Book ${book.id} · original accounting as of ${book.as_of} · UTC window ${book.begins_at} → ${book.ends_at}`, 'muted prose'),
+        element('p', `${coverage.recorded_decisions ?? 'unavailable'} / ${coverage.expected_decisions ?? 'unavailable'} decisions · ${book.missing_decision_count ?? 'unavailable'} missing · ${coverage.coverage_complete ? 'complete' : 'incomplete'} coverage · fixture events ${coverage.fixture_events ?? 'unavailable'}`, 'muted prose'),
+        element('p', `Conservative NAV ${wallet.nav ?? 'unavailable'} SOL · cash ${wallet.cash ?? 'unavailable'} · reserved ${wallet.reserved ?? 'unavailable'} · net flows ${wallet.net_flows ?? 'unavailable'} · maximum drawdown ${book.metrics.maximum_drawdown_bps ?? 'unavailable'} bps`, 'muted prose'),
+        element('p', `Recorded costs in lamports: network ${book.costs_lamports.network ?? 'unavailable'}, friction ${book.costs_lamports.friction ?? 'unavailable'}. No daily equity series was stored. ${book.metrics.retained_positions ?? 'unavailable'} retained positions; at most five shown.`, 'muted prose'));
+      for (const position of book.positions) shadow.append(element('p', `${position.mint ?? 'unavailable mint'} · raw units ${position.base_units ?? 'unavailable'} · mark ${position.mark_state ?? 'unavailable'} / ${position.mark_lamports ?? 'unavailable'} lamports · exit ${position.exit_reason ?? 'unavailable'} · attempts ${position.exit_attempts ?? 'unavailable'}`, 'muted prose'));
+      shadow.append(element('p', `Gate: ${book.numeric_gate.outcome ?? 'unavailable'}. ${[...book.insufficient_reasons, ...book.failed_reasons].join(', ').replaceAll('_', ' ')}`, 'muted prose'));
+      const link = element('a', 'Original shadow report ↗'); link.href = `/published/shadow/${book.id}/report.json`; shadow.append(link,
+        element('p', `Report ${book.original_hash} · source ${book.source_hash} · head ${book.head_hash}. Later protection exits cannot rewrite this original period result.`, 'muted prose'));
+    } else shadow.append(element('p', 'No shadow book has an original published report. Active sealed periods expose no financial results.', 'empty'));
+  }
+}
+function renderDiscovery(data) {
+  const summary = document.querySelector('#discovery-summary');
+  const queue = document.querySelector('#discovery-opportunities');
+  if (!summary || !queue) return;
+  const discovery = data.research_discovery;
+  queue.replaceChildren();
+  if (!discovery) {
+    summary.textContent = 'Research queue status unavailable.';
+    document.querySelector('#discovery-state').textContent = 'UNAVAILABLE';
+    document.querySelector('#discovery-blockers').textContent = 'Waiting for a current authenticated status update.';
+    return;
+  }
+  document.querySelector('#discovery-state').textContent = !discovery.guards_intact ? 'REVIEW REQUIRED'
+    : !discovery.enabled ? 'PAUSED' : discovery.readiness_blockers.length ? 'WAITING' : 'ENABLED';
+  summary.textContent = `${discovery.exploration_pending} new-hypothesis and ${discovery.improvement_pending} improvement opportunities pending; ${discovery.blocked} need evidence or data review. Next preference: ${discovery.preferred_purpose}. Original jobs waiting or running: ${discovery.original_jobs}.`;
+  const reasons = [...discovery.readiness_blockers, ...(discovery.worker_waiting_reason ? [discovery.worker_waiting_reason] : [])];
+  document.querySelector('#discovery-blockers').textContent = reasons.length ? reasons.join(', ').replaceAll('_', ' ')
+    : discovery.enabled ? 'Current source, audited data and collection gates pass. Original unfinished work keeps priority.' : 'Research remains paused until deliberate operator enablement.';
+  for (const item of discovery.recent) {
+    const description = element('div');
+    description.append(element('h3', `${item.feature.replaceAll('_', ' ')} · ${item.purpose}`),
+      element('p', item.state.replaceAll('_', ' ') + (item.reason ? ` · ${item.reason.replaceAll('_', ' ')}` : '')),
+      element('small', `Opportunity ${item.proposal_id}${item.job_id ? ' · Original job ' + item.job_id : ''}`));
+    if (item.run_id) {
+      const link = element('a', 'Original development evidence ↗'); link.href = '/research/' + encodeURIComponent(item.run_id);description.append(link);
+    }
+    const row = element('article', undefined, 'service');row.append(description);queue.append(row);
+  }
+  if (!discovery.recent.length) queue.append(element('p', 'No grounded opportunities recorded for this source. Collection-only operation continues independently.', 'empty'));
+}
+function renderFunded(actual) {
+  const target = document.querySelector('#funded-evidence');
+  if (!target) return;
+  target.replaceChildren();
+  const headline = document.querySelector('#funded-pnl');
+  if (headline) headline.textContent = actual?.accounting_complete && actual.realized_pnl_sol !== null ? actual.realized_pnl_sol + ' SOL' : '—';
+  if (!actual) { target.append(element('p', 'No activated release with an original wallet projection is recorded. Actual wallet performance is unavailable.', 'empty'));return; }
+  const amount = value => value ?? 'unknown';
+  target.append(element('p', `Wallet ${actual.wallet} · recorded ${actual.observed_at || 'unknown time'} · ${actual.accounting_complete ? 'history complete at observation' : 'incomplete or reconciliation required; P&L unavailable'}.`, 'prose'),
+    element('p', `Native wallet ${amount(actual.native_wallet_sol)} SOL · recorded realized P&L ${amount(actual.realized_pnl_sol)} SOL · network fees ${amount(actual.network_fees_sol)} SOL. Recorded P&L already includes settled costs assigned by the original ledger; fees are not subtracted again.`, 'muted prose'),
+    element('p', `External deposits ${amount(actual.deposits_sol)} SOL · withdrawals ${amount(actual.withdrawals_sol)} SOL, kept separate from profit. ${actual.position_count} held positions · ${actual.pending_count} pending wallet effects. No current executable wallet value is published by this page.`, 'muted prose'),
+    element('p', `Last recorded conservative NAV ${amount(actual.recorded_nav_sol)} SOL at ${actual.risk_observed_at || 'unknown time'}. Historical marks are not refreshed or revalued on page load. Ledger sequence ${actual.sequence} · head ${actual.head_hash}.`, 'muted prose'));
+  for (const position of actual.positions) target.append(element('p', `${position.mint} · ${position.units} raw units · retained basis ${position.basis_known ? position.basis_lamports : 'unknown'} lamports.`, 'muted prose'));
+  if (actual.position_count > actual.positions.length) target.append(element('p','At most ten positions shown; the original ledger retains the full inventory.','muted prose'));
+}
+function renderExecution(value) {
+  const view = document.querySelector('#execution-view');
+  if (!view) return;
+  view.replaceChildren();
+  const state = document.querySelector('#execution-view-state');
+  state.textContent = value ? 'STORED OBSERVATIONS' : 'UNAVAILABLE';
+  if (!value) { view.append(element('p', 'Execution evidence is unavailable.', 'muted prose')); return; }
+  const authority = value.authority;
+  view.append(element('p', `Mode ${authority.mode.replaceAll('_',' ')} · authorized ${authority.capital_lamports} lamports · control revision ${authority.revision}.`, 'prose'),
+    element('p', `Wallet ${authority.wallet || 'not configured'} · release ${authority.release_id || 'none activated'}.`, 'muted prose'),
+    element('p', `Owner-approved ceiling ${authority.approved_maximum_capital_lamports ?? 'unavailable'} lamports · ${value.nonterminal_intents} nonterminal intents. Snapshot ${value.as_of}.`, 'muted prose'));
+  const form = document.querySelector('#execution-control-form');
+  if (form) view.append(element('p', authority.engineering_hash === form.elements.engineering_hash.value
+    ? 'Owner-approved source matches this application.' : 'This application source needs separate root review before activation.', 'muted prose'));
+  view.append(element('p', value.monitor
+    ? `Local monitoring ${value.monitor.state}, observed ${value.monitor.updated_at}; funded notification delivery ${value.monitor.funded_delivery_witnessed === true ? 'witnessed at that check' : 'unavailable or incomplete'}. Independent outage/recovery acceptance remains separate.`
+    : 'Monitoring evidence unavailable; local collection health alone cannot authorize funded entries.', 'muted prose'));
+  const wallet = value.wallet;
+  if (wallet?.projection_present) {
+    view.append(element('p', `Wallet observed ${wallet.observed_at || 'unavailable'} · history ${wallet.history_complete ? 'complete at observation' : 'incomplete'} · reconciliation ${wallet.reconciliation_required ? 'required' : 'not required at observation'}. Pending ${wallet.pending_count}; held positions ${wallet.position_count}.`, 'prose'),
+      element('p', `Native wallet balance ${wallet.native_wallet_lamports ?? 'unknown'} lamports; recorded realized P&L ${wallet.realized_pnl_lamports ?? 'unknown'}; network fees ${wallet.network_fees_lamports ?? 'unknown'}. Held value and executable marks remain separate.`, 'muted prose'));
+    for (const position of wallet.positions) view.append(element('p', `${position.mint} · ${position.units} raw units · retained basis ${position.basis_known ? position.basis_lamports : 'unknown'} lamports · release ${position.release_id || 'unknown'}`, 'muted prose'));
+    if (wallet.position_count > wallet.positions.length) view.append(element('p', 'At most ten held positions shown; the original book retains the full inventory.', 'muted prose'));
+  } else view.append(element('p', 'Original wallet projection unavailable; balance and history are unknown.', 'muted prose'));
+  const risk = value.risk;
+  if (risk?.projection_present) {
+    const loss = risk.drawdown_fraction;
+    view.append(element('p', `Risk observed ${risk.observed_at || 'unavailable'} · recorded NAV ${risk.nav_lamports ?? 'unknown'} lamports · original drawdown loss ${loss?.loss_units ?? 'unknown'} / peak ${loss?.peak_units ?? 'unknown'}. Stops: ${(risk.latched_reasons || []).join(', ').replaceAll('_',' ') || 'none recorded'}.`, 'prose'),
+      element('p', `Lifetime drawdown loss ${risk.lifetime_maximum_drawdown_fraction?.loss_units ?? 'unknown'} / peak ${risk.lifetime_maximum_drawdown_fraction?.peak_units ?? 'unknown'}; clearance sequence ${risk.clearance_sequence ?? 'unknown'}. Stale or unavailable marks are reassessed before admission.`, 'muted prose'));
+  } else view.append(element('p', 'Original risk projection unavailable; no stop or drawdown clearance is inferred.', 'muted prose'));
+  if (value.daily) view.append(element('p', `Recorded daily eligibility ${value.daily.recorded_eligible ? 'eligible at assessment' : 'ineligible'} for the interval ending ${value.daily.ends_at}. Actual activation rederives current original eligibility.`, 'muted prose'));
+  else view.append(element('p', 'No original daily revalidation assessment is recorded for the activated release.', 'muted prose'));
+}
 async function refresh() {
   try {
     const response = await fetch("/api/status", {cache:"no-store",signal:AbortSignal.timeout(7000)});
     if (response.status === 401) { location.assign("/login"); return; }
     if (!response.ok) throw new Error("unavailable");
     const data = await response.json();
+    renderEvidence(data);
+    renderDiscovery(data);
+    renderExecution(data.execution);
+    const executionLabel = document.querySelector('#execution-mode-label');
+    if (executionLabel) executionLabel.textContent = 'Execution ' + data.control.execution_mode.replaceAll('_',' ');
+    const capitalLabel = document.querySelector('#execution-capital-label');
+    if (capitalLabel) capitalLabel.textContent = `Authorized capital: ${data.control.authorized_capital} lamports. Current release, wallet and risk gates remain required.`;
     for (const node of document.querySelectorAll("[data-count]")) node.textContent = data.counts[node.dataset.count];
     for (const node of document.querySelectorAll("[data-spend]")) node.textContent = Number(data.spend[node.dataset.spend]).toFixed(4);
+    const controls = data.research_control;
+    const roundStatus = document.querySelector('#research-round-status');
+    if (roundStatus && data.research_round) {
+      const round = data.research_round;
+      const families = (round.families || []).map(family => `Reviewed family: ${family.used} of ${family.maximum_trials} reserved.`).join(' ');
+      roundStatus.textContent = `Shared research round: ${round.used} of ${round.maximum_trials} counted configurations reserved across families. Screens, failures and mandatory references count. ${families} ${round.round_id ? 'A new round requires genuinely new audited development dates; exhaustion never resets this allowance.' : 'No round declared yet.'}`;
+    }
+    const searchStatus = document.querySelector('#research-search-status');
+    if (searchStatus && data.research_search) {
+      const search = data.research_search;
+      searchStatus.textContent = `S3-pro research search: ${search.quota.used} of 2 provider requests used for ${search.quota.day} (Asia/Shanghai), including retries and uncertain submissions. Resets ${search.quota.resets_at}. ${search.charge_contract_reviewed ? 'Reviewed charge contract available.' : 'Search waits for owner review of the total charge contract and currency ceiling.'} Saved reports can be reused without another request.`;
+    }
+    const researchState = document.querySelector("#research-control-state");
+    if (researchState && controls) {
+      researchState.textContent = controls.enabled ? "ENABLED" : "PAUSED";
+      document.querySelector("#research-control-blockers").textContent = controls.blockers.length
+        ? controls.blockers.join(", ").replaceAll("_", " ")
+        : "Engineering source, collection protection and fourteen audited dates pass the research enablement checks.";
+      document.querySelector("#research-control-revision").textContent = controls.revision;
+      document.querySelector("#research-source-state").textContent = controls.approved_source_hash === controls.runtime_source_hash
+        ? "Source approved" : "Exact runtime source needs owner approval";
+      // Keep the form's original revision/request identity. Polling cannot turn
+      // an old operator decision into approval of a newly installed source.
+      const form = document.querySelector("#research-control-form");
+      const changed = form.elements.revision.value !== String(controls.revision)
+        || form.elements.source_hash.value !== controls.runtime_source_hash;
+      document.querySelector("#enable-research").disabled = changed || !controls.can_enable;
+      document.querySelector("#pause-research").disabled = changed || !controls.can_pause;
+    }
     const readiness = data.data_readiness;
     const readinessState = document.querySelector("#data-readiness-state");
     if (readinessState && readiness) {
@@ -69,8 +266,8 @@ async function refresh() {
         const title = element("h3");
         const link = element("a", run.search_family.replaceAll("_", " ") + " ↗");
         link.href = "/research/" + run.id; title.append(link);
-        const resultText = run.kind === "replay_study"
-          ? `${Object.keys(run.summary.study?.cases ?? {}).length} comparison/stress cases`
+        const resultText = !run.summary_available ? 'Summary unavailable' : run.kind === "replay_study"
+          ? `${run.summary.study?.case_count ?? 0} comparison/stress cases`
           : run.kind === "portfolio_replay"
           ? `${run.summary.replay?.counts?.round_trips ?? 0} modeled round trips`
           : `${run.summary.screen?.complete_decisions ?? 0} complete horizon decisions`;
@@ -115,8 +312,12 @@ async function refresh() {
     connection.textContent = "CONNECTED";
     connection.className = "badge";
   } catch {
+    const executionState = document.querySelector('#execution-view-state');
+    if (executionState) executionState.textContent = 'STALE / UNAVAILABLE';
+    renderDiscovery({});
     connection.textContent = "STALE · RETRYING";
     connection.className = "badge warning";
+    for (const button of document.querySelectorAll("#research-control-form button")) button.disabled = true;
   } finally {
     window.setTimeout(refresh, 5000);
   }

@@ -168,7 +168,7 @@ def balances(value,candidate):
     if loaded is not None:
         fields(loaded,('writable','readonly'))
         message=VersionedTransaction.from_bytes(base64.b64decode(candidate.transaction_base64)).message
-        static=len(message.account_keys);writes=sum(len(table.writable_indexes) for table in message.address_table_lookups)
+        static=len(message.account_keys);writes=sum(len(table.writable_indexes) for table in getattr(message,'address_table_lookups',[]))
         expected={'writable':[meta['pubkey'] for meta in candidate.resolved_accounts[static:static+writes]],
             'readonly':[meta['pubkey'] for meta in candidate.resolved_accounts[static+writes:]]}
         if loaded!=expected:raise EvidenceError('rpc_loaded_address_mismatch')

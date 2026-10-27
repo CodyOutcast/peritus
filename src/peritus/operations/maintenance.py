@@ -13,8 +13,8 @@ from peritus.db import make_pool
 from peritus.operations.records import activity,status,issue,resolve
 from peritus.research.files import checksum
 from peritus.research.policy import load_policy
-from peritus.research.registry import library,seed_history
-from peritus.research.selection import choose
+from peritus.research.registry import seed_history
+from peritus.research.job_fence import CAPTURE_CACHE_LOCK
 
 
 def remove_cached(root,relative,expected,expected_size,now,allowed_roots):
@@ -43,7 +43,14 @@ async def market_cache(pool,settings,now=None):
     async with pool.connection() as guard:
         lock=await (await guard.execute('SELECT pg_try_advisory_lock(71933506) AS locked')).fetchone();await guard.commit()
         if not lock['locked']:return {'skipped':'research_active'}
+        cache_locked=False
         try:
+            # Nonblocking fixed order: research fence, then native-audit/cache
+            # fence. Capture audits need no research fence and cannot be starved
+            # by a compute job that itself requires fresh audit observations.
+            lock=await (await guard.execute('SELECT pg_try_advisory_lock(%s) AS locked',(CAPTURE_CACHE_LOCK,))).fetchone();await guard.commit()
+            cache_locked=lock['locked']
+            if not cache_locked:return {'skipped':'collection_audit_active'}
             cursor=await (await guard.execute("SELECT updated_at FROM provider_cursor WHERE source='market_cache_retention'")).fetchone();await guard.commit()
             if cursor and now-cursor['updated_at']<timedelta(hours=1):return {'skipped':'checked_this_hour'}
             row=await (await guard.execute('SELECT coalesce(sum(byte_size),0) AS bytes FROM artifact WHERE local_pruned_at IS NULL')).fetchone();await guard.commit()
@@ -64,7 +71,16 @@ async def market_cache(pool,settings,now=None):
             await guard.commit()
             return result
         finally:
-            await guard.execute('SELECT pg_advisory_unlock(71933506)');await guard.commit()
+            try:
+                # A failed SQL statement may leave this transaction aborted.
+                # Roll it back before unlocking session locks; otherwise the
+                # pool could retain a permanently locked idle backend.
+                await guard.rollback()
+                if cache_locked:await guard.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
+                await guard.execute('SELECT pg_advisory_unlock(71933506)');await guard.commit()
+            except BaseException:
+                await guard.close()  # Discard a backend whose unlock is uncertain.
+                raise
 
 
 async def expire_activity(conn,settings,now):
@@ -166,6 +182,18 @@ async def evaluation_cache(conn,settings,now):
     return removed
 
 
+
+async def prune_graph_context(conn,now):
+    # Library context is disposable after the permanent receipt. Unfinished
+    # checkpoints remain pinned, even if the process has been absent for days.
+    threads=await (await conn.execute('''SELECT t.id FROM research_graph_task t
+        WHERE t.state<>'active' AND t.finished_at<%s AND EXISTS(SELECT FROM checkpoints c WHERE c.thread_id=t.id)
+        ORDER BY t.finished_at LIMIT 20''',(now-timedelta(days=1),))).fetchall()
+    for thread in threads:
+        for table in ('checkpoint_writes','checkpoint_blobs','checkpoints'):
+            await conn.execute(f'DELETE FROM {table} WHERE thread_id=%s',(thread['id'],))
+    return len(threads)
+
 async def maintain(settings):
     now=datetime.now(timezone.utc);policy=load_policy(settings.config_file.parent)
     async with make_pool(settings.database_dsn) as pool:
@@ -178,6 +206,7 @@ async def maintain(settings):
                     expired=await expire_activity(conn,settings,now)
                     evicted=await research_cache(conn,settings,now)
                     evicted+=await evaluation_cache(conn,settings,now)
+                    await prune_graph_context(conn,now)
                     if settings.policy.get('operations',{}).get('profile','collection_only')!='manual_research':
                         await activity(conn,'routine','maintenance','Collection-only bounded retention completed.',
                             {'activity_expired':expired,'bulk_cache_evicted':evicted})
@@ -185,25 +214,26 @@ async def maintain(settings):
                         return {'scope':'collection_only','activity_expired':expired,'bulk_cache_evicted':evicted,
                             'trading_authorized':False}
                     await seed_history(conn,settings)
-                    candidates=await library(conn)
                     totals=await (await conn.execute('''SELECT (SELECT count(*) FROM alpha_idea) AS ideas,
                         (SELECT count(*) FROM strategy_variant) AS variants''')).fetchone()
-                    # Sealed qualification does not exist yet. Development
-                    # screens and simulated books never enter the ready queue.
-                    decision=choose([],None,now,policy)
-                    week=(now-timedelta(days=now.weekday())).date()
-                    summary={'scope':'research_only','counts':totals,'eligible':0,
-                        'decision':decision,'trading_authorized':False,
-                        'next_step':'Accepted history, comparable net benchmarks, calibrated execution/shadow evidence and financial qualification remain required.',
-                        'retest_due':[str(v['id']) for v in candidates if not v['legacy'] and
-                            (not v['finished_at'] or now-v['finished_at']>timedelta(hours=policy.retest_interval_hours))]}
-                    await conn.execute('''INSERT INTO strategy_review(week_start,policy_hash,summary) VALUES(%s,%s,%s)
-                        ON CONFLICT(week_start) DO NOTHING''',(week,policy.digest,Jsonb(summary)))
+                    enabled=(await (await conn.execute('SELECT research_running FROM control WHERE singleton')).fetchone())['research_running']
+                    from peritus.research.revalidation import enqueue,review,snapshot_week
+                    # Query the entire immutable release library;
+                    # the dashboard's bounded page size never defines eligibility.
+                    if enabled:
+                        releases=await (await conn.execute('SELECT id FROM strategy_release ORDER BY id')).fetchall()
+                        for release in releases:await enqueue(conn,settings,release['id'],now=now,scheduled=True)
+                    summary=await review(conn,settings,now,policy)
+                    summary.update(counts=totals,research_paused=not enabled)
+                    # Never seal an empty Monday recommendation while that same
+                    # day's original library jobs can still finish or retry.
+                    await snapshot_week(conn,policy,summary,now)
                     await activity(conn,'routine','maintenance','Retention and strategy-library review completed.',
-                        {'activity_expired':expired,'bulk_cache_evicted':evicted,'eligible':0})
+                        {'activity_expired':expired,'bulk_cache_evicted':evicted,'eligible':summary['eligible']})
                 await resolve(pool,'maintenance_failure')
                 await status(pool,'strategy_library','research_only',
-                    f"{totals['ideas']} permanent ideas; {totals['variants']} immutable variants. No qualified strategy or funded activation.",summary)
+                    f"{totals['ideas']} permanent ideas; {totals['variants']} immutable variants; {summary['eligible']} recent eligible release checks. Trading disabled.",
+                    {key:value for key,value in summary.items() if key not in ('library','switching_costs_missing')})
                 return {'activity_expired':expired,'bulk_cache_evicted':evicted,**summary}
             except Exception as exc:
                 await issue(pool,'maintenance_failure','Research maintenance needs attention',

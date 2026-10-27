@@ -1,0 +1,224 @@
+{
+  "fixture_label": "Deterministic UI mechanics only; not live collection acceptance",
+  "available": true,
+  "state": "healthy",
+  "as_of": "2026-10-27T03:30:30+00:00",
+  "generated_at": "2026-10-27T03:30:30+00:00",
+  "expires_at": "2026-10-27T03:33:00+00:00",
+  "days": [
+    {
+      "date": "2026-10-27",
+      "begins_at": "2026-10-26T16:00:00+00:00",
+      "ends_at": "2026-10-27T16:00:00+00:00",
+      "calendar_complete": false,
+      "successful_minutes": 689,
+      "expected_minutes": 689,
+      "missing_minutes": 0,
+      "last_actual_success": "2026-10-27T03:30:00+00:00",
+      "settled_until": "2026-10-27T03:29:00+00:00",
+      "generated_at": "2026-10-27T03:30:30+00:00",
+      "missing_intervals": [],
+      "missing_interval_count": 0,
+      "audit": {
+        "status": {
+          "state": "waiting",
+          "updated_at": "2026-10-27T03:30:30+00:00"
+        },
+        "observed_current_auditor_rounds": 689,
+        "passed": 689,
+        "unusable": 0,
+        "integrity_failures": 0
+      },
+      "archives": {
+        "verified": 1000,
+        "artifacts": 1000,
+        "current_overdue": 0
+      },
+      "verification": {
+        "pending": 0,
+        "exhausted": 0
+      },
+      "recorded_unrecovered_gaps": 0,
+      "resources": {
+        "observed_minutes": 689,
+        "expected_minutes": 690,
+        "missing_sample_minutes": 1,
+        "last_at": "2026-10-27T03:30:30+00:00",
+        "disk_used_change_bytes": 12345,
+        "extrema": {
+          "disk_free": {
+            "current": 30064771072,
+            "high": 30064771072,
+            "low": 30064771072
+          },
+          "disk_total": {
+            "current": 64424509440,
+            "high": 64424509440,
+            "low": 64424509440
+          },
+          "memory_available": {
+            "current": 1288490188.8,
+            "high": 1288490188.8,
+            "low": 1288490188.8
+          },
+          "memory_total": {
+            "current": 2147483648,
+            "high": 2147483648,
+            "low": 2147483648
+          },
+          "load_1": {
+            "current": 0.6,
+            "high": 0.6,
+            "low": 0.6
+          },
+          "cpu_count": {
+            "current": 2,
+            "high": 2,
+            "low": 2
+          }
+        }
+      },
+      "database_bytes": 52428800,
+      "quota": {
+        "as_of": "2026-10-27T03:30:30+00:00",
+        "day": "2026-10-27",
+        "daily": {},
+        "monthly_calls": 20000
+      },
+      "last_observation": {
+        "observed_at": "2026-10-27T03:30:30+00:00",
+        "monitor_state": "healthy",
+        "checks_failed": [],
+        "headroom": {
+          "disk_reserve_bytes": 10737418240
+        },
+        "services": [
+          {
+            "name": "snapshot_collector",
+            "state": "observing",
+            "updated_at": "2026-10-27T03:30:30+00:00",
+            "summary": "Synthetic current capture",
+            "stale": false
+          },
+          {
+            "name": "archive",
+            "state": "healthy",
+            "updated_at": "2026-10-27T03:30:30+00:00",
+            "summary": "Synthetic verified delivery",
+            "stale": false
+          },
+          {
+            "name": "backup",
+            "state": "archived",
+            "updated_at": "2026-10-27T03:30:30+00:00",
+            "summary": "Synthetic verified backup",
+            "stale": false
+          }
+        ],
+        "expected_mode": {
+          "research": "disabled",
+          "execution": "disabled",
+          "capital": "0",
+          "optional_baseline": "disabled"
+        },
+        "quota_limits": {
+          "rpc_daily_limit": 2500,
+          "rpc_monthly_limit": 1000000,
+          "verification_daily_limit": 2000,
+          "reconciliation_daily_limit": 500
+        },
+        "systemd": {
+          "observed_at": "2026-10-27T03:30:30+00:00",
+          "units": []
+        }
+      },
+      "incidents": [],
+      "incident_count_at_least": 0,
+      "incidents_truncated": false
+    },
+    {
+      "date": "2026-10-26",
+      "begins_at": "2026-10-25T16:00:00+00:00",
+      "ends_at": "2026-10-26T16:00:00+00:00",
+      "calendar_complete": true,
+      "successful_minutes": 1440,
+      "expected_minutes": 1440,
+      "missing_minutes": 0,
+      "last_actual_success": "2026-10-26T15:59:00+00:00",
+      "settled_until": "2026-10-27T03:29:00+00:00",
+      "generated_at": "2026-10-27T03:30:30+00:00",
+      "missing_intervals": [],
+      "missing_interval_count": 0,
+      "audit": {
+        "status": {
+          "state": "waiting",
+          "updated_at": "2026-10-27T03:30:30+00:00"
+        },
+        "observed_current_auditor_rounds": 689,
+        "passed": 689,
+        "unusable": 0,
+        "integrity_failures": 0
+      },
+      "archives": {
+        "verified": 1000,
+        "artifacts": 1000,
+        "current_overdue": 0
+      },
+      "verification": {
+        "pending": 0,
+        "exhausted": 0
+      },
+      "recorded_unrecovered_gaps": 0,
+      "resources": {
+        "observed_minutes": 689,
+        "expected_minutes": 690,
+        "missing_sample_minutes": 1,
+        "last_at": "2026-10-27T03:30:30+00:00",
+        "disk_used_change_bytes": 12345,
+        "extrema": {
+          "disk_free": {
+            "current": 30064771072,
+            "high": 30064771072,
+            "low": 30064771072
+          },
+          "disk_total": {
+            "current": 64424509440,
+            "high": 64424509440,
+            "low": 64424509440
+          },
+          "memory_available": {
+            "current": 1288490188.8,
+            "high": 1288490188.8,
+            "low": 1288490188.8
+          },
+          "memory_total": {
+            "current": 2147483648,
+            "high": 2147483648,
+            "low": 2147483648
+          },
+          "load_1": {
+            "current": 0.6,
+            "high": 0.6,
+            "low": 0.6
+          },
+          "cpu_count": {
+            "current": 2,
+            "high": 2,
+            "low": 2
+          }
+        }
+      },
+      "database_bytes": 52428800,
+      "quota": {
+        "as_of": "2026-10-27T03:30:30+00:00",
+        "day": "2026-10-27",
+        "daily": {},
+        "monthly_calls": 20000
+      },
+      "last_observation": null,
+      "incidents": [],
+      "incident_count_at_least": 0,
+      "incidents_truncated": false
+    }
+  ]
+}

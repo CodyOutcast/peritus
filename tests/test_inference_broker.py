@@ -256,12 +256,12 @@ def test_graph_environment_has_no_keys_and_key_free_evaluator_does_not_inherit_m
     spec=importlib.util.spec_from_file_location('peritus_test_configure','deploy/configure.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     common={'PERITUS_CONFIG_FILE':'/reviewed/config','PERITUS_DATA_DIR':'/reviewed/data','HELIUS_API_KEY':'must-drop'}
-    values={key:'fixture-only' for key in ('DEEPINFRA_API_KEY','DEEPSEEK_API_KEY','COS_SECRET_KEY','HELIUS_API_KEY',
+    values={key:'fixture-only' for key in ('DEEPINFRA_API_KEY','DEEPSEEK_API_KEY','UNIFUNCS_API_KEY','COS_SECRET_KEY','HELIUS_API_KEY',
         'JUPITER_API_KEY','PERITUS_SIGNER_KEYPAIR_FILE','PERITUS_DASHBOARD_SESSION_SECRET')}
     environments=module.research_environments(common,values)
     base={'PERITUS_CONFIG_FILE','PERITUS_DATA_DIR','PERITUS_DATABASE_DSN'}
     for name in ('research.env','evaluate.env','finalist.env'):assert set(environments[name])==base
-    assert set(environments['model.env'])==base|{'DEEPINFRA_API_KEY','DEEPSEEK_API_KEY'}
+    assert set(environments['model.env'])==base|{'DEEPINFRA_API_KEY','DEEPSEEK_API_KEY','UNIFUNCS_API_KEY'}
     assert 'user=peritus_model' in environments['model.env']['PERITUS_DATABASE_DSN']
 
 

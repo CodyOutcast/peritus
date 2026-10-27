@@ -1,0 +1,39 @@
+[Unit]
+Description=Peritus original-wallet executor (prepared, disabled)
+After=postgresql@18-main.service peritus-signer.service
+Requires=postgresql@18-main.service
+PartOf=postgresql@18-main.service
+ConditionPathExists=/etc/peritus/funded-services-approved
+
+[Service]
+Type=simple
+User=peritus_executor
+Group=peritus_executor
+SupplementaryGroups=peritus_data peritus_capture
+WorkingDirectory=/opt/peritus/app
+EnvironmentFile=/etc/peritus/executor.env
+UnsetEnvironment=NODE_OPTIONS LD_PRELOAD LD_LIBRARY_PATH PYTHONPATH PYTHONHOME
+ExecStart=/opt/peritus/node/bin/node /opt/peritus/app/transactions/src/executor.ts
+StateDirectory=peritus/execution
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/peritus/execution
+InaccessiblePaths=-/var/lib/peritus/signing -/etc/peritus/credentials
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=768M
+CPUQuota=50%
+TasksMax=32
+LimitCORE=0

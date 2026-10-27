@@ -17,8 +17,10 @@ def research_environments(common,values):
     return {
         'research.env':dict(base,PERITUS_DATABASE_DSN='dbname=peritus host=/var/run/postgresql user=peritus_agent'),
         'model.env':dict(base,PERITUS_DATABASE_DSN='dbname=peritus host=/var/run/postgresql user=peritus_model',
-            DEEPINFRA_API_KEY=values.get('DEEPINFRA_API_KEY') or '',DEEPSEEK_API_KEY=values.get('DEEPSEEK_API_KEY') or ''),
+            DEEPINFRA_API_KEY=values.get('DEEPINFRA_API_KEY') or '',DEEPSEEK_API_KEY=values.get('DEEPSEEK_API_KEY') or '',
+            UNIFUNCS_API_KEY=values.get('UNIFUNCS_API_KEY') or ''),
         'evaluate.env':dict(base,PERITUS_DATABASE_DSN='dbname=peritus host=/var/run/postgresql user=peritus_evaluator'),
+        'integrity.env':dict(base,PERITUS_DATABASE_DSN='dbname=peritus host=/var/run/postgresql user=peritus_evaluator'),
         'finalist.env':dict(base,PERITUS_DATABASE_DSN='dbname=peritus host=/var/run/postgresql user=peritus_evaluator')}
 
 
@@ -26,6 +28,19 @@ def monitor_environment(common,values):
     return {**{key:common[key] for key in ('PERITUS_CONFIG_FILE','PERITUS_DATA_DIR')},
         'PERITUS_DATABASE_DSN':'dbname=peritus host=/var/run/postgresql user=peritus_check',
         **{key:values.get(key) or '' for key in ('PERITUS_ALERT_WEBHOOK_URL','PERITUS_HEARTBEAT_URL')}}
+
+
+def shadow_environment(common,values):
+    return {**{key:common[key] for key in ('PERITUS_CONFIG_FILE','PERITUS_DATA_DIR')},
+        'PERITUS_DATABASE_DSN':'dbname=peritus host=/var/run/postgresql user=peritus_evaluator',
+        **{key:values.get(key) or '' for key in ('JUPITER_API_KEY','HELIUS_API_KEY','PERITUS_TRADING_WALLET_ADDRESS')}}
+
+
+def executor_environment(common,values):
+    # Prepared only. The collection configurator never writes a funded env file.
+    return {**{key:common[key] for key in ('PERITUS_CONFIG_FILE','PERITUS_DATA_DIR')},
+        'PERITUS_DATABASE_DSN':'dbname=peritus host=/var/run/postgresql user=peritus_executor',
+        **{key:values.get(key) or '' for key in ('JUPITER_API_KEY','HELIUS_API_KEY','PERITUS_TRADING_WALLET_ADDRESS')}}
 
 
 def main():
@@ -45,6 +60,7 @@ def main():
     common = {"PERITUS_CONFIG_FILE": "/opt/peritus/app/config/application.toml",
               "PERITUS_DATA_DIR": "/var/lib/peritus"}
     lab = dict(common, PERITUS_DATABASE_DSN="dbname=peritus host=/var/run/postgresql user=peritus_lab",
+               PERITUS_EXECUTION_DASHBOARD_ENABLED="false",
                PERITUS_DASHBOARD_HOSTNAME=address,
                PERITUS_DASHBOARD_USERNAME=previous.get("PERITUS_DASHBOARD_USERNAME") or values.get("PERITUS_DASHBOARD_USERNAME") or "owner",
                PERITUS_DASHBOARD_SESSION_SECRET=previous.get("PERITUS_DASHBOARD_SESSION_SECRET") or values.get("PERITUS_DASHBOARD_SESSION_SECRET") or secrets.token_urlsafe(48))
@@ -72,6 +88,7 @@ def main():
     # scoped inference broker loads model keys; jobs/evaluator remain key-free.
     for name,environment in research_environments(common,values).items():write_env(root/name,environment)
     write_env(root/'monitor.env',monitor_environment(common,values))
+    write_env(root/'shadow.env',shadow_environment(common,values))
     cos_names = ("TencentCloud_COS_endpoint", "COS_BUCKET", "COS_REGION", "COS_SECRET_ID", "COS_SECRET_KEY", "COS_SECURITY_TOKEN")
     cloud = {key: values.get(key) or "" for key in cos_names}
     collector = dict(common, **cloud, PERITUS_DATABASE_DSN="dbname=peritus host=/var/run/postgresql user=peritus_collector",

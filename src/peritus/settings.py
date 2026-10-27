@@ -15,12 +15,14 @@ class Settings(BaseModel):
     data_dir: Path = Path("/var/lib/peritus")
     config_file: Path = Path(__file__).resolve().parents[2] / "config/application.toml"
     dashboard_hostname: str = "localhost"
+    execution_dashboard_enabled: bool = False
     dashboard_username: str = "owner"
     dashboard_password_hash: SecretStr = SecretStr("")
     dashboard_session_secret: SecretStr = SecretStr("")
     helius_api_key: SecretStr = SecretStr("")
     deepinfra_api_key: SecretStr = SecretStr("")
     deepseek_api_key: SecretStr = SecretStr("")
+    unifuncs_api_key: SecretStr = SecretStr("")
     jupiter_api_key: SecretStr = SecretStr("")
     trading_wallet_address: str = ""
     signer_keypair_file: Path | None = None
@@ -58,12 +60,14 @@ ENV_FIELDS = {
     "PERITUS_DATA_DIR": "data_dir",
     "PERITUS_CONFIG_FILE": "config_file",
     "PERITUS_DASHBOARD_HOSTNAME": "dashboard_hostname",
+    "PERITUS_EXECUTION_DASHBOARD_ENABLED": "execution_dashboard_enabled",
     "PERITUS_DASHBOARD_USERNAME": "dashboard_username",
     "PERITUS_DASHBOARD_PASSWORD_HASH": "dashboard_password_hash",
     "PERITUS_DASHBOARD_SESSION_SECRET": "dashboard_session_secret",
     "HELIUS_API_KEY": "helius_api_key",
     "DEEPINFRA_API_KEY": "deepinfra_api_key",
     "DEEPSEEK_API_KEY": "deepseek_api_key",
+    "UNIFUNCS_API_KEY": "unifuncs_api_key",
     "JUPITER_API_KEY": "jupiter_api_key",
     "PERITUS_TRADING_WALLET_ADDRESS": "trading_wallet_address",
     "PERITUS_SIGNER_KEYPAIR_FILE": "signer_keypair_file",

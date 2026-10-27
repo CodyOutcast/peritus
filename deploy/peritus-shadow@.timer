@@ -1,0 +1,9 @@
+[Unit]
+Description=Peritus bounded modeled shadow supervision for original book %i
+[Timer]
+OnBootSec=30
+OnUnitInactiveSec=2
+AccuracySec=1
+Unit=peritus-shadow@%i.service
+[Install]
+WantedBy=timers.target

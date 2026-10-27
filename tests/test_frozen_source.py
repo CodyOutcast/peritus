@@ -11,7 +11,7 @@ import pytest
 from peritus.research.files import checksum
 from peritus.research.run import source_bundle
 from peritus.research.sandbox import command
-from peritus.research.source import restore_bundle
+from peritus.research.source import restore_bundle,bundle_hashes
 
 
 def project_copy(destination):
@@ -49,6 +49,17 @@ def test_frozen_worker_uses_pinned_source_instead_of_runtime_editable_checkout(t
     with pytest.raises(FileExistsError):restore_bundle(archive,identity,restored,Path.cwd())
 
 
+def test_source_hash_inspection_matches_every_restored_byte_without_filesystem_writes(tmp_path,monkeypatch):
+    archive=tmp_path/'source.tar.gz';identity=source_bundle(Path.cwd(),archive)
+    restored=restore_bundle(archive,identity,tmp_path/'restored',Path.cwd())
+    def forbidden(*args,**kwargs):raise AssertionError('Hash-only inspection cannot create files or directories')
+    with monkeypatch.context() as patch:
+        patch.setattr(Path,'mkdir',forbidden)
+        patch.setattr('os.fsync',forbidden)
+        hashes=bundle_hashes(archive,identity,Path.cwd())
+    assert hashes and all(checksum(restored/name)==digest for name,digest in hashes.items())
+
+
 def archive_file(path,names):
     with tarfile.open(path,'w:gz') as target:
         for name,kind in names:
@@ -69,6 +80,8 @@ def test_source_restore_rejects_links_traversal_secrets_duplicates_and_unbounded
     archive=tmp_path/'source.tar.gz';archive_file(archive,names)
     with pytest.raises(ValueError,match='Unapproved source'):
         restore_bundle(archive,checksum(archive),tmp_path/'restored',Path.cwd())
+    with pytest.raises(ValueError,match='Unapproved source'):
+        bundle_hashes(archive,checksum(archive),Path.cwd())
     assert not (tmp_path/'escape.py').exists()
 
 
@@ -77,10 +90,14 @@ def test_source_checksum_dependency_drift_and_old_missing_evaluator_fail_closed(
     (project/'uv.lock').write_text((project/'uv.lock').read_text()+'\n# different frozen runtime\n')
     archive=tmp_path/'source.tar.gz';identity=source_bundle(project,archive)
     with pytest.raises(ValueError,match='checksum'):restore_bundle(archive,'0'*64,tmp_path/'wrong',Path.cwd())
+    with pytest.raises(ValueError,match='checksum'):bundle_hashes(archive,'0'*64,Path.cwd())
     with pytest.raises(ValueError,match='dependencies differ'):restore_bundle(archive,identity,tmp_path/'drift',Path.cwd())
+    with pytest.raises(ValueError,match='dependencies differ'):bundle_hashes(archive,identity,Path.cwd())
     old=tmp_path/'old.tar.gz';archive_file(old,[('src/peritus/__init__.py','file')])
     with pytest.raises(ValueError,match='does not support chronological'):
         restore_bundle(old,checksum(old),tmp_path/'old',Path.cwd())
+    with pytest.raises(ValueError,match='does not support chronological'):
+        bundle_hashes(old,checksum(old),Path.cwd())
 
 
 def test_hidden_tar_metadata_cannot_bypass_the_decompression_bound(tmp_path,monkeypatch):
@@ -94,6 +111,8 @@ def test_hidden_tar_metadata_cannot_bypass_the_decompression_bound(tmp_path,monk
     monkeypatch.setattr(source,'MAX_FILES',2)
     with pytest.raises(ValueError,match='Decompressed source archive'):
         restore_bundle(archive,checksum(archive),tmp_path/'restored',Path.cwd())
+    with pytest.raises(ValueError,match='Decompressed source archive'):
+        bundle_hashes(archive,checksum(archive),Path.cwd())
 
 
 @pytest.mark.asyncio

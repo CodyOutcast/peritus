@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import Field,model_validator
 
 from peritus.research.files import canonical
-from peritus.research.tool_contracts import Request,ToolDecision
+from peritus.research.tool_contracts import Request,ToolDecision,DeepSearch
 from peritus.research.inference_contracts import ResearchReview
 
 VERSION='research_inference_v1'
@@ -16,6 +16,31 @@ REQUEST_LIMIT=65536
 REPLY_LIMIT=65536
 CALL_TIMEOUT=900
 CONTRACTS={'tool_decision':ToolDecision,'research_review':ResearchReview}
+
+
+class WebEnvelope(Request):
+    version:Literal['research_web_v2']='research_web_v2'
+    operation_id:UUID
+    cycle_id:UUID
+    decision:int=Field(ge=0,lt=8)
+    request:DeepSearch
+
+
+class WebReply(Request):
+    version:Literal['research_web_v2']='research_web_v2'
+    operation_id:UUID
+    status:Literal['completed','busy','waiting','failed','unavailable']
+    result:dict|None=None
+    code:str|None=Field(default=None,max_length=64)
+    retry_at:datetime|None=None
+    trading_authorized:Literal[False]=False
+    qualification_eligible:Literal[False]=False
+
+    @model_validator(mode='after')
+    def coherent(self):
+        if (self.status=='completed')!=(self.result is not None):raise ValueError('Web reply state inconsistent')
+        if self.retry_at is not None and self.retry_at.tzinfo is None:raise ValueError('Web deadline requires timezone')
+        return self
 
 
 class Message(Request):
@@ -30,9 +55,14 @@ class Envelope(Request):
     profile:Literal['routine','research','review']
     messages:list[Message]=Field(min_length=1,max_length=30)
     max_tokens:int|None=Field(default=None,ge=1,le=16384)
+    cycle_id:UUID|None=None
+    decision:int|None=Field(default=None,ge=0,le=11)
 
     @model_validator(mode='after')
     def scope(self):
+        if (self.cycle_id is None)!=(self.decision is None):raise ValueError('Incomplete graph operation binding')
+        if self.decision is not None and (self.decision>=8)!=(self.contract=='research_review'):
+            raise ValueError('Graph proposal/review allowance mismatch')
         if (self.contract=='research_review')!=(self.profile=='review'):raise ValueError('Reviewed profile/contract pair required')
         if len(canonical([message.model_dump() for message in self.messages]))>44*1024:raise ValueError('Inference context exceeds byte bound')
         return self

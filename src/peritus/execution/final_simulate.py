@@ -27,7 +27,7 @@ def cached(row):
         'note':'Frozen final unsigned diagnostic; no current freshness, accepted effects, fill, signing or submission authority.'}
 
 
-async def run(pool,settings,measurement_id,maximum_network_fee_lamports,*,client=None):
+async def run(pool,settings,measurement_id,maximum_network_fee_lamports,*,client=None,semantics_review_hash=None):
     if type(maximum_network_fee_lamports) is not int or not 0<maximum_network_fee_lamports<=10**8:
         raise simulation.SimulationError('invalid_network_fee_bound')
     config=settings.config_file.parent;review=simulate.review_hash(config)
@@ -52,22 +52,29 @@ async def run(pool,settings,measurement_id,maximum_network_fee_lamports,*,client
             await guard.execute("UPDATE execution_final_simulation SET state='technical_failure',error_code='InterruptedFinalSimulation' WHERE wallet=%s AND state='running'",(order.wallet,))
             await guard.commit()
             last=await (await guard.execute('SELECT * FROM execution_final_simulation WHERE measurement_id=%s ORDER BY ordinal DESC LIMIT 1',(measurement_id,))).fetchone();await guard.commit()
+            if last and semantics_review_hash is not None and last['semantics_review_hash']!=semantics_review_hash:
+                raise simulation.SimulationError('final_owner_review_changed')
             if last and last['state'] in ('completed','rejected'):return cached(last)
+            if last and semantics_review_hash is None:semantics_review_hash=last['semantics_review_hash']
             if source['review_hash']!=review or bank['review_hash']!=probe.review_identity(config):
                 raise simulation.SimulationError('final_measurement_review_changed')
             if last and last['review_hash']!=review:raise simulation.SimulationError('final_review_changed')
             if last and (last['ordinal']>=3 or last['retry_at'] is None or last['retry_at']>datetime.now(timezone.utc)):return cached(last)
             candidate=compute.derive(original['prepared'],original['diagnostic'],order,build,bank['packet'],limits,config=config)
+            owner_review=None
+            if semantics_review_hash is not None:
+                from peritus.execution.acceptance import load_review
+                owner_review=await load_review(guard,semantics_review_hash,order,build,config);await guard.commit()
             if last and candidate!=cached(last)['prepared']:raise simulation.SimulationError('final_candidate_changed')
             if not settings.helius_api_key.get_secret_value():raise simulation.SimulationError('final_key_missing')
             identity=uuid.uuid4();ordinal=1 if not last else last['ordinal']+1
             await guard.execute('''INSERT INTO execution_final_simulation(id,measurement_id,wallet,ordinal,candidate_hash,review_hash,
-                prepared,maximum_network_fee_lamports,state) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'running')''',
-                (identity,measurement_id,order.wallet,ordinal,candidate.digest,review,Jsonb(candidate.model_dump(mode='json')),maximum_network_fee_lamports))
+                prepared,maximum_network_fee_lamports,semantics_review_hash,state) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'running')''',
+                (identity,measurement_id,order.wallet,ordinal,candidate.digest,review,Jsonb(candidate.model_dump(mode='json')),maximum_network_fee_lamports,semantics_review_hash))
             await guard.commit()
             rpc=simulation.SimulationRPC(settings,pool,client,category='execution',maximum_response_bytes=2*1024**2)
             diagnostic=await simulation.observe(candidate,order,build,bank['packet'],limits,rpc,maximum_network_fee_lamports,
-                config=config,compute_source={'parent':original['prepared'],'diagnostic':original['diagnostic']})
+                config=config,compute_source={'parent':original['prepared'],'diagnostic':original['diagnostic']},runtime_review=owner_review)
             error=simulation.rejection_code(diagnostic)
             await guard.execute('SELECT 1');await guard.commit()
             async with pool.connection() as conn:

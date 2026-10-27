@@ -1,8 +1,10 @@
 """Finite text/JSON requests for the bounded research agent; no code or paths."""
 from typing import Annotated,Literal,Union
 from uuid import UUID
+from urllib.parse import urlsplit
+import ipaddress
 
-from pydantic import BaseModel,ConfigDict,Field,TypeAdapter,model_validator
+from pydantic import BaseModel,ConfigDict,Field,TypeAdapter,model_validator,model_serializer
 
 
 class Request(BaseModel):
@@ -13,6 +15,111 @@ class Catalog(Request):
     action:Literal['search_catalog']
     query:str=Field(default='',max_length=120)
     limit:int=Field(default=10,ge=1,le=20)
+
+
+class ResearchContext(Request):
+    action:Literal['read_research_context']
+
+
+class ReadMemory(Request):
+    action:Literal['read_research_memory']
+    query:str=Field(min_length=3,max_length=120)
+    limit:int=Field(default=5,strict=True,ge=1,le=10)
+
+
+class ReadMemoryEvidence(Request):
+    action:Literal['read_memory_evidence']
+    memory_call_id:UUID
+    run_id:UUID
+
+
+class ReadSignalSimilarity(Request):
+    action:Literal['read_signal_similarity']
+    memory_call_id:UUID
+    left_run_id:UUID
+    right_run_id:UUID
+
+
+class ReadHypothesisCard(Request):
+    action:Literal['read_hypothesis_card']
+    memory_call_id:UUID
+    note_id:UUID
+
+
+class CausalInput(Request):
+    name:str=Field(min_length=2,max_length=80)
+    available_before_decision:str=Field(min_length=10,max_length=240)
+
+
+class HypothesisCard(Request):
+    version:Literal['research_hypothesis_v1']='research_hypothesis_v1'
+    title:str=Field(min_length=5,max_length=120)
+    origin:Literal['external_claim','development_result','model_conjecture','operator_conjecture']
+    mechanism:str=Field(min_length=30,max_length=1000)
+    prediction:str=Field(min_length=20,max_length=600)
+    direction:Literal['positive','negative','conditional']
+    horizon_minutes:int=Field(strict=True,ge=5,le=60)
+    required_inputs:list[CausalInput]=Field(min_length=1,max_length=6)
+    falsifier:str=Field(min_length=30,max_length=800)
+    closest_ideas:list[UUID]=Field(min_length=1,max_length=4)
+    relationship:str=Field(min_length=20,max_length=600)
+    source_ids:list[UUID]=Field(default_factory=list,max_length=4)
+    development_run_ids:list[UUID]=Field(default_factory=list,max_length=2)
+    operator_idea_id:UUID|None=None
+    limitations:str=Field(min_length=10,max_length=600)
+
+    @model_validator(mode='after')
+    def evidence(self):
+        for rows in (self.closest_ideas,self.source_ids,self.development_run_ids):
+            if len(rows)!=len(set(rows)):raise ValueError('Duplicate hypothesis reference')
+        if self.origin=='external_claim' and not self.source_ids:raise ValueError('External hypothesis requires original sources')
+        if self.origin=='development_result' and not self.development_run_ids:raise ValueError('Development hypothesis requires original runs')
+        if (self.origin=='operator_conjecture')!=(self.operator_idea_id is not None):raise ValueError('Operator conjecture requires original declared idea')
+        return self
+
+
+class ProposeHypothesis(Request):
+    action:Literal['propose_hypothesis']
+    memory_call_id:UUID
+    card:HypothesisCard
+
+
+class ReviewPacket(Request):
+    action:Literal['read_review_packet']
+    run_id:UUID
+
+
+class PrepareDeepSearch(Request):
+    action:Literal['prepare_deep_search']
+    memory_call_id:UUID
+    idea_id:UUID
+    gap:Literal['mechanism_support','opposing_evidence','market_transfer','causal_data','incremental_prediction']
+    question:str=Field(min_length=30,max_length=1000)
+
+
+class DeepSearch(Request):
+    action:Literal['deep_search']
+    prepared_call_id:UUID
+
+
+class FetchWeb(Request):
+    action:Literal['fetch_web']
+    url:str=Field(min_length=10,max_length=2048)
+
+    @model_validator(mode='after')
+    def public_reference(self):
+        value=urlsplit(self.url);host=value.hostname or ''
+        if (value.scheme!='https' or value.username or value.password or value.port not in (None,443)
+            or value.query or value.fragment or '.' not in host or host.endswith(('.local','.localhost','.internal'))):
+            raise ValueError('Public HTTPS source without credentials/query required')
+        try:ipaddress.ip_address(host)
+        except ValueError:return self
+        raise ValueError('Literal network addresses are not research sources')
+
+
+class RetainWeb(Request):
+    action:Literal['retain_web_sources']
+    operation_id:UUID
 
 
 class ReadCandidate(Request):
@@ -31,6 +138,30 @@ class RegisterCandidate(Request):
     action:Literal['register_candidate']
     analysis:Literal['portfolio_replay','replay_stability']
     parameters:Parameters
+
+    @model_validator(mode='after')
+    def neighbors(self):
+        if self.analysis=='replay_stability' and not 6<=self.parameters.lookback_minutes<=235:
+            raise ValueError('Stability requires both five-minute neighbors')
+        return self
+
+
+class ExperimentParameters(Parameters):
+    feature:Literal['momentum','residual_momentum','price_reversal','steady_return_fraction']
+    lookback_minutes:Literal[5,10,15,20,30,60,120,240]
+    horizon_minutes:Literal[5,10,15,20,30,60]
+
+
+class ProposeExperiment(Request):
+    action:Literal['propose_experiment']
+    memory_call_id:UUID
+    hypothesis_card_id:UUID
+    purpose:Literal['exploration','improvement']
+    analysis:Literal['portfolio_replay','replay_stability']
+    parameters:ExperimentParameters
+    unresolved_question:str=Field(min_length=30,max_length=800)
+    incremental_prediction:str=Field(default='',max_length=800)
+    comparison_call_id:UUID|None=None
 
     @model_validator(mode='after')
     def neighbors(self):
@@ -75,6 +206,15 @@ class ReadNotes(Request):
     limit:int=Field(default=10,ge=1,le=20)
     query:str=Field(default='',max_length=120)
     variant_id:UUID|None=None
+    kind:Literal['hypothesis','finding','falsifier','limitation','source_review']|None=None
+
+    @model_serializer(mode='wrap')
+    def original_optional_shape(self,handler):
+        value=handler(self)
+        # New scoped filtering must not change an old stable tool-call request
+        # when the optional filter was never supplied.
+        if self.kind is None:value.pop('kind',None)
+        return value
 
 
 class Advance(Request):
@@ -91,11 +231,13 @@ class ReadSource(Request):
     limit:int=Field(default=4000,ge=256,le=4000)
 
 
-ToolRequest=Annotated[Union[Catalog,ReadCandidate,RegisterCandidate,SubmitRun,ReadJob,ReadRun,
-    Note,ReadNotes,Advance,ReadSource],Field(discriminator='action')]
+ModelToolRequest=Annotated[Union[Catalog,ReadCandidate,ReadJob,ReadRun,
+    Note,ReadNotes,Advance,ReadSource,ResearchContext,ReviewPacket,PrepareDeepSearch,DeepSearch,RetainWeb,
+    ReadMemory,ReadMemoryEvidence,ReadSignalSimilarity,ReadHypothesisCard,ProposeHypothesis,ProposeExperiment],Field(discriminator='action')]
+ToolRequest=Annotated[Union[ModelToolRequest,RegisterCandidate,SubmitRun],Field(discriminator='action')]
 TOOL_REQUEST=TypeAdapter(ToolRequest)
 
 
 class ToolDecision(Request):
-    request:ToolRequest
+    request:ModelToolRequest
     rationale:str=Field(min_length=10,max_length=1000)

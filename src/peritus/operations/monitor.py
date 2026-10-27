@@ -1,12 +1,14 @@
-"""Independent bounded collection checks and at-least-once incident delivery.
+"""Independent bounded collection checks and optional incident delivery.
 
-External receivers must accept this JSON contract and deduplicate delivery_id.
-The heartbeat receiver must alert on missing POSTs, even when this host/DB fails.
+Collection-only uses the daily dashboard. Configured external receivers accept
+this JSON contract and deduplicate delivery_id. Funded operation additionally
+requires delivered external monitoring and an accepted missing-heartbeat alarm.
 No raw capture, research, model/provider credentials or exception text is sent.
 """
 import asyncio
 from datetime import datetime, timedelta, timezone
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,6 +17,7 @@ from urllib.parse import urlsplit
 import httpx
 from peritus.db import make_pool
 from peritus.operations.records import issue, resolve, status
+from peritus.operations.daily import REQUIRED_ACTIVE,REQUIRED_JOBS
 
 LOCK=71933538
 SERVICES={'collector':(90,'observing'),'chain_verifier':(90,'observing'),
@@ -24,7 +27,19 @@ ALERT_BATCH=10
 RETRY_SECONDS=300
 HEALTH_CODES={'monitor_'+name for name in SERVICES}|{'monitor_clock','monitor_disk','monitor_memory',
     'monitor_snapshot_minutes','monitor_overdue_archives','monitor_unrecovered_gaps',
-    'monitor_overdue_verifications','monitor_rpc','monitor_collection_integrity'}
+    'monitor_overdue_verifications','monitor_rpc','monitor_collection_integrity','monitor_shadow_runtime','monitor_execution_runtime'}
+HEALTH_CODES|={'monitor_systemd'}|{'monitor_unit_'+name.replace('.','_') for name in (*REQUIRED_ACTIVE,*REQUIRED_JOBS)}
+
+
+def funded_ready(row,now):
+    """Local collection health cannot certify funded notification protection."""
+    if not row or row['state']!='healthy' or not 0<=(now-row['updated_at']).total_seconds()<=150:
+        return False
+    details=row.get('details') or {}
+    return (details.get('version')=='peritus_heartbeat_v1'
+        and details.get('alerts_configured') is True and details.get('heartbeat_configured') is True
+        and details.get('heartbeat_delivered') is True and details.get('funded_monitoring_ready') is True
+        and details.get('checks_failed')==[])
 
 
 def host_health(settings):
@@ -34,13 +49,42 @@ def host_health(settings):
         synced=result.stdout.strip()==b'yes'
     except (OSError,subprocess.SubprocessError):synced=False
     memory={line.split(':')[0]:int(line.split()[1])*1024 for line in Path('/proc/meminfo').read_text().splitlines()}
-    return {'disk_free':shutil.disk_usage(settings.data_dir).free,
-        'memory_available':memory['MemAvailable'],'clock_synchronized':synced}
+    disk=shutil.disk_usage(settings.data_dir)
+    ticks=[int(value) for value in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]]
+    from peritus.operations.daily import service_health
+    return {'disk_free':disk.free,'disk_total':disk.total,'memory_available':memory['MemAvailable'],
+        'memory_total':memory['MemTotal'],'clock_synchronized':synced,'load_1':os.getloadavg()[0],
+        'cpu_count':os.cpu_count(),'cpu_ticks':{'total':sum(ticks),'busy':sum(ticks)-ticks[3]-ticks[4]},
+        'systemd':service_health()}
 
 
 def failures(settings,health,services,host,now):
     """Current health is distinct from historical completeness/data acceptance."""
     bad={}
+    if 'systemd' in host:
+        observed=host['systemd'];units={unit['Id']:unit for unit in observed['units']}
+        if not observed['observed_at']:
+            bad['monitor_systemd']=('warning','Supervised service/resource checks are unavailable.',
+                'Inspect the fixed local systemd check; missing service/OOM/restart observations remain unknown.')
+        else:
+            for name in (*REQUIRED_ACTIVE,*REQUIRED_JOBS):
+                unit=units.get('peritus-'+name)
+                if (not unit or unit.get('LoadState')!='loaded'
+                    or (name in REQUIRED_ACTIVE and unit.get('ActiveState')!='active')
+                    or unit.get('ActiveState')=='failed' or unit.get('Result') not in (None,'','success')):
+                    bad['monitor_unit_'+name.replace('.','_')]=('critical','Required collection supervision needs attention: '+name,
+                        'Inspect this supervised unit, including OOM/limits/restarts. Preserve capture and original evidence; stop optional work first.')
+    if health.get('execution_protection_required'):
+        row=services.get('execution_runtime')
+        if (not row or not -5<=(now-row['updated_at']).total_seconds()<=300 or row['state']!='observing'):
+            bad['monitor_execution_runtime']=('critical','Required funded execution supervision is missing, stale or refused.',
+                'Restore the reviewed executor and original wallet/intent evidence. Preserve held inventory, stops and uncertain signatures; do not reset books or allowances.')
+    if health.get('shadow_protection_required'):
+        row=services.get('shadow_runtime')
+        if (not row or not -5<=(now-row['updated_at']).total_seconds()<=90
+            or row['state'] not in ('idle','clock','decision','release','reserve','mark','buy','exit','waiting')):
+            bad['monitor_shadow_runtime']=('critical','Required modeled shadow supervision is missing, stale or refused.',
+                'Restore the original approved shadow instance and its private evidence; keep new entries paused and preserve all held inventory.')
     for name,(seconds,expected) in SERVICES.items():
         row=services.get(name)
         age=(now-row['updated_at']).total_seconds() if row else None
@@ -163,10 +207,13 @@ async def monitor(settings,*,client=None,host=None):
                     if not lock['locked']:return {'state':'busy'}
                     try:
                         report=await inspect(pool,settings,host or await asyncio.to_thread(host_health,settings),now)
-                        if alerts and heartbeat:await resolve(pool,'monitor_delivery')
+                        report.update(notification_policy='daily_dashboard',alerts_configured=bool(alerts),
+                            heartbeat_configured=bool(heartbeat),funded_monitoring_ready=False)
+                        if (alerts and heartbeat) or not report['health'].get('execution_protection_required'):
+                            await resolve(pool,'monitor_delivery')
                         else:
                             await issue(pool,'monitor_delivery','External monitoring delivery is not configured.',
-                                'Configure and test both HTTPS incident and independent missing-heartbeat receivers; local status alone is insufficient.')
+                                'Required funded protection needs both tested HTTPS incident and independent missing-heartbeat receivers; preserve held inventory and stops.')
                             report['checks_failed'].append('monitor_delivery');report['state']='degraded'
                         if alerts:
                             delivery=await deliver(pool,client,alerts,now)
@@ -182,6 +229,7 @@ async def monitor(settings,*,client=None,host=None):
                                 if not pending:await resolve(pool,'monitor_alert_delivery')
                                 else:
                                     report['checks_failed'].append('monitor_alert_delivery');report['state']='degraded'
+                        else:await resolve(pool,'monitor_alert_delivery')
                         # Persist delivery health after the attempt, so an
                         # otherwise healthy capture cannot hide a failed ping.
                         if heartbeat:
@@ -194,9 +242,23 @@ async def monitor(settings,*,client=None,host=None):
                             else:
                                 report['heartbeat_delivered']=True
                                 await resolve(pool,'monitor_heartbeat_delivery')
-                        else:report['heartbeat_delivered']=False
+                        else:
+                            report['heartbeat_delivered']=False
+                            await resolve(pool,'monitor_heartbeat_delivery')
+                        report['funded_monitoring_ready']=bool(alerts and heartbeat
+                            and report['heartbeat_delivered'] and report['state']=='healthy')
                         await status(pool,'collection_monitor',report['state'],
-                            'Independent collection checks completed; history acceptance remains separate.',report)
+                            'Local collection checks completed; inspect the daily dashboard. History acceptance remains separate.',report)
+                        from peritus.operations.daily import record
+                        try:await record(pool,settings,report,now)
+                        except Exception:
+                            report['state']='unavailable';report['checks_failed'].append('monitor_daily_summary')
+                            report['funded_monitoring_ready']=False
+                            await status(pool,'collection_monitor','unavailable',
+                                'Daily collection projection failed; dashboard monitoring is unavailable.',report)
+                            await issue(pool,'monitor_daily_summary','Daily collection summary could not be persisted.',
+                                'Inspect the supervised monitor and database migration/grants; retained snapshots cannot certify current health.')
+                        else:await resolve(pool,'monitor_daily_summary')
                         return report
                     finally:
                         await guard.execute('SELECT pg_advisory_unlock(%s)',(LOCK,));await guard.commit()

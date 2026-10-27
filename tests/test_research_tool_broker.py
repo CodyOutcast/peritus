@@ -40,7 +40,7 @@ async def raw_exchange(path,data):
 @pytest.mark.asyncio
 async def test_actual_local_socket_checks_kernel_peer_and_exchanges_one_typed_request(address,monkeypatch):
     called=[]
-    async def call(pool,settings,identity,payload):
+    async def call(pool,settings,identity,payload,**scope):
         called.append((identity,payload));return result(payload['action'])
     monkeypatch.setattr(tools,'call',call)
     identity=uuid.uuid4()
@@ -64,7 +64,7 @@ async def test_nonmatching_real_peer_uid_is_closed_before_tool_execution(address
 @pytest.mark.asyncio
 @pytest.mark.parametrize('fault',['peer','owner','unsafe_parent','symlink','authority','call_id'])
 async def test_client_rejects_wrong_endpoint_or_reply_without_exposing_data(address,monkeypatch,fault):
-    async def call(pool,settings,identity,payload):
+    async def call(pool,settings,identity,payload,**scope):
         value=result(payload['action'])
         if fault=='authority':value['qualification_eligible']=True
         return value
@@ -111,7 +111,7 @@ async def test_malformed_truncated_oversized_or_pipelined_frames_never_execute(a
 @pytest.mark.asyncio
 async def test_one_active_tool_and_bounded_connection_count(address,monkeypatch):
     entered=asyncio.Event();release=asyncio.Event();calls=[]
-    async def call(pool,settings,identity,payload):
+    async def call(pool,settings,identity,payload,**scope):
         calls.append(identity);entered.set();await release.wait();return result(payload['action'])
     monkeypatch.setattr(tools,'call',call)
     async with tool_broker.endpoint(None,None,address,os.getuid()) as broker:
@@ -163,25 +163,31 @@ async def test_broker_redacts_internal_errors_and_client_retains_same_operation_
 
 @pytest.mark.asyncio
 async def test_lost_reply_after_commit_and_broker_restart_reuses_one_registered_effect(settings,address,monkeypatch):
+    from test_experiment_proposals import original_card,request
+    from test_private_evaluation import local_settings
+    from peritus.research import discovery
+    settings=local_settings(settings)
     identity=uuid.uuid4();client=ToolClient(address,os.getuid());original=wire.write
     async def lost(writer,value,limit,timeout=5):
         if value.get('status')=='completed':raise ConnectionResetError('Simulated reply loss after transaction commit')
         await original(writer,value,limit,timeout)
     async with make_pool(settings.database_dsn) as pool:
+        note,memory=await original_card(pool,settings);payload=request(note,memory)
+        async with pool.connection() as conn:before=(await (await conn.execute('SELECT count(*) AS n FROM research_tool_call')).fetchone())['n']
         with monkeypatch.context() as patch:
             patch.setattr(wire,'write',lost)
             async with tool_broker.endpoint(pool,settings,address,os.getuid()):
-                with pytest.raises(ToolUnavailable):await client.call(identity,registration())
-        def forbidden(*args,**kwargs):raise AssertionError('Committed registration cannot be repeated')
-        monkeypatch.setattr(registry,'prepare',forbidden)
+                with pytest.raises(ToolUnavailable):await client.call(identity,payload)
+        def forbidden(*args,**kwargs):raise AssertionError('Committed grounded proposal cannot be repeated')
+        monkeypatch.setattr(discovery,'propose',forbidden)
         async with tool_broker.endpoint(pool,settings,address,os.getuid()):
-            reply=await client.call(identity,registration())
+            reply=await client.call(identity,payload)
             assert reply['status']=='completed' and not reply['result']['qualification_eligible']
-            changed=await client.call(identity,registration(top_n=2))
+            changed=await client.call(identity,payload|{'unresolved_question':'Changed question cannot replace an already committed original opportunity.'})
             assert changed['status']=='rejected' and changed['result'] is None
         async with pool.connection() as conn:
-            assert (await (await conn.execute('SELECT count(*) AS n FROM research_tool_call')).fetchone())['n']==1
-            assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==1
+            assert (await (await conn.execute('SELECT count(*) AS n FROM research_tool_call')).fetchone())['n']==before+1
+            assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==0
 
 
 @pytest.mark.asyncio
@@ -192,8 +198,8 @@ async def test_shutdown_rolls_back_uncommitted_effect_then_same_note_id_can_resu
         payload={'action':'record_note','idea_id':candidate['idea_id'],'kind':'limitation',
             'text':'Shutdown before receipt publication cannot commit a partial note.'}
         identity=uuid.uuid4()
-        async def interrupted(*args):
-            value=await original(*args);entered.set();await asyncio.Event().wait();return value
+        async def interrupted(*args,**kwargs):
+            value=await original(*args,**kwargs);entered.set();await asyncio.Event().wait();return value
         with monkeypatch.context() as patch:
             patch.setattr(tools,'execute',interrupted)
             async with tool_broker.endpoint(pool,settings,address,os.getuid()):
@@ -212,11 +218,16 @@ async def test_shutdown_rolls_back_uncommitted_effect_then_same_note_id_can_resu
 
 @pytest.mark.asyncio
 async def test_broker_works_with_actual_evaluator_grants_without_table_owner_privileges(settings,address):
+    from test_experiment_proposals import original_card,request
+    from test_private_evaluation import local_settings
+    settings=local_settings(settings)
     with psycopg.connect(settings.database_dsn) as conn:
         assert conn.info.dbname=='peritus_test'
         conn.execute(f'GRANT USAGE ON SCHEMA public TO {ROLE}')
         install_grants(conn,'peritus_evaluator')
     async with make_pool(settings.database_dsn) as pool:
+        candidate=(await tools.call(pool,settings,uuid.uuid4(),registration()))['data']
+        hypothesis,memory=await original_card(pool,settings)
         class EvaluatorPool:
             @asynccontextmanager
             async def connection(self):
@@ -226,11 +237,12 @@ async def test_broker_works_with_actual_evaluator_grants_without_table_owner_pri
         async with tool_broker.endpoint(EvaluatorPool(),settings,address,os.getuid()):
             client=ToolClient(address,os.getuid())
             registered=await client.call(uuid.uuid4(),registration())
-            assert registered['status']=='completed'
-            candidate=registered['result']['data']
+            assert registered['status']=='rejected'
             note=await client.call(uuid.uuid4(),{'action':'record_note','idea_id':candidate['idea_id'],
                 'kind':'hypothesis','text':'This is an untrusted note inserted under the real evaluator grant recipe.'})
             assert note['status']=='completed'
             queued=await client.call(uuid.uuid4(),{'action':'submit_run','variant_id':candidate['variant_id'],
                 'batch_id':candidate['batch_id']})
-            assert queued['status']=='completed' and queued['result']['data']['state']=='queued'
+            assert queued['status']=='rejected'
+            proposed=await client.call(uuid.uuid4(),request(hypothesis,memory))
+            assert proposed['status']=='completed' and not proposed['result']['data']['compute_admitted']

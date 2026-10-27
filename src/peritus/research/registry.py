@@ -86,8 +86,14 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
     idea=load_idea(config,idea_file);policy=load_policy(config)
     if idea_file is None and spec.name!='liquidity_age_residual_momentum_v1':
         raise ValueError('A different research program requires an explicit idea specification')
-    idea_id=await register_idea(conn,idea)
+    if idea_file is None and spec.feature not in ('momentum','residual_momentum'):
+        raise ValueError('A non-baseline primitive requires an explicit hypothesis specification')
+    # Serialize canonical lookup and trial admission under the original fence.
+    # A proposed label never creates a trusted calculation or a new allowance.
+    await conn.execute('SELECT pg_advisory_xact_lock(71933508)')
+    idea_id=uuid.uuid5(NAMESPACE,idea.digest)
     batch=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s ORDER BY starts_at DESC LIMIT 1',(idea_id,))).fetchone()
+    native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None)=='native_sol_rank_budget_v2'
     if batch is None:
         first=await (await conn.execute('SELECT min(due_at) AS first FROM snapshot_round')).fetchone()
         first=(first['first'] or now).astimezone(timezone.utc)
@@ -95,14 +101,37 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
         start=(first+timedelta(days=bool(first.time()!=datetime.min.time()))).date()
         # Prefer the deliberate startup's audited development interval. Missing
         # history remains a planned/waiting batch; it cannot pass the freeze gate.
-        native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None)=='native_sol_rank_budget_v2'
         if native_v2:
             ready=await (await conn.execute("SELECT details,updated_at,state FROM service_status WHERE name='collection_integrity'")).fetchone()
             if ready and ready['state']=='ready' and timedelta(0)<=now-ready['updated_at']<timedelta(minutes=5) and ready['details'].get('development_data_ready'):
                 start=datetime.fromisoformat(ready['details']['development_begins_at']).date()
+        begins=datetime.combine(start,datetime.min.time(),tzinfo=timezone.utc)
+    else:
+        if batch['policy_hash']!=policy.digest:raise ValueError('Active batch policy differs; explicitly plan a fresh versioned batch')
+        begins=batch['starts_at']
+    original=await (await conn.execute('''SELECT v.id AS variant_id,v.idea_id,b.id AS batch_id,b.policy_hash
+        FROM strategy_trial t JOIN strategy_variant v ON v.id=t.variant_id JOIN research_batch b ON b.id=t.batch_id
+        WHERE b.starts_at=%s AND b.policy_hash=%s AND NOT v.legacy
+          AND research_calculation_hash_v1(v.config)=research_calculation_hash_v1(%s)
+        ORDER BY t.reserved_at,b.id,v.id LIMIT 1''',(begins,policy.digest,Jsonb(spec.model_dump())))).fetchone()
+    if original:
+        await conn.execute('SELECT reserve_research_round_trial(%s,%s)',(original['batch_id'],original['variant_id']))
+        return dict(original)
+    # New admissible observations may produce another evidence record/round,
+    # but unchanged reviewed math keeps its original permanent variant/lineage.
+    known=await (await conn.execute('''SELECT v.id,v.idea_id,v.config FROM strategy_variant v
+        JOIN strategy_trial t ON t.variant_id=v.id WHERE NOT v.legacy
+          AND research_calculation_hash_v1(v.config)=research_calculation_hash_v1(%s)
+        ORDER BY t.reserved_at,v.id LIMIT 1''',(Jsonb(spec.model_dump()),))).fetchone()
+    if known:
+        if known['idea_id']!=idea_id:batch=None
+        idea_id=known['idea_id'];spec=type(spec).model_validate(known['config'])
+        start=begins.date()
+    else:
+        await register_idea(conn,idea)
+    if batch is None:
         batch=await create_batch(conn,idea_id,start,policy,now,calendar_version='prospective_v2' if native_v2 else 'fixed_v1')
-    if batch['policy_hash']!=policy.digest:raise ValueError('Active batch policy differs; explicitly plan a fresh versioned batch')
-    variant=await register_variant(conn,idea_id,spec.model_dump(),spec.digest)
+    variant=known['id'] if known else await register_variant(conn,idea_id,spec.model_dump(),spec.digest)
     prior=await (await conn.execute('SELECT 1 FROM strategy_trial WHERE batch_id=%s AND variant_id=%s',(batch['id'],variant))).fetchone()
     if not prior:
         native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None)=='native_sol_rank_budget_v2'
@@ -119,7 +148,17 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
         if count['n']>=min(spec.maximum_trials,policy.maximum_trials,batch['policy']['maximum_trials']):
             raise ValueError('Research configuration allowance exhausted')
     await conn.execute('INSERT INTO strategy_trial(batch_id,variant_id) VALUES(%s,%s) ON CONFLICT DO NOTHING',(batch['id'],variant))
+    # New trials bind in the SQL trigger. An old immutable trial may be reused
+    # prospectively without rewriting it; reserve its shared allowance before
+    # any new compute/source/job can use it.
+    await conn.execute('SELECT reserve_research_round_trial(%s,%s)',(batch['id'],variant))
     return {'idea_id':idea_id,'variant_id':variant,'batch_id':batch['id'],'policy_hash':policy.digest}
+
+
+async def original_spec(conn,registration,spec):
+    """Use the immutable original after canonical reuse, including its hash/name."""
+    row=await (await conn.execute('SELECT config FROM strategy_variant WHERE id=%s',(registration['variant_id'],))).fetchone()
+    return type(spec).model_validate(row['config'])
 
 
 async def seed_history(conn,settings):

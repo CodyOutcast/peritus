@@ -22,22 +22,54 @@ def main():
         commands.add_parser(name)
     job_parser=commands.add_parser('research-job',help='Run or recover one original queued development job; no model or trading')
     job_parser.add_argument('--id',type=uuid.UUID,help='Otherwise resume unfinished work before the oldest ready job')
+    commands.add_parser('research-step',help='One bounded checkpointed graph turn; disabled until explicit engineering/data admission')
+    approval=commands.add_parser('approve-research-source',help='Root-only exact installed source approval; pauses research and never grants funded authority')
+    approval.add_argument('sha256')
+    approval.add_argument('--revision',type=int,required=True)
+    approval.add_argument('--request-id',type=uuid.UUID,required=True)
+    commands.add_parser('research-source-hash',help='Print the exact source identity needed for deliberate research approval')
+    execution=commands.add_parser('execution-control',help='Root-only reviewed JSON owner command; no key, provider, signer or service start')
+    execution.add_argument('path',type=Path)
+    execution.add_argument('--sha256',required=True,help='SHA256 of the exact root-only request file')
+    historical=commands.add_parser('accept-export',help='Private bounded supplied native-snapshot audit; exposed retrospective evidence only')
+    historical.add_argument('path',type=Path)
+    historical.add_argument('--sha256',required=True)
+    historical.add_argument('--license-sha256',required=True)
+    historical.add_argument('--chain-review-sha256',required=True)
+    history_hydrate=commands.add_parser('hydrate-export',help='Root-only restoration of an original verified private supplied-export file')
+    history_hydrate.add_argument('sha256')
+    history_hydrate.add_argument('--name',required=True,choices=['export.tar.gz','request.json','source.tar.gz','manifest.json','acceptance.json','rounds.jsonl.gz'])
+    for command in ('arm-shadow','shadow-step','shadow-report','publish-shadow'):
+        item=commands.add_parser(command,help='Private prospective modeled shadow; no signing, submission or qualification')
+        item.add_argument('id',type=uuid.UUID,help='Finalist ID for arm-shadow; original book ID otherwise')
+    for command in ('qualify-strategy','prepare-strategy-release'):
+        item=commands.add_parser(command,help='Trusted original evidence only; no funded activation')
+        item.add_argument('id',type=uuid.UUID,help='Original published shadow book UUID')
+    commands.add_parser('publish-strategy-release',help='Root-only exact immutable eligible files; no activation').add_argument('id',type=uuid.UUID)
+    shadow_hydrate=commands.add_parser('hydrate-shadow',help='Root-only exact restoration of one original private shadow packet file')
+    shadow_hydrate.add_argument('id',type=uuid.UUID)
+    shadow_hydrate.add_argument('--name',required=True,choices=['binding.json','source.tar.gz','runtime.tar.gz',
+        'events.jsonl.gz','decisions.jsonl.gz','quotes.jsonl.gz','native.jsonl.gz','report.json'])
     screen_parser=commands.add_parser('screen',help='Audit a frozen development cohort and run an isolated factor diagnostic')
     screen_parser.add_argument('--hours',type=int,default=168)
     screen_parser.add_argument('--spec',type=Path)
     screen_parser.add_argument('--idea',type=Path)
+    screen_parser.add_argument('--export-sha256',help='Use the complete original supplied packet for counted retrospective diagnostics; actual packet dates replace --hours')
     replay_parser=commands.add_parser('replay',help='Run one isolated development portfolio simulation; no qualification or trading')
     replay_parser.add_argument('--hours',type=int,default=336)
     replay_parser.add_argument('--spec',type=Path)
     replay_parser.add_argument('--idea',type=Path)
+    replay_parser.add_argument('--export-sha256',help='Use the complete original supplied packet for counted retrospective diagnostics; actual packet dates replace --hours')
     study_parser=commands.add_parser('study',help='Run the fixed development references and complete stress protocol; no qualification')
     study_parser.add_argument('--hours',type=int,default=336)
     study_parser.add_argument('--spec',type=Path)
     study_parser.add_argument('--idea',type=Path)
+    study_parser.add_argument('--export-sha256',help='Use the complete original supplied packet for counted retrospective diagnostics; actual packet dates replace --hours')
     stability_parser=commands.add_parser('stability',help='Run the fixed counted lookback grid and every execution stress; no winner selection')
     stability_parser.add_argument('--hours',type=int,default=336)
     stability_parser.add_argument('--spec',type=Path)
     stability_parser.add_argument('--idea',type=Path)
+    stability_parser.add_argument('--export-sha256',help='Use the complete original supplied packet for counted retrospective diagnostics; actual packet dates replace --hours')
     plan_parser=commands.add_parser('plan-batch',help='Record development dates; actual validation/shadow require prospective freezes')
     plan_parser.add_argument('--idea',type=Path)
     plan_parser.add_argument('--start',required=True,help='First development date in UTC, YYYY-MM-DD')
@@ -74,7 +106,7 @@ def main():
     # HTTP client INFO logs contain authenticated RPC URLs. Never emit them.
     for name in ("httpx","httpcore","qcloud_cos","urllib3"):
         logging.getLogger(name).setLevel(logging.WARNING)
-    settings = None if args.command in ('hydrate-artifact','hydrate-evaluation','hydrate-research-job') else load_settings(args.env_file)
+    settings = None if args.command in ('hydrate-artifact','hydrate-evaluation','hydrate-research-job','hydrate-shadow','hydrate-export','publish-strategy-release','approve-research-source','execution-control') else load_settings(args.env_file)
     try:
         if args.command == "serve":
             import uvicorn
@@ -149,16 +181,62 @@ def main():
             from peritus.operations.monitor import monitor
             report=asyncio.run(monitor(settings))
             print(json.dumps(report,sort_keys=True))
-            if report['state'] not in ('healthy','busy'):raise SystemExit(2)
+            if report['state'] not in ('healthy','degraded','busy'):raise SystemExit(2)
         elif args.command=='research-job':
             from peritus.research.jobs import work
             async def research_job():
                 loop=asyncio.get_running_loop();task=asyncio.current_task()
                 loop.add_signal_handler(signal.SIGTERM,task.cancel)
-                try:return await work(settings,args.id)
+                try:return await work(settings,args.id,scheduled=True)
                 except asyncio.CancelledError:return {'state':'interrupted','resume_original_job':True}
                 finally:loop.remove_signal_handler(signal.SIGTERM)
             print(json.dumps(asyncio.run(research_job()),sort_keys=True))
+        elif args.command=='approve-research-source':
+            from peritus.operations.research_control import approve_source
+            print(json.dumps(approve_source(args.sha256,args.revision,args.request_id),sort_keys=True))
+        elif args.command=='execution-control':
+            from peritus.operations.execution_control import execute
+            print(json.dumps(execute(args.path,args.sha256),sort_keys=True))
+        elif args.command=='research-source-hash':
+            from peritus.research.graph_spec import identity
+            print(identity(settings.config_file.parent.parent))
+        elif args.command=='research-step':
+            from peritus.research.graph import step
+            async def graph_command():
+                loop=asyncio.get_running_loop();task=asyncio.current_task()
+                loop.add_signal_handler(signal.SIGTERM,task.cancel)
+                try:return await step(settings)
+                except asyncio.CancelledError:return {'state':'interrupted','resume_original_task':True,'trading_authorized':False}
+                finally:loop.remove_signal_handler(signal.SIGTERM)
+            print(json.dumps(asyncio.run(graph_command()),sort_keys=True))
+        elif args.command=='hydrate-export':
+            from peritus.operations.hydrate import hydrate_history
+            print(json.dumps(hydrate_history(args.sha256,args.name),sort_keys=True))
+        elif args.command=='accept-export':
+            from peritus.research.historical_acceptance import accept
+            async def historical_command():
+                async with make_pool(settings.database_dsn) as pool:
+                    return await accept(pool,settings,args.path,args.sha256,args.license_sha256,args.chain_review_sha256)
+            print(json.dumps(asyncio.run(historical_command()),sort_keys=True))
+        elif args.command=='publish-strategy-release':
+            from peritus.operations.hydrate import publish_release
+            print(json.dumps(publish_release(args.id),sort_keys=True))
+        elif args.command in ('qualify-strategy','prepare-strategy-release'):
+            from peritus.research import qualification,releases
+            action=qualification.qualify if args.command=='qualify-strategy' else releases.prepare
+            print(json.dumps(asyncio.run(action(settings,args.id)),sort_keys=True))
+        elif args.command in ('arm-shadow','shadow-step','shadow-report','publish-shadow'):
+            from peritus.execution import shadow_forward,shadow_runtime,shadow_publication
+            async def shadow_command():
+                if args.command=='shadow-step':return await shadow_runtime.work(settings,args.id)
+                async with make_pool(settings.database_dsn) as pool:
+                    if args.command=='arm-shadow':return await shadow_forward.arm(pool,settings,args.id)
+                    if args.command=='publish-shadow':return await shadow_publication.publish(pool,settings,args.id)
+                    async with pool.connection() as conn:return await shadow_forward.coverage(conn,settings,args.id)
+            print(json.dumps(asyncio.run(shadow_command()),sort_keys=True,default=lambda v:v.isoformat() if hasattr(v,'isoformat') else str(v)))
+        elif args.command=='hydrate-shadow':
+            from peritus.operations.hydrate import hydrate_shadow
+            print(json.dumps(hydrate_shadow(args.id,args.name),sort_keys=True))
         elif args.command == "backup":
             backup(settings)
         elif args.command == "check-integrations":
@@ -168,18 +246,9 @@ def main():
                 raise SystemExit(2)
         elif args.command == "owner-password":
             set_owner_password()
-        elif args.command=='screen':
-            from peritus.research.run import screen
-            print(json.dumps(asyncio.run(screen(settings,args.hours,args.spec,args.idea)),sort_keys=True))
-        elif args.command=='replay':
-            from peritus.research.run import replay
-            print(json.dumps(asyncio.run(replay(settings,args.hours,args.spec,args.idea)),sort_keys=True))
-        elif args.command=='stability':
-            from peritus.research.run import stability
-            print(json.dumps(asyncio.run(stability(settings,args.hours,args.spec,args.idea)),sort_keys=True))
-        elif args.command=='study':
-            from peritus.research.run import study
-            print(json.dumps(asyncio.run(study(settings,args.hours,args.spec,args.idea)),sort_keys=True))
+        elif args.command in ('screen','replay','stability','study'):
+            from peritus.research.run import operator_research
+            print(json.dumps(asyncio.run(operator_research(settings,args.command,args.hours,args.spec,args.idea,export_hash=args.export_sha256)),sort_keys=True))
         elif args.command=='maintain-research':
             from peritus.operations.maintenance import maintain
             print(json.dumps(asyncio.run(maintain(settings)),sort_keys=True))

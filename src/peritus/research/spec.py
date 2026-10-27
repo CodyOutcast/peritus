@@ -12,7 +12,7 @@ class MomentumSpec(BaseModel):
     mechanism: str=Field(min_length=20,max_length=2000)
     falsifier: str=Field(min_length=20,max_length=2000)
     signal_currency: Literal['USDC','SOL']='USDC'
-    feature: Literal['residual_momentum','momentum']
+    feature: Literal['residual_momentum','momentum','price_reversal','steady_return_fraction']
     lookback_minutes: int=Field(ge=1,le=240)
     horizon_minutes: int=Field(ge=5,le=60)
     warmup_minutes: int=Field(ge=1,le=240)

@@ -1,0 +1,296 @@
+"""Labeled graph fixtures: PostgreSQL checkpoints, fake models, no paid calls."""
+import asyncio
+from datetime import datetime,timedelta,timezone
+import json
+from pathlib import Path
+import uuid
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+import pytest
+
+from peritus.db import make_pool
+from peritus.research import graph,graph_spec,tools,registry
+from peritus.research.files import canonical
+from peritus.operations.integrity import auditor_hash
+from test_private_evaluation import local_settings
+from test_capture_boundary import ROLE,install_grants
+
+
+class ToolStub:
+    def __init__(self,pool,settings):self.pool,self.settings=pool,settings;self.calls=[]
+    async def call(self,identity,payload,*,cycle_id=None):
+        self.calls.append((identity,payload,cycle_id))
+        return {'status':'completed','result':await tools.call(self.pool,self.settings,identity,payload,cycle_id=cycle_id)}
+
+
+class ModelStub:
+    def __init__(self,requests):self.requests=requests;self.calls=[];self.saved={}
+    async def complete(self,identity,messages,**kwargs):
+        self.calls.append((identity,messages,kwargs))
+        if identity not in self.saved:
+            self.saved[identity]={'status':'completed','result':{'request':self.requests.pop(0),
+                'rationale':'Labeled test proposal; no financial authority.'}}
+        return self.saved[identity]
+
+
+async def admitted(settings):
+    settings=local_settings(settings);now=datetime.now(timezone.utc);end=now.replace(hour=0,minute=0,second=0,microsecond=0)
+    dates=[(end-timedelta(days=n)).date().isoformat() for n in range(14,0,-1)]
+    data={'development_data_ready':True,'development_dates':dates,'development_begins_at':dates[0]+'T00:00:00+00:00',
+        'development_ends_at':end.isoformat(),'auditor_hash':auditor_hash(Path.cwd()),'audit_backlog':0,'integrity_failure_rounds':0}
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.info.dbname=='peritus_test'
+        conn.execute('UPDATE control SET research_running=true,research_engineering_hash=%s',(graph_spec.identity(Path.cwd()),))
+        for name,state,details in (('snapshot_collector','observing',{}),('collection_monitor','healthy',{}),('collection_integrity','ready',data)):
+            conn.execute('INSERT INTO service_status(name,state,summary,details) VALUES(%s,%s,%s,%s)',(name,state,'labeled fixture',Jsonb(details)))
+    return settings
+
+
+@pytest.mark.asyncio
+async def test_graph_refuses_missing_data_or_enablement_before_any_broker(settings):
+    class Forbidden:
+        def __getattr__(self,name):raise AssertionError('No calls before admission')
+    result=await graph.step(settings,tools=Forbidden(),inference=Forbidden())
+    assert result['state']=='waiting' and 'research_not_enabled' in result['reasons']
+    with psycopg.connect(settings.database_dsn) as conn:assert conn.execute('SELECT count(*) FROM research_graph_task').fetchone()==(0,)
+
+
+@pytest.mark.asyncio
+async def test_real_postgres_checkpoint_restart_deduplicates_tools_and_records_finite_conclusion(settings):
+    settings=await admitted(settings)
+    idea=registry.load_idea(settings.config_file.parent);idea_id=uuid.uuid5(registry.NAMESPACE,idea.digest)
+    model=ModelStub([{'action':'search_catalog','query':'','limit':2},
+        {'action':'record_note','idea_id':str(idea_id),'kind':'limitation','text':'Labeled insufficient evidence; no strategy is qualified.'}])
+    async with make_pool(settings.database_dsn) as pool:
+        client=ToolStub(pool,settings)
+        first=await graph.step(settings,tools=client,inference=model)
+        assert first['decisions']==1 and first['state']=='active'
+        second=await graph.step(settings,tools=client,inference=model)
+        assert second['decisions']==2
+        final=await graph.step(settings,tools=client,inference=model)
+        assert final['state']=='completed' and not final['qualification_eligible']
+        again=await graph.step(settings,tools=client,inference=model)
+        assert again['reason']=='unchanged_backlog_already_processed' and len(model.calls)==2
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        assert conn.execute('SELECT count(*) AS n FROM research_note').fetchone()['n']==2
+        assert conn.execute('SELECT count(*) AS n FROM checkpoints').fetchone()['n']>2
+        assert conn.execute("SELECT count(*) AS n FROM checkpoint_blobs WHERE type NOT IN ('json','empty')").fetchone()['n']==0
+        assert conn.execute("SELECT state FROM research_graph_task").fetchone()['state']=='completed'
+
+
+def test_checkpoint_serde_rejects_arbitrary_constructor_pickle_and_oversize():
+    serde=graph_spec.JSONSerializer();value={'request':{'action':'read_notes'},'n':1,'missing':None}
+    assert serde.loads_typed(serde.dumps_typed(value))==value
+    with pytest.raises(ValueError):serde.loads_typed(('pickle',b'ignored'))
+    with pytest.raises(ValueError):serde.dumps_typed({'text':'x'*65536})
+    with pytest.raises(TypeError):serde.dumps_typed(Path('/no/file'))
+    from peritus.research.tool_contracts import ReadNotes
+    assert 'kind' not in ReadNotes(action='read_notes',idea_id=uuid.uuid4()).model_dump(mode='json')
+
+
+@pytest.mark.asyncio
+async def test_committed_tool_reply_loss_replays_original_logical_id_without_second_effect(settings):
+    from peritus.research.tool_client import ToolUnavailable
+    settings=await admitted(settings)
+    idea=registry.load_idea(settings.config_file.parent);idea_id=uuid.uuid5(registry.NAMESPACE,idea.digest)
+    model=ModelStub([{'action':'record_note','idea_id':str(idea_id),'kind':'limitation','text':'This labeled negative conclusion must be recorded only once.'}])
+    async with make_pool(settings.database_dsn) as pool:
+        class Lost(ToolStub):
+            lost=False
+            async def call(self,identity,payload,**kwargs):
+                result=await super().call(identity,payload,**kwargs)
+                if payload['action']=='record_note' and not self.lost:
+                    self.lost=True;raise ToolUnavailable('fixture lost committed reply')
+                return result
+        client=Lost(pool,settings)
+        with pytest.raises(ToolUnavailable):await graph.step(settings,tools=client,inference=model)
+        resumed=await graph.step(settings,tools=client,inference=model)
+        assert resumed['decisions']==1
+        final=await graph.step(settings,tools=client,inference=model);assert final['state']=='completed'
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute('SELECT count(*) FROM research_note').fetchone()==(2,)
+        assert conn.execute("SELECT count(*) FROM research_tool_call WHERE action='record_note'").fetchone()==(2,)
+    assert len(model.calls)==1
+
+
+@pytest.mark.asyncio
+async def test_actual_singleton_backend_loss_cancels_graph_before_any_tool_effect(settings):
+    settings=await admitted(settings);started=asyncio.Event();backend={}
+    class Blocked(ModelStub):
+        async def complete(self,*args,**kwargs):
+            with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+                backend['pid']=conn.execute("SELECT owner_pid FROM research_graph_task WHERE state='active'").fetchone()['owner_pid']
+            started.set();await asyncio.Event().wait()
+    async with make_pool(settings.database_dsn) as pool:
+        client=ToolStub(pool,settings);task=asyncio.create_task(graph.step(settings,tools=client,inference=Blocked([])))
+        await asyncio.wait_for(started.wait(),4)
+        with psycopg.connect(settings.database_dsn) as conn:
+            assert conn.info.dbname=='peritus_test'
+            assert conn.execute('SELECT pg_terminate_backend(%s)',(backend['pid'],)).fetchone()==(True,)
+        with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(task,3)
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute('SELECT count(*) FROM research_note').fetchone()==(0,)
+        assert conn.execute("SELECT state FROM research_graph_task").fetchone()==('active',)
+
+
+@pytest.mark.asyncio
+async def test_model_and_agent_sql_grants_keep_evaluator_evidence_and_funding_inaccessible(settings):
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        try:
+            conn.execute(f'GRANT USAGE ON SCHEMA public TO {ROLE}');install_grants(conn,'peritus_agent')
+            conn.execute(f'SET LOCAL ROLE {ROLE}')
+            assert conn.execute('SELECT * FROM checkpoints').fetchall()==[]
+            assert conn.execute('SELECT research_graph_health() AS value').fetchone()['value']['research_running'] is False
+            for sql in ('SELECT * FROM artifact','SELECT * FROM research_web_operation','SELECT * FROM llm_request',
+                "UPDATE control SET research_running=true",'SELECT * FROM shadow_publication'):
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    with conn.transaction():conn.execute(sql)
+        finally:conn.rollback()
+
+
+@pytest.mark.asyncio
+async def test_bounded_model_deferral_records_no_new_operation_identity_or_infinite_checkpoint_growth(settings):
+    settings=await admitted(settings)
+    class Deferred:
+        def __init__(self):self.calls=[]
+        async def complete(self,identity,*args,**kwargs):
+            self.calls.append(identity);return {'status':'waiting','code':'model_deferred','retry_at':None}
+    model=Deferred()
+    async with make_pool(settings.database_dsn) as pool:
+        client=ToolStub(pool,settings)
+        for _ in range(graph_spec.MAX_DEFERRALS):result=await graph.step(settings,tools=client,inference=model)
+        assert result['reason']=='technical_deferrals_exhausted'
+        result=await graph.step(settings,tools=client,inference=model)
+        assert result['state']=='completed' and len(set(model.calls))==1
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute('SELECT count(*) FROM checkpoints').fetchone()[0]<256
+
+
+@pytest.mark.asyncio
+async def test_queued_original_job_then_source_review_uses_fresh_context_and_scoped_durable_note(settings,monkeypatch):
+    from peritus.research import jobs
+    from test_research_jobs import queued
+    settings=await admitted(settings);monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
+    job,candidate,_=await queued(settings)
+    class Lifecycle(ModelStub):
+        async def complete(self,identity,messages,**kwargs):
+            self.calls.append((identity,messages,kwargs));self.saved.setdefault(identity,None)
+            if kwargs['contract']=='research_review':
+                value=json.loads(messages[0]['content']);run_id=value['artifact']['run_id']
+                assert set(value)=={'specification','review_instruction','artifact'} and 'recent' not in value
+                return {'status':'completed','result':{'recommendation':'wait_for_evidence','referenced_runs':[run_id],
+                    'rationale':'Retained source mechanics do not establish financial or future execution acceptance.',
+                    'evidence_gaps':['Labeled sparse native history is insufficient for financial qualification.']}}
+            with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+                row=conn.execute('SELECT * FROM research_run_job WHERE id=%s',(job,)).fetchone()
+            if row['state']!='completed':request={'action':'read_job','job_id':str(job)}
+            elif not any(c[2].get('contract')=='research_review' for c in self.calls):request={'action':'read_run','run_id':str(row['run_id'])}
+            else:request={'action':'record_note','idea_id':str(candidate['idea_id']),'kind':'limitation','text':'Sparse original evidence remains unqualified; preserve every negative result.'}
+            return {'status':'completed','result':{'request':request,'rationale':'Use original durable evidence rather than fabricating financial acceptance.'}}
+    # Complete the real native worker before graph admission: it uses its own
+    # singleton and the same historical fixture, with no claimed accepted days.
+    result=await jobs.work(settings,job);assert result['state']=='completed'
+    model=Lifecycle([])
+    async with make_pool(settings.database_dsn) as pool:
+        client=ToolStub(pool,settings)
+        for _ in range(4):
+            outcome=await graph.step(settings,tools=client,inference=model)
+            if outcome['state']=='completed':break
+        assert outcome['state']=='completed'
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        review=conn.execute("SELECT text FROM research_note WHERE kind='source_review'").fetchone()
+        assert review and json.loads(review['text'])['review']['referenced_runs']==[result['run_id']]
+
+
+@pytest.mark.asyncio
+async def test_graph_grounded_opportunity_yields_serial_owner_to_real_scheduled_worker(settings,monkeypatch):
+    from peritus.research import jobs
+    from test_experiment_proposals import original_card,request
+    from test_private_evaluation import add_native
+    settings=await admitted(settings);monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
+    async with make_pool(settings.database_dsn) as pool:
+        note,_=await original_card(pool,settings)
+        begins=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=14)
+        await add_native(settings,{'begins_at':begins+timedelta(minutes=1)})
+        model=ModelStub([{'action':'read_research_memory','query':'momentum'}])
+        client=ToolStub(pool,settings)
+        first=await graph.step(settings,tools=client,inference=model)
+        memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')
+        model.requests.append(request(note,memory))
+        proposed=await graph.step(settings,tools=client,inference=model)
+        assert proposed['state']=='active' and len(model.calls)==2
+        concluded=await graph.step(settings,tools=client,inference=model)
+        assert concluded['state']=='completed' and concluded['task_id']==first['task_id'] and len(model.calls)==2
+        completed=await jobs.work(settings,scheduled=True)
+        assert completed['state']=='completed' and completed['outcome']=='insufficient_evidence'
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        job=conn.execute('SELECT * FROM research_run_job').fetchone()
+        assert job['attempt']==1 and job['engineering_hash']==graph_spec.identity(Path.cwd())
+        assert conn.execute('SELECT count(*) AS n FROM research_job_result').fetchone()['n']==1
+
+
+@pytest.mark.asyncio
+async def test_database_dump_and_checkpoint_restore_resume_same_model_operation_and_prune_only_terminal_context(settings,tmp_path):
+    import subprocess
+    from peritus.operations.maintenance import prune_graph_context
+    settings=await admitted(settings)
+    idea=registry.load_idea(settings.config_file.parent);idea_id=uuid.uuid5(registry.NAMESPACE,idea.digest)
+    model=ModelStub([{'action':'search_catalog','limit':2},
+        {'action':'record_note','idea_id':str(idea_id),'kind':'limitation','text':'DB restore reuses the original task, paid identity and durable conclusion.'}])
+    async with make_pool(settings.database_dsn) as pool:
+        first=await graph.step(settings,tools=ToolStub(pool,settings),inference=model)
+    dump=tmp_path/'graph.dump'
+    done=subprocess.run(['pg_dump','-Fc','-f',str(dump),settings.database_dsn],capture_output=True);assert done.returncode==0,done.stderr.decode()
+    with psycopg.connect(settings.database_dsn,autocommit=True) as conn:
+        assert conn.info.dbname=='peritus_test';conn.execute('DROP SCHEMA public CASCADE');conn.execute('CREATE SCHEMA public')
+    done=subprocess.run(['pg_restore','--no-owner','-d',settings.database_dsn,str(dump)],capture_output=True);assert done.returncode==0,done.stderr.decode()
+    async with make_pool(settings.database_dsn) as pool:
+        await graph.step(settings,tools=ToolStub(pool,settings),inference=model)
+        final=await graph.step(settings,tools=ToolStub(pool,settings),inference=model)
+        assert final['state']=='completed' and final['task_id']==first['task_id'] and len(model.calls)==2
+    source=Path('deploy/restore-check.sh').read_text()
+    start=source.index("  IF EXISTS(SELECT FROM schema_migration WHERE name='063_graph_model_admission.sql')")
+    end=source.index("  IF EXISTS(SELECT FROM schema_migration WHERE name='022_model_operations.sql')",start)
+    with psycopg.connect(settings.database_dsn) as conn:conn.execute('DO $$ BEGIN\n'+source[start:end]+'END $$;')
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            assert await prune_graph_context(conn,datetime.now(timezone.utc)+timedelta(days=2))==1
+            assert not await (await conn.execute('SELECT 1 FROM checkpoints')).fetchone()
+    with psycopg.connect(settings.database_dsn) as conn:
+        with pytest.raises(psycopg.errors.RaiseException):
+            with conn.transaction():conn.execute('DELETE FROM research_graph_task')
+
+
+@pytest.mark.asyncio
+async def test_actual_agent_grant_recipe_can_persist_library_checkpoint_without_schema_or_evidence_authority(settings):
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from langgraph.checkpoint.base import empty_checkpoint
+    from peritus.research.job_fence import singleton
+    from test_web_sources import start_task
+    settings=await admitted(settings)
+    async with singleton(settings.database_dsn) as guard:
+        task=await start_task(guard,settings)
+        conn=guard.connection
+        async with conn.transaction(force_rollback=True):
+            await conn.execute(f'GRANT USAGE ON SCHEMA public TO {ROLE}')
+            # Reuse the actual recipe, including its column revocations.
+            # The pure sync parser emits the same SQL on a sync DB connection;
+            # prepare grants there in a rollback-only transaction, then verify
+            # metadata and agent SQL separately in this async owner transaction.
+            import re
+            source=re.sub(r'--[^\n]*','',Path('deploy/permissions.sql').read_text())
+            for statement in source.split(';'):
+                match=re.fullmatch(r'(GRANT .* TO|REVOKE .* FROM) ([A-Za-z_,]+)',statement.strip(),re.S)
+                if match and 'peritus_agent' in match[2].split(','):await conn.execute(match[1]+' '+ROLE)
+            await conn.execute(f'SET LOCAL ROLE {ROLE}')
+            saver=AsyncPostgresSaver(conn,serde=graph_spec.JSONSerializer())
+            checkpoint=empty_checkpoint();checkpoint['channel_values']={'task_id':str(task),'compact':{'n':1}}
+            checkpoint['channel_versions']={'task_id':'1','compact':'1'}
+            config=await saver.aput({'configurable':{'thread_id':str(task),'checkpoint_ns':''}},checkpoint,
+                {'source':'input','step':-1,'parents':{}},checkpoint['channel_versions'])
+            recovered=await saver.aget_tuple(config)
+            assert recovered.checkpoint['channel_values']['compact']=={'n':1}
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                async with conn.transaction():await conn.execute('CREATE TABLE forbidden_graph_ddl(id int)')

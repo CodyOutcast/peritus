@@ -25,7 +25,9 @@ from peritus.research.dataset import catalog,freeze
 from peritus.research.files import canonical,checksum,write_json
 from peritus.research.sandbox import command
 from peritus.research.spec import ScreenSpec,ReplaySpec,StudySpec
-from peritus.research.registry import prepare,seed_history
+from peritus.research.registry import prepare,seed_history,original_spec
+from peritus.research.job_fence import singleton
+from peritus.operations.resources import check_resources
 
 NAMESPACE=uuid.UUID('90c60578-df81-4b10-a3c3-b836bf1c61ea')
 INPUTS=('manifest.json','spec.json','rounds.jsonl.gz','source.tar.gz')
@@ -63,15 +65,6 @@ async def pinned_kernel(project,bundle,source_hash,directory):
             if not restored.cancelled():restored.exception()
 
 
-def check_resources(settings):
-    memory={}
-    for line in Path('/proc/meminfo').read_text().splitlines():
-        key,value=line.split(':',1);memory[key]=int(value.strip().split()[0])*1024
-    if memory['MemAvailable']<768*1024**2:raise RuntimeError('Research paused for available memory')
-    if shutil.disk_usage(settings.data_dir).free<settings.policy['collection']['local_disk_floor_bytes']:
-        raise RuntimeError('Research paused for local disk')
-
-
 async def wait_task(task,pool,guard,message,details,settings):
     while True:
         done,_=await asyncio.wait({task},timeout=10)
@@ -86,8 +79,12 @@ async def wait_task(task,pool,guard,message,details,settings):
 
 
 async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,kind='factor_screen'):
+    from peritus.research import experiment
+    if kind in experiment.KINDS:
+        await experiment.freeze(settings,guard,input_dir,kind)
     module={'factor_screen':'peritus.engine.screen','portfolio_replay':'peritus.engine.replay',
-            'replay_study':'peritus.engine.study','chronological_evaluation':'peritus.engine.evaluation'}[kind]
+            'replay_study':'peritus.engine.study','chronological_evaluation':'peritus.engine.evaluation',
+            'fixed_revalidation':'peritus.engine.evaluation'}[kind]
     process=await asyncio.create_subprocess_exec(*command(project,input_dir,output_dir,module),
         env={'PATH':'/usr/bin','LANG':'C.UTF-8'},stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,start_new_session=True)
@@ -103,29 +100,38 @@ async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,k
         if not task.done():task.cancel()
 
 
-async def screen(settings,hours=168,spec_file=None,idea_file=None):
-    return await research(settings,hours,spec_file,idea_file,'factor_screen')
+async def screen(settings,hours=168,spec_file=None,idea_file=None,*,export_hash=None):
+    return await research(settings,hours,spec_file,idea_file,'factor_screen',export_hash=export_hash)
 
 
-async def replay(settings,hours=336,spec_file=None,idea_file=None):
-    return await research(settings,hours,spec_file,idea_file,'portfolio_replay')
+async def replay(settings,hours=336,spec_file=None,idea_file=None,*,export_hash=None):
+    return await research(settings,hours,spec_file,idea_file,'portfolio_replay',export_hash=export_hash)
 
 
-async def study(settings,hours=336,spec_file=None,idea_file=None):
-    return await research(settings,hours,spec_file,idea_file,'replay_study')
+async def study(settings,hours=336,spec_file=None,idea_file=None,*,export_hash=None):
+    return await research(settings,hours,spec_file,idea_file,'replay_study',export_hash=export_hash)
 
 
-async def stability(settings,hours=336,spec_file=None,idea_file=None):
+async def stability(settings,hours=336,spec_file=None,idea_file=None,*,export_hash=None):
     spec_file=spec_file or settings.config_file.parent/'research/momentum_stability.json'
     return await research(settings,hours,spec_file,idea_file,'replay_study',
-        expected_study_version='matched_replay_stability_v2')
+        expected_study_version='matched_replay_stability_v2',export_hash=export_hash)
+
+
+async def operator_research(settings,command,hours,spec_file=None,idea_file=None,*,export_hash=None):
+    """Normal CLI boundary; in-process coordinators above serve trusted mechanics."""
+    kind={'screen':'factor_screen','replay':'portfolio_replay','study':'replay_study','stability':'replay_study'}[command]
+    if command=='stability':spec_file=spec_file or settings.config_file.parent/'research/momentum_stability.json'
+    return await research(settings,hours,spec_file,idea_file,kind,export_hash=export_hash,
+        expected_study_version='matched_replay_stability_v2' if command=='stability' else None,operator_admission=True)
 
 
 from peritus.engine.money import accounting, scale
 
 @accounting
 def validate_report(report,spec,manifest,source_hash,kind):
-    if (report.get('kind')!=kind or report['dataset_hash']!=manifest['dataset_hash'] or
+    if (kind not in ('factor_screen','portfolio_replay','replay_study') or
+        report.get('kind')!=kind or report['dataset_hash']!=manifest['dataset_hash'] or
         report['config_hash']!=spec.digest or report['source_hash']!=source_hash or
         report['trading_authorized'] is not False or report['execution_pnl'] is not None or
         report['outcome'] not in ('insufficient_evidence','exploratory_only')):
@@ -155,7 +161,7 @@ def validate_report(report,spec,manifest,source_hash,kind):
         validate_study_report(report,spec,manifest)
 
 
-async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor_screen',*,expected_study_version=None):
+async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor_screen',*,expected_study_version=None,export_hash=None,operator_admission=False):
     project=settings.config_file.parent.parent
     model,default={'factor_screen':(ScreenSpec,'momentum_screen.json'),
                    'portfolio_replay':(ReplaySpec,'momentum_replay.json'),
@@ -172,18 +178,32 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
     run_id=None;staging=None;freeze_task=None;cancelled=threading.Event()
     async with make_pool(settings.database_dsn) as pool:
         await pool.wait(timeout=5)
-        async with pool.connection() as guard:
-            locked=await (await guard.execute('SELECT pg_try_advisory_lock(71933506) AS locked')).fetchone()
-            await guard.commit()
-            if not locked['locked']:return {'skipped':'research_or_retention_active'}
+        async with singleton(settings.database_dsn) as guard:
+            if guard is None:return {'skipped':'research_or_retention_active'}
             try:
                 check_resources(settings)
+                if operator_admission:
+                    from peritus.research import admission
+                    from peritus.operations.research_control import identities
+                    from peritus.operations.boundary import check as boundary
+                    source,auditor=await asyncio.to_thread(identities,project)
+                    _,reasons=await admission.readiness(guard.connection,source,auditor)
+                    if reasons:return {'state':'waiting','reason':'operator_research_not_admitted','reasons':reasons,'trading_authorized':False}
+                    if (await asyncio.to_thread(boundary,settings))['state']!='passed':
+                        raise RuntimeError('Operator research requires passing capture boundary preflight')
+                    async def operator_scope():await admission.enforce(guard.connection,settings,source,auditor)
+                    guard.scope_check=operator_scope
+                    await guard.check()
+                    original=await admission.unfinished(guard.connection)
+                    if original:return {'state':'waiting','reason':'original_job_first','job_id':str(original['id']),'trading_authorized':False}
                 unfinished=await (await guard.execute("SELECT 1 FROM research_run_job WHERE state='running' LIMIT 1")).fetchone()
                 await guard.commit()
                 if unfinished:return {'skipped':'queued_job_recovery_required'}
-                async with pool.connection() as conn:
+                async with guard.connection.transaction():
+                    conn=guard.connection
                     await seed_history(conn,settings)
                     registration=await prepare(conn,settings,spec,idea_file)
+                    spec=await original_spec(conn,registration,spec)
                     if kind=='replay_study':
                         for role,reference in reference_specs(spec).items():
                             if role!='candidate':reference_registrations[role]=await prepare(conn,settings,reference,idea_file)
@@ -193,8 +213,9 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                     raise RuntimeError('Research paused for live capture health')
                 await status(pool,'research_tools','running','Freezing and auditing immutable snapshot/admission evidence.',{'stage':'dataset'})
                 fixed_window={}
-                if getattr(spec,'account_currency',None)=='SOL' and hours in (336,504):
-                    async with pool.connection() as conn:
+                if export_hash is None and getattr(spec,'account_currency',None)=='SOL' and hours in (336,504):
+                    async with guard.connection.transaction():
+                        conn=guard.connection
                         batch=await (await conn.execute('SELECT starts_at,development_end,validation_end,calendar_version FROM research_batch WHERE id=%s',(registration['batch_id'],))).fetchone()
                         if batch['calendar_version']=='prospective_v2':
                             from peritus.research.calendar import batch_windows
@@ -205,7 +226,7 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                         return {'state':'waiting','reason':'actual_development_or_validation_evidence_unsettled','trading_authorized':False}
                     if not fixed_window and end<=datetime.now(timezone.utc)-timedelta(minutes=2):
                         fixed_window={'period_start':batch['starts_at'],'period_end':end}
-                records,gaps=await catalog(pool,hours,**fixed_window)
+                records,gaps=await catalog(pool,hours,**fixed_window) if export_hash is None else ([],[])
                 staging=research/f'.staging-{uuid.uuid4()}'
                 input_dir=staging/'input';output_dir=staging/'output'
                 input_dir.mkdir(parents=True,mode=0o750);output_dir.mkdir(mode=0o750)
@@ -215,12 +236,19 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                 def advanced(value):
                     if cancelled.is_set():raise RuntimeError('Dataset audit preempted')
                     progress['source_artifacts_checked']=value
-                freeze_task=asyncio.create_task(asyncio.to_thread(freeze,settings.data_dir,records,gaps,input_dir,
-                    Decoder(settings.config_file.parent),source_hash,progress=advanced,evidence_windows=fixed_window.get('evidence_windows')))
-                manifest=await wait_task(freeze_task,pool,guard,'Auditing raw accounts, availability clocks, membership and archive checksums.',progress,settings)
+                if export_hash is not None:
+                    from peritus.research.historical_acceptance import research_inputs
+                    async with guard.connection.transaction():
+                        conn=guard.connection
+                        manifest=await research_inputs(conn,settings,export_hash,input_dir,source_hash)
+                else:
+                    freeze_task=asyncio.create_task(asyncio.to_thread(freeze,settings.data_dir,records,gaps,input_dir,
+                        Decoder(settings.config_file.parent),source_hash,progress=advanced,evidence_windows=fixed_window.get('evidence_windows')))
+                    manifest=await wait_task(freeze_task,pool,guard,'Auditing raw accounts, availability clocks, membership and archive checksums.',progress,settings)
                 identity=hashlib.sha256(canonical({'kind':kind,'dataset':manifest['dataset_hash'],'config':spec.digest,'source':source_hash})).hexdigest()
                 run_id=uuid.uuid5(NAMESPACE,identity);destination=research/'runs'/str(run_id)
-                async with pool.connection() as conn:
+                async with guard.connection.transaction():
+                    conn=guard.connection
                     existing=await (await conn.execute('SELECT * FROM research_run WHERE identity_hash=%s',(identity,))).fetchone()
                     if existing and existing['state']=='completed':
                         shutil.rmtree(staging);staging=None
@@ -246,6 +274,7 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                     (output_dir/Path(name).with_suffix('.tmp')).unlink(missing_ok=True)
                 async with pinned_kernel(project,input_dir/'source.tar.gz',source_hash,destination) as frozen:
                     await compute(frozen,input_dir,output_dir,pool,guard,settings,kind=kind)
+                await guard.check()
                 for name in OUTPUTS:
                     path=output_dir/name
                     if path.is_symlink() or not path.resolve().is_relative_to(output_dir.resolve()):raise ValueError('Compute output escapes scratch')
@@ -263,7 +292,8 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                     descriptor=os.open(folder,os.O_DIRECTORY)
                     try:os.fsync(descriptor)
                     finally:os.close(descriptor)
-                async with pool.connection() as conn:
+                async with guard.connection.transaction():
+                    conn=guard.connection
                     for folder,names in ((input_dir,INPUTS),(output_dir,OUTPUTS)):
                         for name in names:
                             path=folder/name;os.chmod(path,0o440)
@@ -283,11 +313,18 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                 return {'run_id':str(run_id),'deduplicated':False,'outcome':report['outcome'],'summary':summary}
             except BaseException as exc:
                 cancelled.set()
-                if freeze_task and not freeze_task.done():
-                    # Fixed supervised service owns thread lifetime; retained staging
-                    # evidence is never published as a successful dataset/run.
-                    freeze_task.cancel()
-                async with pool.connection() as conn:
+                if freeze_task:
+                    # Signal its bounded per-round callback, then join the actual
+                    # writer before releasing the singleton or publishing failure.
+                    while not freeze_task.done():
+                        try:await asyncio.shield(freeze_task)
+                        except asyncio.CancelledError:continue
+                        except Exception:break
+                    if not freeze_task.cancelled():freeze_task.exception()
+                if guard.lost:raise
+                await guard.check()
+                async with guard.connection.transaction():
+                    conn=guard.connection
                     if run_id:
                         await conn.execute("UPDATE research_run SET state='technical_failure',error_type=%s,finished_at=now() WHERE id=%s AND state='running'",
                             (type(exc).__name__,run_id))

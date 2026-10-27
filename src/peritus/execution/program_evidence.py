@@ -25,10 +25,21 @@ async def store(conn,packet):
 
 
 async def restore(conn,stored):
+    refs=references(stored)
+    rows=await (await conn.execute('SELECT data_sha256,byte_size,data FROM execution_program_data WHERE data_sha256=ANY(%s)',(refs,))).fetchall()
+    return restore_rows(stored,rows)
+
+
+def references(stored):
     if stored.get('version')!='independent_program_code_ref_v1':raise programs.ProgramError('invalid_stored_program_packet')
+    try:return sorted({value['data_ref'] for value in stored['bank']['values']})
+    except (ValueError,TypeError,KeyError):raise programs.ProgramError('stored_program_packet_changed_or_missing') from None
+
+
+def restore_rows(stored,rows):
+    """One byte reconstruction for both synchronous journals and async observers."""
+    refs=references(stored)
     try:
-        refs=sorted({value['data_ref'] for value in stored['bank']['values']})
-        rows=await (await conn.execute('SELECT data_sha256,byte_size,data FROM execution_program_data WHERE data_sha256=ANY(%s)',(refs,))).fetchall()
         blobs={row['data_sha256']:bytes(row['data']) for row in rows}
         if set(blobs)!=set(refs):raise ValueError()
         if sum(len(raw) for raw in blobs.values())>programs.MAX_TOTAL_BYTES:raise ValueError()

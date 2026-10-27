@@ -1,18 +1,46 @@
 # Peritus system framework
 
-Decision date: **20 October 2026**. Status: **foundation complete; discovery and canonical graduation verification running; minute snapshot capture running; strategy research and trading remain incomplete**.
+Decision date: **20 October 2026**. Current status, **27 October 2026**:
+local implementation and the labelled lifecycle are verified; scoped collection
+is deployed; real data/provider/capacity/funded acceptance remains separate.
+[IMPLEMENTATION.md](IMPLEMENTATION.md) records the independent review and checks.
 
 Peritus is a 24/7 quantitative research lab for long-only post-graduation Solana memecoins. Cross-sectional ranks select a concentrated top-N list, typically 3 or 5 names, with strategy-defined planned holding periods of 5–60 minutes. No short leg, leverage or whole-bucket portfolio is part of the strategy. This document is the implementation authority; [README.md](README.md) is the entry point. User requirements define scope. Vendor documentation supplies integration facts. Dataset-bound experiments establish performance.
 
-**Finish engineering while forward data accumulates; operate collection-only until manual research enablement.** Build complete vertical paths over deterministic tools, including the bounded agent and disabled funded components. Engineering completion does not require a profitable strategy, live allocation or future market evidence. The 22 October completion/cleanup contract is [GOAL.md](GOAL.md); canary and scaling remain separately gated.
+**Operate collection-only until manual research enablement.** Complete vertical paths over deterministic tools, including the bounded agent and disabled funded components, are locally verified. Engineering completion does not require a profitable strategy, live allocation or future market evidence. Current acceptance and review evidence are in [IMPLEMENTATION.md](IMPLEMENTATION.md); canary and scaling remain separately gated.
 
-Current status: foundation and collection are deployed; deterministic research, private native evaluation and unsigned execution proofs have further locally prepared code. The SOL/rank-allocation/SQN policy described here is implemented locally and requires separate deployment acceptance. The autonomous LangGraph loop, accepted quote-backed shadow, full financial qualification, funded signing/submission and capital activation remain incomplete. See README and IMPLEMENTATION for evidence; local test success is not live acceptance.
+Current deployment is collection-only with research off and execution disabled
+at zero capital. Local code includes deterministic research, bounded discovery,
+private evaluation, quote shadow, qualification/releases/revalidation and disabled
+signer/Sender/settlement/wallet/risk/control paths. Labelled local evidence proves
+mechanics, not profitable strategies or deployed funded acceptance. Source106
+fixes historical-warning research admission; it is not deployed. See RUNBOOK for
+manual startup, cache/capacity preparation and remaining provider acceptance.
 
 Decision update **21 October 2026**: the operator approved SOL reserves/accounting, a default **20% total** normalized token allocation, **DD <40%**, numerical SQN selection and a combined three-day untouched/quote-shadow stage following 14/7 development/validation and bounded 21-day recalibration. These replace superseded financial defaults; no production deployment or funded authority is implied.
 
 Rollout update **22 October 2026**: finish and verify the approved local system, prioritizing unattended capture, then close the engineering goal. Collection-only operation keeps autonomous research/model work and trading disabled while essential health, integrity, archives and backups continue. Research requires manual enablement plus 14 usable audited development days; uptime is insufficient. Report engineering, deployed collection, research-data and live-trading readiness separately. This is a requirement, not a claim that the current deployment already implements it.
 
+Research update **24 October 2026**: the operator approved section **7.6** as a
+required addition to the active engineering goal: evidence-grounded discovery
+across hypothesis families, shared memory, duplicate prevention, bounded
+exploration/improvement and one shared research-round allowance. Research search
+uses **Unifuncs Deep Search S3-pro only**, at most **two provider requests per
+Asia/Shanghai calendar day**, including retries. The prior fixed-family graph and
+DeepSeek Search/Fetch are historical local implementation evidence, not acceptance
+of this addition. LLM inference routing is unchanged. The addition and delayed
+manual-start mechanics are now locally verified; actual provider/data/deployment
+acceptance remains pending.
+
 ## 1. Mission and operating boundary
+
+Collection update **26 October 2026**: the operator approved the collection
+recovery and scoped rollout recorded in IMPLEMENTATION.md, including deployed capture/retry repairs,
+supervised local integrity/resources and the daily dashboard summary in **13.5**.
+The operator checks the dashboard daily; external notification destinations and
+off-host heartbeats are optional for collection-only operation. This supersedes
+older collection receiver requirements and rollout-approval refusals. Research,
+provider spending and funded activation boundaries remain unchanged.
 
 Peritus researches long-only, post-graduation canonical PumpSwap SOL-quoted memecoins. Strategies rank a point-in-time cohort and select one to five tokens, normally three or five, with frozen 5–60-minute planned holds. No leverage, shorts, bonding-curve sniping or other chains.
 
@@ -22,7 +50,7 @@ Default token allocation is **20% of current account NAV in total**, shared by a
 
 One account, one funded strategy and one serial cash-and-position book. The model proposes bounded configurations and analysis; reviewed deterministic code owns signals, calculations, accounting, gates and future signing. The graph cannot execute generated code, inspect untouched results, edit deployed source or authorize funding. No model call is needed for an approved numeric strategy to keep running.
 
-Trading remains disabled and authorized capital remains zero. The user approved research defaults and documentation alignment, not deployment, wallet activation, signing, transaction submission or a funded envelope. Any future small canary requires exact operator activation; scaling requires separate approval.
+Trading remains disabled and authorized capital remains zero. The user approved research defaults/documentation and, on26October, the narrowly scoped collection/dashboard rollout recorded in IMPLEMENTATION.md. Unrelated deployment, wallet activation, signing, transaction submission and a funded envelope remain unauthorized. Any future small canary requires exact operator activation; scaling requires separate approval.
 
 ## 2. Fixed technology stack
 
@@ -32,16 +60,16 @@ Trading remains disabled and authorized capital remains zero. The user approved 
 | Python application | Python 3.13, `uv`, Pydantic configuration and tool schemas |
 | Research workflow | LangGraph with PostgreSQL checkpoints; one scheduler, one active research task |
 | Operational state | Local PostgreSQL 18; explicit SQL migrations and service-scoped roles |
-| Research calculations | Polars, NumPy/SciPy, Parquet; embedded DuckDB for partitioned queries |
+| Research calculations | Polars, NumPy, Parquet and bounded streaming native packets; no unused query engine |
 | Remote storage | Tencent COS native SDK; project-scoped prefixes and credentials |
 | Discovery | One free PumpPortal migration feed, verified on chain |
 | Live market data and RPC | Helius Free standard batched account reads; minute snapshots; bounded verification/reconciliation |
-| Historical acquisition | One scoped Bitquery export; supplied exports accepted through the same validation path |
-| Transactions | Node.js 24 LTS, TypeScript, Solana Kit; Jupiter v2 `/build` only |
+| Historical acquisition | Native forward collection; bounded supplied exports after sample/license/provenance acceptance; no vendor contracted |
+| Transactions | Pinned Node.js 24, TypeScript and built-in Ed25519 crypto; Python solders; Jupiter v2 `/build` only |
 | Submission | Helius Sender SWQoS-only; bounded fees and one outstanding transaction |
 | Signing | Separate local signer process and Unix socket; same TypeScript package as executor |
 | Dashboard | FastAPI/Jinja2, small local browser assets, one owner login, Caddy HTTPS |
-| Operational visibility | Database status, structured logs, systemd, one alert destination and external heartbeat |
+| Operational visibility | Database status/issues, structured logs, systemd local checks and dashboard daily summary; external receivers optional in collection-only mode |
 
 Install components in the phase that first needs them. Node, the executor, and signer are not prerequisites for collecting data. Surfpool is an on-demand transaction test tool before funding, not a resident service.
 
@@ -101,7 +129,7 @@ Run these application services, added by phase:
 | Service | Responsibilities | First needed |
 | --- | --- | --- |
 | Collector | Discovery, decoding, tracked market state, coverage, raw segments and archival | Collection |
-| Lab | Dashboard, authenticated controls, serial research scheduling, LangGraph, evidence catalog | Dashboard; research loop added later |
+| Lab | Dashboard, authenticated controls, serial research scheduling, LangGraph, evidence catalog | Dashboard; bounded disabled research loop prepared locally |
 | Strategy runtime | Shared feature/portfolio/risk logic, shadow or funded targets, position protection | Shadow |
 | Executor | Quote/build/simulate, submit admitted intents, confirmation and reconciliation | Shadow quotes; funded submission later |
 | Signer | Independently validate approved intents and transactions; hold the dedicated key | Funded setup |
@@ -193,6 +221,16 @@ Acceptance requires:
 - Explicit coverage, sampling, missingness, acquisition timestamps or declared historical lag assumptions. New data cannot fill earlier decision inputs silently.
 - Reproducible baseline versus comparable eligible tokens, with conservative costs/impact and forward quote-backed shadow evidence before promotion.
 
+Prepared migrations058–059 and the manual `accept-export` path now audit one
+bounded supplied native-snapshot contract using the same raw financial/control,
+normalization and historical admission checks as native capture. Provenance,
+license/cost/exclusions, clocks and independent graduation evidence are explicit;
+unknown coverage stays insufficient. Original unqualified verdicts/files survive
+archive/retry/restore. Counted retrospective studies reuse the shared engines and
+budget. Supplied history cannot satisfy native startup or untouched validation
+flags. No vendor is contracted or purchased; exact acceptance and manual recovery
+steps are in [EXPORTS.md](EXPORTS.md).
+
 Candles can support preliminary factor exploration. They do not prove executable returns or intraminute exits. Unknown fees/depth/control state blocks funded promotion. Extend forward collection rather than placing real trades to obtain missing research evidence. Trade-level history/streaming is an optional additional dataset for a named mechanism that requires it, not the prerequisite for every snapshot alpha.
 
 The implemented native-data audit reads a consistent database catalog, checks every raw/Parquet checksum and parent identity, re-decodes financial/token state from raw account bytes, and replays selection from recorded candidates. It never joins today's registry to reconstruct historical membership. It records missing rounds, invalid/uncaptured states, controls, currency marks, discovery gaps and unverified archives. The seven-day observed-cohort capture flag requires a continuous seven-day span, one admission policy, usable selected states/marks and remotely verified source artifacts. New scout/activity and quantitative projections are checked against their raw round evidence; current screens carry vendor fields but do not yet use them as factors. This flag establishes sample continuity; it does not establish complete chain discovery or executable-history acceptance. Execution readiness remains false.
@@ -205,9 +243,9 @@ Review output is derived from original account evidence at audit time. Raw artif
 
 ### 6.1 Storage responsibilities
 
-PostgreSQL owns operational state, run results, controls, approvals, orders, and accounting. Parquet holds high-volume market data; COS stores verified archives and immutable evidence. DuckDB is an embedded per-job query tool, not a second database service.
+PostgreSQL owns operational state, run results, controls, approvals, orders, and accounting. Parquet holds high-volume market data; COS stores verified archives and immutable evidence. The current bounded native-packet/Polars path needs no additional query database.
 
-Write closed compressed segments and Parquet partitions by dataset/date/hour, not one tiny file per token. Publish manifests after checksums and row/slot bounds pass. Corrections create new versions. Use partition pruning, streaming calculations, one compute thread, and bounded spill; see [Polars streaming](https://docs.pola.rs/user-guide/concepts/streaming/) and [DuckDB resource guidance](https://duckdb.org/docs/current/guides/performance/how_to_tune_workloads).
+Write closed compressed segments and Parquet partitions by dataset/date/hour, not one tiny file per token. Publish manifests after checksums and row/slot bounds pass. Corrections create new versions. Use partition pruning, streaming calculations, one compute thread, and bounded spill; see [Polars streaming](https://docs.pola.rs/user-guide/concepts/streaming/) the existing worker/cgroup memory and disk bounds.
 
 ### 6.2 Incremental schema and state ownership
 
@@ -248,7 +286,13 @@ Every formation input must have actual availability at or before the decision an
 
 The screen reports gross sampled endpoint returns and descriptive rank IC against fixed-cohort equal-weight and simple-momentum comparators. It does not model orders, fees, gas, impact, cash or NAV and cannot promote a strategy. It emits no Sharpe, p-values or statistical acceptance. Before seven-day capture and 100 complete decisions it reports `insufficient_evidence`; after those gates it remains `exploratory_only`. All exposed observations are development data and cannot be reused as an untouched holdout.
 
-Only after the full replay/shadow pipeline works, test order-flow breadth as the next incremental feature. Liquidity retention, reversal, early-graduation attention, and creator/wallet history stay in the research backlog. Do not build wallet clustering, supervised ranking, or a factor zoo to start.
+Keep momentum as the initial end-to-end benchmark. Section 7.6 now requires a
+bounded way to propose other mechanisms, including reversal, liquidity-related
+behavior or early-graduation attention when the actual data supports a test.
+Generating a hypothesis does not establish its feature implementation or data
+availability. Exact order-flow breadth and wallet-history hypotheses remain
+blocked on their required data; do not infer distinct buyers from snapshots or
+build wallet clustering, supervised ranking or a factor zoo as part of this addition.
 
 Separate mechanism, measured feature, portfolio rule, and execution policy. Parameter changes are variants of one hypothesis, not independent discoveries. Record every evaluated variant and its causal lineage.
 
@@ -263,6 +307,12 @@ Replay, shadow, and funded operation call the same reviewed Python feature/portf
 ### 7.3 Required hypothesis specification
 
 Freeze before testing: mechanism and falsifiers; exact strategy configuration; dataset/universe/feature/cost identities; primary horizon and metric; chronological split; baselines; planned coarse variants and maximum trial budget. Cap: **10 configurations per idea/batch**, including failed trials and final revisions. Repeating an unchanged configuration on new observations does not consume another configuration slot, but creates new evidence. PostgreSQL serializes trial reservations before compute; display-name changes cannot reset a registered idea's allowance. Related adaptive follow-ups remain in its permanent lineage. New calendars advance by at least seven days and cannot overlap their reserved holdout periods. No fine-step search or repeatedly extending a failed batch's budget.
+
+The approved 24 October addition imposes a further **ten-configuration shared
+research-round cap across all families**, including screens, failed trials and
+the references/robustness configurations already counted by the existing policy.
+Both caps apply; section 7.6 defines round identity and duplicate handling. Existing
+immutable batches/results retain their original policy and consumed allowances.
 
 The agent writes configuration and analysis. The trusted engine runs calculations. V1 does not execute agent-generated Python. This removes a code-generation/review/repair loop from routine factor experiments while keeping a reviewed source-extension path.
 
@@ -287,6 +337,138 @@ Preserve the mechanism, not the old absolute sizes, wide slippage tolerances, br
 Use the same collector and replay engine for an early-age policy once the baseline works. Record available history; freeze cadence, warmup, reentry/cooldown, and exit clock. Pair age is not automatically verified graduation age.
 
 Timed exits, when first required, persist fill time, original/remaining units, due actions, realized cash flows, and pending intent. Serialize stop/timed/rank triggers against reserved inventory; resume due work after restart. Define whether a stop concerns remaining inventory or whole-trade P&L after partial sales. Missing balance is unknown, not zero; a submitted sell is not liquidation. Monitoring must not block on research or slow browser/HTTP work. No independent exit-scheduling service is required.
+
+### 7.6 Evidence-grounded research discovery — approved 24 October 2026
+
+Required local engineering; current acceptance is recorded in IMPLEMENTATION.md.
+Extend the existing single agent,
+PostgreSQL memory, typed broker, serial queue and trusted evaluator. The loop is
+**retrieve evidence -> propose explanations -> check originality -> choose one
+test -> record what was learned**. No second platform, agent team, vector database,
+expression compiler or automatic execution of generated Python is required.
+
+**Origins and hypothesis cards.** Proposals start from cited external research,
+our development experiments and unresolved findings, or explicit conjectures
+about market mechanics/operator observations. Creative generation questions an
+existing assumption, proposes a competing explanation, or connects those sources
+to a distinct prediction. Each card records origin/evidence references, mechanism,
+measurable prediction (including direction/horizon), required point-in-time inputs
+and availability, falsifier, and relationship to the closest existing ideas.
+Conjecture is permitted but remains labelled; never invent an observed pattern.
+For example, persistent attention versus exhausted buying pressure motivates a
+test of steady gains versus one sudden jump at comparable total momentum. This
+is an illustrative hypothesis, not a measured finding or mandatory new factor.
+
+**Shared memory.** Retrieve relevant external findings, older related work,
+successes, failures and unresolved questions across families before proposing a
+test. Use bounded structured/tag/text retrieval in the existing database. Retain
+original source/report/run/configuration identities and timestamps, market,
+horizon, data limitations and evidence status. Distinguish external claims,
+operator/model conjectures and measured Peritus development results. Explain
+failures as data absence, implementation error, absent predictiveness, costs or
+instability where evidence supports that diagnosis; do not generalize beyond
+the tested conditions. Notes are untrusted interpretations, not evaluator facts.
+Private validation/holdout evidence remains governed by existing disclosure rules.
+
+**Duplicates and lineage.** Before admitting an experiment, the trusted registry
+checks canonical reviewed calculation/configuration identity (ignoring cosmetic
+names), then compares the mechanism with retrieved related families. Exact
+duplicates reuse existing evidence for the same inputs/source; unchanged settings
+on new admissible observations produce linked new evidence, not a fresh variant.
+Changed windows, weights or wording under the same mechanism are variants sharing
+the existing family and allowance. Uncertain novelty cannot create a fresh family
+allowance. Model-proposed names/IDs do not control trusted identity or quota.
+When sufficient development observations exist, compare measured signals on
+common eligible times/cohorts and flag substantial redundancy; missing overlap
+does not establish originality. A distinct story with a similar signal needs an
+explicit incremental prediction before further tests. Similarity is a diagnostic,
+not evidence of profitability or a reason to inspect private future data.
+
+**One queue for discovery and improvement.** Normally admit two new-hypothesis
+experiments per one improvement experiment when both have worthwhile candidates;
+this counts candidate opportunities, not mandatory reference books, and is not a
+daily work quota or an allocation optimizer. Choose on mechanism plausibility,
+novelty, data readiness and test cost, not an invented expected Sharpe. Improvement
+requires repeatable development evidence after costs and a specific unresolved
+question; bounded coarse variants retain their original family. If one side lacks
+worthwhile work, use the other only within its remaining allowance, or wait.
+No repeated unchanged failures, forced searches or automatic fine-step tuning.
+Recover original unfinished work first. Reopen a stalled family only when new
+evidence addresses its recorded failure. New primitives require normal reviewed
+source and fixtures before experiments; data-blocked ideas remain untested.
+
+**Shared round allowance.** Before testing, persist the development-data scope,
+policy, total allowance and test plan for one research round across families.
+Atomically reserve at most ten counted configurations in total, retaining stricter
+family/batch limits and the current counting of benchmark/coarse-neighbor
+configurations. Exploratory screens, failed trials and final revisions count;
+unlogged outcome scans cannot precede a supposedly fresh counted candidate.
+Canonical duplicates cannot acquire free new identities. Related follow-ups stay
+in their permanent lineage. Source changes, restarts, new names, new families or
+checkpoint retries cannot reset or multiply the shared allowance. Exhaustion
+alone cannot create another round; require genuinely new admissible data and
+valid existing calendar progression, including the minimum seven-day batch step
+and protected consumed/reserved periods. Freeze each prediction/configuration
+before its test. Preserve the SOL/SQN gates, mandatory costs/stresses and actual
+future validation/shadow windows. Apply changes prospectively; never rewrite old
+budgets, commitments, results or source bundles.
+
+**Search only for a named knowledge gap.** Use **Unifuncs Deep Search, S3-pro
+exclusively** through the existing credential-owning broker. The operator reports
+the API key is in `.env`; load it through runtime configuration, never print the
+file/key or place credentials in agent context, reports or artifacts. Do not
+invent an environment variable name, endpoint, request shape or price. Verify the
+provider contract separately and use local stubs for engineering acceptance.
+At most **two provider submissions per Asia/Shanghai calendar day**, globally
+across all callers; reserve durably and atomically before I/O. Retries and unknown
+possibly submitted attempts consume quota; no reset on restart/restore, no
+fallback search provider, and no quota rollover. Reserve conservative provider
+cost under the existing shared spend ceilings as well; absent verified pricing
+blocks paid dispatch. Poll/retrieval steps that require another provider request
+must fit the same two-request ceiling, not bypass it as non-search traffic.
+Cached local report reuse consumes no new request. Reuse original report/source
+timestamps, deduplicate equivalent questions, and refresh a topic only for an
+explicit new question or justified changed evidence. Search for supporting and
+opposing evidence and whether the mechanism transfers to this market. Retained
+claims are not automatically accepted. Two is a ceiling, never a target.
+
+**Operating boundary.** Collection-only keeps this entire autonomous research
+path disabled. Manual enablement still requires engineering approval and 14
+audited usable development days. Surface round/family allowance, duplicate
+dispositions, queue reasons, search quota and data blockers through the existing
+readiness/evidence views. Verify mechanics with labelled local fixtures including
+concurrent reservation, restart/restore, duplicates, missing data, day boundaries,
+unknown requests and the delayed-start lifecycle. Deployed/provider acceptance
+remains separate. This addition does not require searching for real alpha or
+waiting for market performance before the engineering goal can close.
+
+Prepared080 implements original grounded cards/shared memory;081 replaces active
+DeepSeek web transport with S3-pro-only original named-gap dispatch and the existing
+permanent attempt/spend ledger's global two-request Shanghai-day guard. Reviewed
+TOTAL billable-token/FX/response contract fields remain absent, so paid dispatch
+is blocked. Original reports/unknown charges/retry clocks survive recovery, and
+status/preflight/restore expose/check the necessary evidence. Actual provider
+acceptance remains pending; trusted lineage/signal/round/queue/readiness/lifecycle
+integration is locally verified in the ledger. No provider or credential action
+was performed for implementation.
+
+Prepared082 verifies prospective shared-budget mechanics around existing immutable
+trials, with ten total configurations, stricter original family limits, aggregate
+status and restore/preflight guards. The first round freezes a nominal native
+window/plan; later advancement needs genuine new audited dates and a seven-day
+step. Prepared085–088 add the shared actual-disclosure predicate, bounded grounded
+opportunities, actual native/supplied input declarations and original-card/plan
+binding in the existing serial worker. Trusted canonical/lineage/measured-signal
+admission, exact public evidence reuse and persistent2:1 candidate-opportunity
+ordering are prepared locally. Direct model registration/submission is retired;
+necessary explicit operator/recovery helpers and historical receipts remain.
+Prepared089 connects authenticated readiness, mandatory normal-command source/
+data/enablement gates, useful grounded-card/weekly-data task revisions and a
+combined labeled discovery startup/quota/crash/restore rehearsal. See the ledger
+for exact local verification, the complete calculated lifecycle and the separate
+external data/provider/funded acceptance tasks.
+These mechanics grant no deployed research enablement, provider spend or trading
+authority; real provider/data acceptance remains separate.
 
 ## 8. Validation protocol and promotion gates
 
@@ -322,13 +504,15 @@ Each stage also needs observations on at least three UTC trade days and positive
 
 Predeclare a small coarse grid. Choose the best SQN among configurations whose two registered neighbors have positive SQN and each retain at least 80% of the candidate SQN, with comparable evidence. A single sharp optimum cannot win. All configurations, fixed references, failures and final revisions share **at most ten trials**. Use exact counted identities; no hidden searches, fine-step optimization, cosmetic resets or automatic allowance increases.
 
+Prepared migration073 and the trusted batch selector now bind that decision to the full original counted study population before each prospective freeze. The normal stability-study freeze command selects across all comparable original study centers, retains failed/cancelled trials, waits for unfinished work and records one immutable selected/negative/incomparable receipt. Qualification requires the development and calibration winners to predate their respective commitments; a later local plateau check cannot substitute. Historical provisional reservations remain unqualified. No selection receipt grants accepted execution, qualification or capital.
+
 The sqrt(2) threshold adjustment approximates half as many opportunities with comparable trade frequency/distribution. It is a policy heuristic. Thresholds, sample floors, daily-distribution check, neighbor ratio and switching margin live in versioned configuration. Freeze each batch policy and retain its hash. Future policy revisions may use accumulated forward evidence; they do not change the verdict of an existing failed batch or make consumed data untouched.
 
-Freeze the selected configuration/source after the complete 14-day development results are available and before seven actual future untouched validation days begin. Startup after two weeks of collection and delayed research must both work. Calibration uses the 14 development days plus seven actual validation days, excluding any intervening gap. Propagate those actual bounds through commitments, exports, jobs, evaluation and disclosure guards; do not backdate a freeze. Prepared migrations031–034 and the actual-interval contract implement this versioned correction locally. Fixed-v1 commitments/results retain their original immutable readers; actual prospective dates govern new native-SOL work. Local evidence and remaining lifecycle/deployment acceptance are recorded in IMPLEMENTATION.md under GOAL.md.
+Freeze the selected configuration/source after the complete 14-day development results are available and before seven actual future untouched validation days begin. Startup after two weeks of collection and delayed research must both work. Calibration uses the 14 development days plus seven actual validation days, excluding any intervening gap. Propagate those actual bounds through commitments, exports, jobs, evaluation and disclosure guards; do not backdate a freeze. Prepared migrations031–034 and the actual-interval contract implement this versioned correction locally. Fixed-v1 commitments/results retain their original immutable readers; actual prospective dates govern new native-SOL work. Local evidence and remaining lifecycle/deployment acceptance are recorded in IMPLEMENTATION.md.
 
 Recalibration consumes the original validation data as development evidence for the final version. The final configuration's independent evidence is its subsequent three-day combined shadow period. **There is no separate mandatory three-day historical holdout followed by another shadow wait.** Start on a full UTC day strictly after calibration/source freeze; if calibration finishes late, choose future untouched days rather than squeezing work into the last validation minute. Prospective commitments and disclosure guards protect the actual dates. Existing legacy fixed-date commitments and consumed intervals remain immutable. Nominal batch dates cannot substitute for actual committed validation/final dates under the corrected version.
 
-The current native-period worker is still a simulation. It can calculate numerical gates and enforce source/data identities, but cannot certify quote-backed shadow or authorize funding. `research/workflow.py` exposes deterministic bounded next steps for the future LangGraph tools; the autonomous model loop and complete shadow runtime remain unfinished.
+The current native-period worker is still a simulation. It can calculate numerical gates and enforce source/data identities, but cannot certify quote-backed shadow or authorize funding. `research/workflow.py` exposes deterministic next-step proposals. The bounded graph/checkpoints/scheduler and modeled shadow supervisor are locally prepared; original execution/operational admission and qualification are locally verified with labelled evidence; actual deployed acceptance remains separate.
 
 ### 8.3 Required report
 
@@ -359,6 +543,16 @@ Use the exact numerical stages in 8.2, plus causal audited data, correct ledger/
 
 `research/gates.py` reports numeric passes separately from an accepted quote-shadow result. Its outputs always have `trading_authorized=false` and `qualification_eligible=false`. A private native evaluation retains that same distinction even if profitable. Financial qualification needs the reviewed trusted execution/qualification path; model confidence, a report label and test success grant no authority.
 
+Prepared migrations064–065 now retain an immutable original qualification
+assessment, explicit diagnostic execution gaps and the exact eligible-release
+manifest/file boundary. Current SQL still refuses accepted execution and positive
+qualification because the complete financial-effects/operational producer remains
+unfinished local engineering. Original stage/data/report/source/review identities
+are checked; an archived negative assessment is not overwritten. Administrator
+file publication never activates trading. QUALIFICATION.md documents these limits;
+daily unchanged-rule revalidation and full eligible-library replacement remain
+required alongside the positive acceptance integration.
+
 No unresolved order/balance fault or dropped inventory. Unknown sell state has zero recovery until defensible executable evidence exists. Reduce-only protection does not guarantee liquidation. Material strategy/data/cost/source changes create a new immutable version and invalidate affected acceptance. A three-day pass permits only proposing the exact small canary; increasing capital requires separate approval.
 
 ## 9. Research lifecycle, releases, and memory
@@ -373,7 +567,7 @@ Revalidate eligible fixed strategies daily on the newest completed seven days an
 
 Review replacements on Mondays at 03:20 UTC / 11:20 Shanghai. Compare only fresh qualified unchanged strategies using the same latest seven-day window, SOL account basis, allocation budget and cost assumptions. Rank seven-day SQN. A challenger must improve SQN by more than 25%, beat the incumbent's last-three-day net return, and improve stressed seven-day net return by more than twice its switching-cost return. These tunable hysteresis/cost checks keep ties and marginal score changes with the incumbent. The selector recommends, never activates. Stop old entries, resolve transactions, drain/reconcile flat and then admit the replacement; no overlapping funded vintages. Safety stops are immediate; planned replacement happens at most weekly.
 
-The current daily fixed-baseline screen and maintenance/review timers are implemented without model calls. Local source also prepares manual-only development portfolio replay and fixed comparison/stress studies. All three run kinds remain research-only; neither a report label, sampled gross return nor modeled net NAV qualifies them. The replacement algorithm is tested, while real qualification, full-library net revalidation and funded handover depend on accepted execution/evaluator evidence. Weekly snapshots truthfully record an empty eligible queue until those tools produce accepted evidence.
+Local migration072 and the existing original-input job worker prepare fixed-release daily revalidation without model calls. One release/date request preserves its counted configuration, source, seven completed UTC days and common warmup; all mandatory chronological stress/reference books use the shared engine. The recent three days are the subset of that same continuous seven-day book, with no fresh cash reset. The minimum net return across all mandatory stress treatments supplies the frozen stressed seven-day switching comparison; every case remains in the assessment and complete report. Shared audited-input identity, source, window, policy and risk/cost budgets govern comparability; release-specific packet hashes remain separate. Missing/failed/stale checks remove entry eligibility, and stricter released drawdown limits remain strict. Full-library maintenance and weekly recommendations retain original assessments and never activate. Prepared101 supplies the owner-only original-wallet incumbent/flat-handover adapter and a conservative switching allowance from frozen cost/allocation rules, sharing the full-library selector. Adoption records current policy in the permanent risk journal and linked owner control without clearing peaks/stops/counters or activating funds; one immutable weekly allowance survives restore. Positive qualification and the whole calculated lifecycle are locally verified with labelled fixtures, including original restore and denied live activation. Real strategy acceptance remains pending. Collection-only operation leaves the job timer and research disabled.
 
 Store source URL/retrieval time/hash and the claim supported when research uses external material. The model receives a compact relevant context, not an ever-growing conversation. Operator ideas enter the same candidate/backlog records; no separate inbox workflow.
 
@@ -384,7 +578,7 @@ Implement the agent only after manual deterministic research tools work. A 24/7 
 The small graph is:
 
 ```text
-read backlog and relevant evidence -> propose bounded configuration/plan
+retrieve relevant evidence across families -> propose grounded hypothesis/test
 -> validate and deduplicate -> run trusted engine -> read evaluator result
 -> record scoped conclusion -> advance, refine, or reject
 ```
@@ -393,24 +587,31 @@ Use a small typed tool surface: search/read catalog, retrieve sources, register 
 
 Scheduling and recovery:
 
-- One active research task, one model request, one compute subprocess. Resume unfinished work before new ideas. Prioritize the first program until its entire pipeline works; no 50/30/20 allocation optimizer.
+- One active research task, one model request, one compute subprocess. Resume unfinished work before new ideas. Keep momentum as the initial pipeline benchmark, then use section 7.6's bounded exploration/improvement queue across families; no allocation optimizer.
 - A singleton scheduler uses a [PostgreSQL advisory lock](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS) held on a dedicated connection. Loss of that connection stops work admission and terminates the child before further publication. systemd owns the process group and stops it before restart. No multi-worker leases/fencing protocol.
 - Persist each run identity/specification before execution. Results publish under a unique run identity after input/output hashes match. Startup checks completed output before rerunning an interrupted calculation. Only the scheduler publishes results; the child cannot write the production database.
 - LangGraph resumes task context, then looks up existing run IDs rather than repeating external actions. One logical experiment has one durable result regardless of checkpoint replay.
-- Maximum three attempts per provider operation, exponential backoff/jitter and `Retry-After`; at most one schema repair and one authorized-provider fallback within that same allowance. Deterministic invalid inputs are not retried unchanged. Failed infrastructure gets one bounded run retry, then a visible issue. Do not rerun a completed bad result unchanged.
+- Maximum three attempts per inference operation, exponential backoff/jitter and `Retry-After`; at most one schema repair and one authorized inference-provider fallback within that same allowance. Research search instead obeys section 7.6's global two-request/day ceiling with no provider fallback. Deterministic invalid inputs are not retried unchanged. Failed infrastructure gets one bounded run retry, then a visible issue. Do not rerun a completed bad result unchanged.
 - Reserve estimated paid-request cost before calling; record returned usage and unknown interrupted charges. Stop paid research at daily/monthly caps. No subscription upgrades or automatic wallet top-ups.
 
-Research starts from local evidence and official sources. Use the official DeepSeek Search/Fetch adapter for bounded new research when required; cache by source and retrieval time. Protocol/API facts require fresh checks before dependent changes. Routine progress and daily status come from records/templates without an LLM summary call. Web content and token metadata are untrusted input, never operational instructions.
+Research starts from the evidence and conjecture sources in section 7.6. Use
+Unifuncs Deep Search S3-pro only when retained knowledge leaves a named gap, under
+the shared two-request Shanghai-day ceiling. The earlier DeepSeek Search/Fetch
+adapter is superseded for active research; preserve immutable web evidence and
+required historical readers. Existing DeepInfra/DeepSeek inference routing is
+unchanged. Protocol/API facts require fresh verification before dependent changes.
+Routine progress and daily status come from records/templates without an LLM
+summary call. Web content and token metadata are untrusted input, never instructions.
 
 Prepared additive migration 022 and the model router now provide a dedicated database session fence, connection-loss cancellation and pre-I/O checks across instances/processes. A stable logical operation ID freezes input/profile/token/probe and policy identity, caches a bounded structured result and preserves three route slots, at most one fallback and retry timing across interruptions. Unknown paid charges remain reserved; completed results are reused without new keys/provider calls and failed operations cannot silently reset their allowance. Private permissions and isolated restore checks cover this boundary. This fence alone does not implement the graph or scheduler; no recurring model process is enabled.
 
 Prepared migration 023 adds one persistent schema-correction plan/request link inside that original allowance. Bounded streaming and strict JSON protect release/completion responses; typed Pydantic schema/source identities and strict validation protect structured output. Fresh correction context excludes invalid output and hidden reasoning. Once issued, a correction cannot repeat after interruption or failure. Provider Retry-After deadlines persist rather than shortening across restart; long waits defer. Numerical billing remains conservative when usage is unavailable or malformed. This is structural validation only and grants no financial gate, code execution, fill or funding authority.
 
-Prepared migration024 and fixed typed tools now expose bounded catalog/configuration registration, anchored run queues/status, source/report projections, scoped untrusted notes and separate advancement proposals. Financial defaults, original trial budgets, report/source identities and false authority remain enforced. A private Linux-local broker authenticates agent/evaluator peers; the model-side client receives no evaluator pool or raw-file interface. Stable call IDs reuse committed effects after reply loss or restore. The broker unit is manual-only and disabled. Queued jobs still require a serial worker that preserves their original source/dataset through retry; the graph, private checkpoints, scoped context, Search/Fetch and complete scheduler remain unfinished. A queued job or proposal never establishes a financial gate or qualifies a strategy.
+Prepared migration024 and fixed typed tools now expose bounded catalog/configuration registration, anchored run queues/status, source/report projections, scoped untrusted notes and separate advancement proposals. Financial defaults, original trial budgets, report/source identities and false authority remain enforced. A private Linux-local broker authenticates agent/evaluator peers; the model-side client receives no evaluator pool or raw-file interface. Stable call IDs reuse committed effects after reply loss or restore. The broker unit is manual-only and disabled. Subsequent prepared migrations025–027 and060–063 provide original-input serial jobs, private archive/inference boundaries and the bounded graph/checkpoint/context/Search/Fetch/scheduler path described in GRAPH.md. These services remain disabled pending deliberate engineering/data/operational approval. A queued job or proposal never establishes a financial gate or qualifies a strategy.
 
 Manual development coordination now also restores and runs its exact frozen source archive, with bounded extraction and dependency-lock verification, rather than mounting the current checkout after freezing. Private chronological evaluation already follows its committed archive. Dataset recovery and once-only job scheduling remain separate requirements; pinning the kernel does not qualify the resulting simulation.
 
-Prepared migration025 and the manual-only queued coordinator now preserve the original catalog, audited input map, dataset and assigned run across one bounded technical retry. A dedicated research-lock backend also owns authoritative writes and atomic publication; its loss cancels the owner/child and rolls back publication. Completed original output is recovered before another attempt, and sealed output resumes delivery without recompute. Private grants, original-packet corruption/refusal and isolated DB restore are covered. Unpublished bytes remain locally pinned; private-packet archive/full-host recovery, the graph/checkpoints/context/Search/Fetch, continuous scheduler, review and UI remain required. No recurring worker or model service is enabled, and these simulated outcomes never qualify a strategy.
+Prepared migration025 and the manual-only queued coordinator now preserve the original catalog, audited input map, dataset and assigned run across one bounded technical retry. A dedicated research-lock backend also owns authoritative writes and atomic publication; its loss cancels the owner/child and rolls back publication. Completed original output is recovered before another attempt, and sealed output resumes delivery without recompute. Private grants, original-packet corruption/refusal and isolated DB restore are covered. Unpublished bytes remain locally pinned. Subsequent local slices add private-packet archive/restore, the bounded graph/context/checkpoints, Search/Fetch, scheduler and fresh review. Actual full-host acceptance and complete authenticated lifecycle/control UI remain required. No recurring worker or model service is enabled, and these simulated outcomes never qualify a strategy.
 
 Prepared migration026 now registers the original source/catalog/input/sealed-output packet for encrypted verified transport through a separate collector/evaluator-only staging group. The fixed root restore command preserves exact original hashes/paths, private parent permissions, attempts and results. Verified old cache copies can expire; unverified/unfinished/corrupt packets stay pinned. Local mocked-object plus actual DB/private-file-loss recovery publishes the original result without recompute; deployed storage/permissions/host-drill acceptance remains external. Multipart upload and bounded full read-back support the artifact size allowance. Source audit observes three-copy compressed disk headroom without shrinking its assigned catalog. The next inference/graph integration must preserve the model identity's lack of a private database pool or raw artifact/key access; no recurring model/worker process is enabled.
 
@@ -420,23 +621,27 @@ Prepared migration026 now registers the original source/catalog/input/sealed-out
 
 Use [Jupiter v2 `/build`](https://developers.jup.ag/docs/swap/build) for production quotes/instructions with self-managed submission. Allow only decoded/approved canonical PumpSwap token legs and explicitly supported SOL/wSOL setup/cleanup instructions/programs. A better route through unknown programs or mints is rejected. `/order` and `/execute` are separate managed interfaces, not fallback endpoints for `/build`.
 
-Prepared `execution/jupiter.py` bounds one unsigned build attempt to exact operation/order/source/config/wallet/pool/amount/slippage identities and an original UTC quote window. It uses explicit v0, strict raw-amount/route/instruction schemas, bounded streaming and no redirects/automatic retries. Migration 015 and `execution/quote_operations.py` add quote-only source/candidate admission, durable pre-call allowance shared with capture Price calls and manual checks, per-wallet exclusion, persisted backoff and at most three attempts across restarts. A schema success is immutable and reused without a new quote, including after expiry or DB restore. Unknown calls retain usage. Collector/check category wrappers cannot expose candidate payloads or reset quota, and model/research/web lack these tools. Returned instructions remain quarantined with validation/simulation/fill/signing flags false. Independently decoded effects, simulation, actual economic target/cash/inventory admission and persistent shared shadow execution remain required; route metadata alone is not execution proof. No build CLI/service, signing or submission path is enabled.
+Prepared `execution/jupiter.py` bounds one unsigned build attempt to exact operation/order/source/config/wallet/pool/amount/slippage identities and an original UTC quote window. It uses explicit v0, strict raw-amount/route/instruction schemas, bounded streaming and no redirects/automatic retries. Migration 015 and `execution/quote_operations.py` add quote-only source/candidate admission, durable pre-call allowance shared with capture Price calls and manual checks, per-wallet exclusion, persisted backoff and at most three attempts across restarts. A schema success is immutable and reused without a new quote, including after expiry or DB restore. Unknown calls retain usage. Collector/check category wrappers cannot expose candidate payloads or reset quota, and model/research/web lack these tools. Returned instructions remain quarantined with validation/simulation/fill/signing flags false. Complete accepted effects and execution admission remain required; the modeled shadow book/supervisor is prepared separately below; route metadata alone is not execution proof. No build CLI/service, signing or submission path is enabled.
 
-The prepared outer analyzer now decodes pinned exact-input route/shared v1/v2 bytes and current Pump buy/exact-quote-buy/sell arguments, and checks v2 fixed route accounts plus approved setup/compute/cleanup instructions. Encoded quantities, fee fields, recipient/authority changes, unreviewed tails and privilege escalation are checked independently of reported route labels. It remains analysis only: independent account/remaining-CPI/lookup/program-state proof, rent/full-fee evidence and simulated effects are unfinished. Token-program input is an explicit assumption, and every state/CPI/instruction/simulation/fill/signing flag stays false. No decoder result can authorize an entry or establish an observed fill.
+The prepared outer analyzer now decodes pinned exact-input route/shared v1/v2 bytes and current Pump buy/exact-quote-buy/sell arguments, and checks v2 fixed route accounts plus approved setup/compute/cleanup instructions. Encoded quantities, fee fields, recipient/authority changes, unreviewed tails and privilege escalation are checked independently of reported route labels. It remains analysis only: independent account/CPI/lookup/program/rent/full-fee/effect evidence must come from the subsequent observers and whole verifier, not this outer analyzer alone. Token-program input is an explicit assumption, and every state/CPI/instruction/simulation/fill/signing flag stays false. No decoder result can authorize an entry or establish an observed fill.
 
-Prepared migration 016 adds immutable quote-bound independent account probes with bounded technical retries and no refresh of completed/rejected evidence. Five quota-counted reads verify mainnet, anchor slot, actual pool/vault/mint/fee state, wallet token ownership/controls/balances and exact active/mature lookup-table contents. Core state uses one bank of at most 100 accounts, ten-second freshness and at most eight-slot observation span. The core verifier now supplies the independently observed token program to outer analysis. Executable metadata and upgradeable ProgramData PDAs are recorded separately from code identity. These trusted RPC observations are not cryptographic proofs. Program binaries/upgrade acceptance, remaining CPI roles, complete rent/network fees and unsigned simulated effects remain unfinished; instruction/simulation/fill/signing authority stays false. The shared read-only RPC client bounds streaming/parsing and counts execution reads within total/background and a 400-call daily sub-cap. No new execution service, model tool, signer or live call is enabled.
+Prepared migration 016 adds immutable quote-bound independent account probes with bounded technical retries and no refresh of completed/rejected evidence. Five quota-counted reads verify mainnet, anchor slot, actual pool/vault/mint/fee state, wallet token ownership/controls/balances and exact active/mature lookup-table contents. Core state uses one bank of at most 100 accounts, ten-second freshness and at most eight-slot observation span. The core verifier now supplies the independently observed token program to outer analysis. Executable metadata and upgradeable ProgramData PDAs are recorded separately from code identity. These trusted RPC observations are not cryptographic proofs. Actual program-binary/upgrade acceptance remains external; subsequent observers and the whole verifier supply CPI, rent/network-fee and simulation checks; instruction/simulation/fill/signing authority stays false. The shared read-only RPC client bounds streaming/parsing and counts execution reads within total/background and a 400-call daily sub-cap. No new execution service, model tool, signer or live call is enabled.
 
-Prepared migration 017 freezes private unsigned v0 candidates before diagnostic RPC, independently resolving lookup tables, account privileges, outer instruction bytes, original blockhash and bounded compute settings. Exact-message fee/height and unsigned simulation preserve the original message. Native Pump CPI role/amount binding is diagnostic evidence; original compiled bytes are distinguished from the address-based parsed semantics returned by reviewed Agave RPC parsers. Missing trace/balance/fee metadata remains unknown or partial. Migration 018 adds immutable/deduplicated program-bank and loader/ProgramData/upgrade observations with exact reconstruction. Mechanical identity is not safe behavior, accepted deployed source or a fill. Current prepared code additionally binds SDK-defined pool-v2/buyback CPI tails, observes same-bank Rent, reconciles scoped token/native and volume-account funding effects, checks actual transferred input/output against frozen protections, compares same-bank effects with the pinned integer quote model, and binds contextual ATA operations and actual token-role ownership. Model matching is not financial acceptance: opaque pool-v2 layout, buyback split/deployed semantics, complete nested/shared policy/effects, accepted final effects and persistent SOL shadow accounting remain unfinished. All financial/signing/submission authority stays false; see RUNBOOK and IMPLEMENTATION.
+Prepared migration 017 freezes private unsigned v0 candidates before diagnostic RPC, independently resolving lookup tables, account privileges, outer instruction bytes, original blockhash and bounded compute settings. Exact-message fee/height and unsigned simulation preserve the original message. Native Pump CPI role/amount binding is diagnostic evidence; original compiled bytes are distinguished from the address-based parsed semantics returned by reviewed Agave RPC parsers. Missing trace/balance/fee metadata remains unknown or partial. Migration 018 adds immutable/deduplicated program-bank and loader/ProgramData/upgrade observations with exact reconstruction. Mechanical identity is not safe behavior, accepted deployed source or a fill. Current prepared code additionally binds SDK-defined pool-v2/buyback CPI tails, observes same-bank Rent, reconciles scoped token/native and volume-account funding effects, checks actual transferred input/output against frozen protections, compares same-bank effects with the pinned integer quote model, and binds contextual ATA operations and actual token-role ownership. Model matching is not financial acceptance: opaque pool-v2/buyback deployed semantics still require real owner acceptance; the later whole verifier handles supported nested/shared policy/effects and original admission; modeled accounting is prepared separately below. All financial/signing/submission authority stays false; see RUNBOOK and IMPLEMENTATION.
 
 Prepared scoped PumpFees and Anchor Pump/Jupiter self-event decoding additionally checks exact bytes, ancestry, authority accounts and available identities/amounts/rates. Unreviewed field meanings remain explicit; decoded statements never replace balance evidence or establish fills. Full CPI/effects/financial authority remains false.
 
 Prepared shared-router token checks bind canonical wallet funding/refunds/output distribution and their phases, compare net wallet amounts with actual Pump amounts, cap gross funding and require same-execution preservation of intermediary starting balances. Balanced subsidy, retained wallet funds and dust sweeps are refused. Wallet WSOL setup/cleanup stays distinct from shared-authority WSOL. These scoped equations do not establish deployed router semantics, runtime signer privileges, full financial acceptance or persistent shadow fills.
 
-Prepared additive migration 020 and the final diagnostic coordinator freeze a separate compute-v2 candidate before RPC, bound to the original v1 measurement and source/review/fee policy. Integer ceil(120% measured units) is capped by the original limit; capped headroom is explicit. Only compute-limit quantity bytes change, preserving the original candidate/build/result, account order, blockhash and expiry. A distinct exact-message fee query and final simulation rerun all scoped effect checks, even when the capped wire is unchanged. Wallet exclusion, quota, bounded unchanged technical retries, immutable terminal reuse and private restore guards apply. These diagnostics still grant no accepted effect, financial, fill, signing or submission authority; persistent SOL shadow accounting and full execution acceptance remain required. Migration 019 is unchanged and neither migration is deployed by this work.
+Prepared additive migration 020 and the final diagnostic coordinator freeze a separate compute-v2 candidate before RPC, bound to the original v1 measurement and source/review/fee policy. Integer ceil(120% measured units) is capped by the original limit; capped headroom is explicit. Only compute-limit quantity bytes change, preserving the original candidate/build/result, account order, blockhash and expiry. A distinct exact-message fee query and final simulation rerun all scoped effect checks, even when the capped wire is unchanged. Wallet exclusion, quota, bounded unchanged technical retries, immutable terminal reuse and private restore guards apply. These diagnostics still grant no accepted effect, financial, fill, signing or submission authority; full execution/financial acceptance remains required; modeled shadow accounting is prepared separately below. Migration 019 is unchanged and neither migration is deployed by this work.
+
+Prepared077 connects prospective owner-reviewed076 whole technical receipts to each original quote use and the complete published future shadow operation. The existing supervisor reuses its original observer chain, quota and retries; current owner review and frozen network/setup costs remain mandatory. Private packets retain exact original observers, review and deduplicated program bytes. A later pause/expiry cannot rewrite earlier valid evidence. SQL can publish positive qualification only with this accepted original, unchanged numerical gates and both pre-freeze batch winners. Accepted shadow remains simulated quote-backed evidence, never a wallet fill or funded authority. The complete positive lifecycle and disabled funded handover/activation/signing integration are locally verified with labelled fixtures; real mainnet source/runtime/provider review stays external acceptance.
+
+Prepared078 binds executable held marks to original full-unit sell receipts in the existing private risk journal. The same whole verifier serves async observers and synchronous wallet transactions, with current source fences and original-clock historical replay. Marks require the held release/source/configuration, reconciled custody and native cash for the observed fee/setup sequence. Conservative recovery subtracts worse frozen/observed network fee, setup and frozen friction; missing/stale marks stay zero with full basis retained. Reference refresh does not refresh wallet time or erase stops. Current wallet-head drift denies bound admission. No signer, submission, service, dependency or funded authority is added; the actual executor and funded lifecycle must consume these original gates.
 
 Use [Helius Sender](https://www.helius.dev/docs/sending-transactions/sender) SWQoS-only, simulation-derived compute units, bounded priority fee/tip, and preflight. Record actual landing quality/costs. No parallel differently signed sends, premium path, direct SDK route, or bundle implementation in v1.
 
-Prepared additive migrations 021 and 035–045 bind a counted SOL candidate/source/configuration/verifier to causal targets, atomic all-in reservations and conservative modeled inventory. Exact rank-normalized integer budgets share one 20% TOTAL held-plus-pending allocation, checked again at modeled buy. The private book posts balanced raw assets, preserves held clocks and failed inventory, uses fresh full-position net liquidation quotes or zero unavailable marks, records modeled network/friction/rent and SOL P&L, and persists an exact flow-adjusted drawdown latch and exit retries. Python replay, independent SQL equations, private grants and isolated restore protect those mechanics. Flat-book closure permanently freezes the terminal head/projection and denies later writes; a causal linked successor preserves exactly one active modeled book per wallet. Recovery streams bounded batches without skipping verification. Provider and position-quote retries preserve original identity and clock; no diagnostic success becomes an actual wallet fill. Trusted forward strategy/evidence admission, complete prospective coverage, accepted effects, scheduler capacity/drain handling and qualification integration remain required; this modeled book grants no financial/fill/funded authority.
+Prepared additive migrations 021 and 035–057 bind a counted SOL candidate/source/configuration/verifier to causal targets, atomic all-in reservations and conservative modeled inventory. Shared exact rational rank budgets check20% TOTAL held-plus-pending risk again at modeled buy, using max(full entry cost,current net liquidation value) for held risk. The private book preserves balanced raw assets, held clocks, failed inventory, conservative marks, modeled costs/P&L and exact flow-adjusted drawdown latches. Flat closure and causal successors retain one active book; recovery/reporting stream original evidence. A private prospective session binds future finalist dates and native computed decisions, excluding records published after the original decision. Its bounded quote worker prioritizes due exits/stale marks and preserves original retries under a wallet fence; protection ignores research pause while new risk requires collector/monitor/resource/depth/cost gates. The independent monitor detects missing required shadow supervision through an aggregate boolean without financial disclosure. Capacity/window boundaries stop new entries and preserve/drain held risk. Armed books refuse fixture events and unbound targets. The disabled marker-gated service is separate from collection-only operation; existing provider caps do not expand. Coverage reports identify missing decisions and actual audited UTC days/archives and remain unqualified. A private once-only original source/runtime/evidence/report packet consumes its dates before existing encrypted transport; retry/restore reuses original bytes/verdict without another experiment. Armed final periods cannot be consumed first by a second simulated holdout. Original execution/operational admission, strategy release and qualification integration are locally verified; actual runtime/strategy acceptance remains required; no diagnostic/model result becomes an actual wallet fill or funded authority.
 
 **Availability tradeoff:** Jupiter or database failure can prevent an exit. Pause new risk, alert, and retain inventory/marks; resume only with fresh state and reconciliation. This design does not promise failover. Add a direct exit adapter or second provider only after measured failures justify the additional implementation and signer coverage.
 
@@ -459,6 +664,42 @@ Rejected, simulated-failed, chain-failed, expired-unlanded, and unresolved outco
 4. A differently signed replacement requires proof of failure or expiry/unlanded status after last valid block height and history checks. Link it to the same intent and re-evaluate current target, inventory, risk, and quote.
 5. Confirm effects promptly, finalize audit evidence, and append reversals for rollback rather than overwriting history. Record decision/quote/send/confirmation timing, actual outputs/costs, and discrepancies.
 6. On restart, reconcile unresolved signatures and all wallet balances before any entry. Database outage stops signing/submission, including automatic exits; no second local ledger or offline signing mode.
+
+Prepared local migration074 derives actual raw asset/basis projections from
+original signed-wire/node balance packets, with shared wallet fencing, permanent
+originals, exact costs/partial basis/failed fees, wrapped/rent accounting and
+restart/duplicate/fork/restore mechanics. Additive075 supplies bounded finalized-RPC
+owner-index/history discovery, original transaction import, one raw control bank,
+computed reconciliation and original risk cash/basis/flow/clock binding. Separate
+RPC responses do not prove an atomic bank or signed metadata. The opening anchor
+stays incomplete; only verified original source transitions advance completeness.
+Executable held marks, full independent runtime/effect acceptance and the actual
+signer/Sender/activation/supervisor integration remain local work. No service,
+signing, submission, financial acceptance or funded grant is enabled.
+TRANSACTIONS.md and RUNBOOK.md define the source assumptions and recovery.
+
+Prepared complete observed instruction coverage now composes those scoped native,
+token/lifecycle/ATA and readonly statement checks over one shared execution-order
+iterator. Unknown zero-delta siblings, extra trades, changed compute and forbidden
+nested helper/primitive calls reject both simulation stages and cannot supply a
+compute derivation. Missing context stays incomplete. This necessary recipient/
+ancestry check is not deployed runtime/PDA signer attestation or whole financial
+acceptance; all global effects/fill/signing/submission authority remains false.
+
+Prepared migration076 adds prospective owner-only exact source/program/runtime/
+fee-semantics reviews and a whole unsigned technical verifier that rederives all
+scoped financial/control/instruction checks from original final evidence. Runtime
+version declarations do not attest binaries; same-response pre-balances do not
+prove a separately queried atomic pre-bank. Exact reviewed semantics and original
+facts remain explicit trust boundaries. Immutable positive/negative receipts,
+current rederivation/expiry/pause, private grants and restore are tested locally.
+No real mainnet semantics review is approved here. These technical facts grant no
+signing, qualification or capital; the accepted-shadow/operational and actual
+signer/Sender/activation/protection/lifecycle integrations remain local work.
+
+Prepared079 adds an owner-only permanent execution control event chain over the existing control row. Defaults remain disabled/zero, envelope approval alone grants no capital, and no existing runtime role can activate or read its private columns. Exact current engineering, wallet, release manifest hashes, capital/risk/fee ceilings, original daily revalidation and current flat wallet/risk evidence govern deliberate activation. Restriction preserves stop and position lineage; disabled/shadow requires current complete flat balances, reduce-only preserves protective sells, halted refuses both sides, and research control stays independent. Current authority remains separate from the unfinished independent signer/Sender, weekly adopted-policy handover, protection and funded controls. No real activation or new service is authorized by local implementation.
+
+The prepared key-free root command now reuses079 for status/envelope/activation/restriction and records full original owner stop-clearance requests in the existing risk journal. Clearance requires restricted mode, exact original heads and fresh complete flat reconciliation; it preserves lifetime drawdown and leaves mode restricted. Duplicate recovery returns the original event without clearing a later stop. The prepared installer normalizes source modes for these existing administrator-owned source gates; no production command or funded service was executed. Authenticated funded UI, signer/Sender and weekly adoption remain local work.
 
 ### 11.3 Signer boundary
 
@@ -495,11 +736,11 @@ Modes remain `disabled`, `shadow`, `funded`, `reduce_only`, `halted`; research c
 
 ### 13.1 Resource admission
 
-Observed baseline: Ubuntu 26.04, 2 logical CPUs, about 3.57 GiB RAM and 38.7 GiB free disk. These are planning observations, not a benchmark. Use hosted inference and one compute subprocess. Start compute at 768 MiB, one CPU/thread, DuckDB at 256 MiB, with systemd time/process/disk limits and low CPU/I/O priority. Set service limits from measured usage instead of treating a detailed pre-measurement memory table as an interface.
+Observed baseline: Ubuntu 26.04, 2 logical CPUs, about 3.57 GiB RAM and 38.7 GiB free disk. These are planning observations, not a benchmark. Use hosted inference and one compute subprocess. Start compute at 768 MiB with one CPU/thread, systemd time/process/disk limits and low CPU/I/O priority. Set service limits from measured usage instead of treating a detailed pre-measurement memory table as an interface.
 
 Pause research below 768 MiB available RAM, below 10 GiB free disk, or on live-data lag. Kill/preempt compute to preserve position protection. Below 5 GiB disk free, pause entries and prioritize reconciliation/verified cleanup. Do not depend on swap for live freshness.
 
-Experiments use one fixed oneshot systemd unit, `peritus-screen`, with a trusted dataset/publication coordinator and a Bubblewrap compute subprocess. It runs the fixed baseline daily at 03:00 UTC and remains manually callable; this timer does not run models or search parameters. The coordinator receives only its local peer-authenticated database settings and read-only market artifacts. The worker mounts only reviewed source/runtime, its assigned frozen input read-only and its own output writable; it has a fresh network namespace, cleared environment, no host database socket, credentials, sudo/deployment or signer access. The job has a private network and 768 MiB/one-CPU limit; the worker has a 600-second deadline, 64 MiB per-output-file limit and bounded process descriptors. V1 executes trusted calculations only. Use UTC persistence, synchronized host time, monotonic elapsed clocks, and Asia/Shanghai display.
+Manual baseline diagnostics use the fixed `peritus-screen` oneshot coordinator; grounded experiments use the existing serial research-job worker. Both isolate compute with Bubblewrap. Collection-only installs disable automatic research, including the old daily baseline timer. Normal manual commands and later deliberately enabled dispatch require current source/data/operator admission; no timer starts models or parameter search without those gates. The coordinator receives only its local peer-authenticated database settings and read-only market artifacts. The worker mounts only reviewed source/runtime, its assigned frozen input read-only and its own output writable; it has a fresh network namespace, cleared environment, no host database socket, credentials, sudo/deployment or signer access. The job has a private network and 768 MiB/one-CPU limit; the worker has a 600-second deadline, 64 MiB per-output-file limit and bounded process descriptors. V1 executes trusted calculations only. Use UTC persistence, synchronized host time, monotonic elapsed clocks, and Asia/Shanghai display.
 
 Before funding, run a seven-day maximum-admitted-load collection/shadow soak. Require no OOM, fresh held-pool state, bounded research completion, reliable confirmation and successful preemption. If it fails, resize this same host to at least 4 vCPU/8 GiB before funding; do not weaken the checks or move databases off host.
 
@@ -513,7 +754,10 @@ Retain structured activity seven days, routine logs fourteen days and errors thi
 
 Keep every idea, mechanism/falsifier, variant, trial reservation, run result, weekly decision, artifact manifest/checksum and future release/financial record permanently. Application roles cannot delete these; append-only/identity triggers reject rewrites. Store full raw/normalized market data and completed run artifacts in verified encrypted COS without automatic expiry. Do not configure a COS lifecycle rule that deletes the project's permanent evidence prefixes. Respect source licensing and monitor growth against the cloud budget; budget changes require operator action.
 
-Keep a 28-day local market/bulk-run cache. The archive task checks market-cache eviction hourly in bounded batches; when the cache target or free-space pressure is reached, it can evict remotely verified market copies older than eight days. That minimum protects the current seven-day audit plus settling grace. Active research owns a shared singleton lock and prevents eviction. Never remove open receipts, unverified uploads, corrupt copies, symlinks or permanent rows. Research maintenance evicts only archived completed `rounds.jsonl.gz` and `decisions.jsonl.gz` after 28 days; small source/config/manifests/reports remain local. Eviction changes only local cache presence, not evidence identity or original availability clocks.
+Keep a 28-day local market/bulk-run cache. The archive task checks market-cache eviction hourly in bounded batches; when the cache target or free-space pressure is reached, it can evict remotely verified market copies older than eight days. That minimum protects the current seven-day audit plus settling grace. Research readers own the serial research fence; native integrity owns a separate
+bounded audit/cache fence so long compute cannot starve required health refresh.
+Market eviction requires both fences in fixed nonblocking order; either reader
+prevents removal of its source files. Never remove open receipts, unverified uploads, corrupt copies, symlinks or permanent rows. Research maintenance evicts only archived completed `rounds.jsonl.gz` and `decisions.jsonl.gz` after 28 days; small source/config/manifests/reports remain local. Eviction changes only local cache presence, not evidence identity or original availability clocks.
 
 The root-only hydration command retrieves the recorded COS key, streams/checks its exact size and SHA-256, publishes atomically with the service owner's permissions and gives the restored copy a 24-hour local mtime pin. A missing archived input must be hydrated before an audit; a cache miss never becomes an invented historical observation. No source artifact is silently recomputed from today's account state.
 
@@ -533,7 +777,7 @@ Serve a same-server password-protected website through Caddy HTTPS to one loopba
 
 | Page | Required content |
 | --- | --- |
-| Overview | Current task/stage, measured completed work, last useful update, next/waiting reason, research/execution controls, important issues with attempts and needed action, data/resource/backup/spend health |
+| Overview | Current task/stage, measured completed work, last useful update, next/waiting reason, research/execution controls, important issues with attempts and needed action, data/resource/backup/spend health and the daily summary in13.5 |
 | Research | Candidates/runs, frozen parameters and dates, coverage, outcomes, costs/drawdown/gates, rejection reasons, linked reports and exact release proposal |
 | Performance | Clearly separate historical simulation, shadow simulation, and real wallet P&L; equity/drawdown, fees, positions, reconciliation and conservative marks |
 
@@ -541,7 +785,65 @@ Poll stored lightweight snapshots about every five seconds. Use percentages only
 
 One owner account: Argon2id hash, server-side opaque sessions, Secure/HttpOnly/SameSite cookies, login rate limiting, CSRF protection, logout/password revocation, 30-minute idle and 12-hour maximum session. Protect pages, endpoints, and downloads. Browser assets receive no provider/database/signing secrets. Authenticated controls call the same typed application functions; login does not override release/risk checks. See [FastAPI templates](https://fastapi.tiangolo.com/advanced/templates/), [Caddy HTTPS](https://caddyserver.com/docs/automatic-https), and [OWASP authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html).
 
-Issues store severity, impact, first/last occurrence, recovery attempts, status, and required operator action. Alert on data/quote outages affecting positions, loss/risk latches, unresolved balances/signatures, backup lag, resource pressure, and key anomalies. Deduplicate repeated alerts on the existing issue record. Model outage defers research only. Database outage stops signing. Missing off-host backup coverage beyond 30 minutes pauses entries. One outbound webhook plus one external missing-heartbeat endpoint is sufficient.
+Issues store severity, impact, first/last occurrence, recovery attempts, status, and required operator action. Display data/quote outages, loss/risk latches, unresolved balances/signatures, backup lag, resource pressure, and key anomalies; deduplicate on the existing issue record. Collection-only operation uses the dashboard notification policy in13.5 and requires no outbound destination. Model outage defers research only. Database outage stops signing. Missing off-host backup coverage beyond30minutes pauses funded entries. Future funded protection and external-heartbeat acceptance in13.3 are unchanged; this collection revision grants no funded readiness.
+
+### 13.5 Daily operational summary — approved 26 October 2026
+
+Add a clear daily summary section to the authenticated overview. Show the last
+complete **Asia/Shanghai calendar day**, with today's current/provisional status
+and recent daily history within the existing bounded retention window. UTC
+research-day acceptance remains a separate calculation; never relabel dates.
+
+**Operator usability correction — 27 October 2026:** the deployed summary is too
+text-heavy and reads like a log dump. Make the default view answer, at a glance:
+is collection working now, what happened today/yesterday, is storage/memory safe,
+and does the operator need to act? Lead with a short plain-language verdict and
+last successful update; use a few labelled metric cards and a compact daily
+comparison. Show only the highest-priority actionable issues with impact and one
+clear next action. Distinguish a current outage, a recovered incident, historical
+missing data and a routine background backlog. Do not label current collection
+failed solely because immutable historical gaps remain. Preserve honest degraded/
+stale states without forcing the operator to interpret internal service codes.
+
+Keep raw events, per-service/systemd listings, hashes, audit internals, detailed
+resource sampling and older history behind clearly labelled expandable details
+or existing detail views. Do not duplicate them across the overview. Remove stale
+implementation prose and repeated caveats from the primary reading path; retain
+material limitations in concise context/details. Display friendly units and
+Shanghai dates/times, clear status words alongside color and a responsive layout.
+Reuse the existing stack and underlying evidence. Verify the rendered overview
+with real or representative healthy/degraded/stale/day-rollover data: the first
+screen must make status and next action understandable without reading logs.
+
+- Collection: successful/expected minute rounds and missing minutes, latest actual
+  success, gaps, fresh activity/admission/verification backlogs and quota pauses.
+- Integrity and recovery: audit outcome/backlog, archive delay/failures, last
+  verified backup, last actual restore evidence and unresolved recovery work.
+- Host resources: free/total disk and measured growth/headroom, available RAM,
+  CPU/load and observed service-limit/OOM/restart pressure. Report current values
+  and observed daily low/high watermarks where supported; include sample coverage
+  and last check time. Unobserved intervals or extrema remain unknown.
+- Agent/services: expected mode, enabled jobs and progress/last useful update,
+  failures/stalls/retries, provider allowance exhaustion and concrete next action.
+  Deliberately disabled research/model/funded components are labelled disabled,
+  not failed, and summary generation never enables or calls them.
+- Incidents: severity/impact, first/last occurrence, affected duration where known,
+  unresolved issues and incidents that recovered during the day. A later healthy
+  check must not erase a failure before the operator's daily visit.
+
+Use supervised lightweight persisted checks, existing issues/status/activity and
+one bounded daily projection; do not create another incident queue, scheduler,
+LLM summary writer or monitoring vendor. Collection, archives, backups and checks
+run when Codex/browser is closed. Dashboard reads do not trigger expensive work.
+Show summary period, generated time and underlying observation freshness. Expired
+checks, database/API loss and failed browser refresh show stale/unavailable even
+when an older successful snapshot remains on screen; never display them as green.
+
+The operator explicitly chooses daily dashboard inspection. Missing optional
+webhook/heartbeat URLs are not an incident or collection-readiness blocker.
+No outbound notifications or independent off-host watcher are required for this
+collection-only scope. Whole-host loss makes this page inaccessible; it is not
+independently notified. Preserve funded requirements and all spending/risk gates.
 
 ## 14. Budgets and long-term management
 
@@ -563,7 +865,7 @@ Long-only concentrated selection, 5–60-minute planned holds, the recent 14/7/3
 
 ## 16. Implementation sequence and acceptance criteria
 
-**Implement vertical slices; finish the approved engineering before the research handoff.** Build the deterministic path before its bounded agent. Prepare later execution components disabled, using local failure/recovery evidence while market history accumulates. Phase acceptance below includes future operational/market evidence; separate it from local engineering completion under GOAL.md. No earlier running phase requires later services or credentials.
+**Maintain complete vertical slices.** The deterministic path underlies its bounded agent. Later execution components remain disabled, with local failure/recovery evidence while market history accumulates. Phase acceptance below includes future operational/market evidence; separate it from local engineering completion recorded in IMPLEMENTATION.md. No earlier running phase requires later services or credentials.
 
 | Phase | Smallest complete deliverable | Acceptance |
 | --- | --- | --- |
@@ -618,7 +920,8 @@ This layout combines implemented paths with later-phase targets. The engine cont
 | Foundation/COS | Existing `TencentCloud_COS_endpoint`; `COS_BUCKET`, `COS_REGION`, `COS_SECRET_ID`, `COS_SECRET_KEY`; optional `COS_SECURITY_TOKEN` only for refreshed temporary credentials |
 | Dashboard | `PERITUS_DASHBOARD_HOSTNAME`, `PERITUS_DASHBOARD_USERNAME`, locally generated `PERITUS_DASHBOARD_PASSWORD_HASH` and `PERITUS_DASHBOARD_SESSION_SECRET` |
 | Collection | `HELIUS_API_KEY` |
-| Model research | `DEEPINFRA_API_KEY`, `DEEPSEEK_API_KEY`; official route also authenticates selected Search/Fetch |
+| Model inference | `DEEPINFRA_API_KEY`, `DEEPSEEK_API_KEY`; inference routes only, not research search |
+| Research search | Existing Unifuncs credential in `.env`, loaded only by broker runtime configuration; documented UNIFUNCS_API_KEY wiring prepared only for model.env; S3-pro only, two requests per Shanghai day; reviewed total-charge/response contract and account acceptance pending |
 | Shadow/execution | `JUPITER_API_KEY` |
 | Funded setup | `PERITUS_TRADING_WALLET_ADDRESS`, `PERITUS_SIGNER_KEYPAIR_FILE`; `PERITUS_ALERT_WEBHOOK_URL` and `PERITUS_HEARTBEAT_URL` |
 
@@ -635,6 +938,11 @@ provider keys/private model records. Stable IDs retain original paid slots,
 repair/fallback/backoff and SQL-observed budget reset deadlines through restore.
 Only reviewed response contracts cross an authenticated bounded local socket;
 model/review output never establishes financial authority. Manual-only service
-remains inactive. Graph/checkpoints/context/Search/Fetch/scheduler/review/UI remain
-required local engineering under GOAL.md; collection-first operations and actual
-future validation dates take priority. No live acceptance is claimed.
+remains inactive. Historical migrations060–063 added the bounded graph, plain-JSON
+PostgreSQL checkpoints, scoped context/fresh review, the former Search/Fetch/shared
+spend path and marker-gated serial scheduler. The active research search path is
+superseded by the approved S3-pro-only contract in7.6 and prepared081; historical
+receipts/action names remain readable. GRAPH.md defines exact admission and
+recovery. Full authenticated controls/lifecycle integration, accepted execution/
+qualification, the disabled executor and final rehearsal/audit remain required.
+No live acceptance is claimed.

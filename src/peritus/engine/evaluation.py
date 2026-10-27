@@ -191,8 +191,10 @@ def evaluate(rounds,spec,emit):
 @accounting
 def validate_report(report,spec,manifest):
     summary=report['summary'];bindings=spec.bindings();expected=protocol(spec)
-    if (report.get('scope')!=SCOPE or report.get('kind')!='chronological_evaluation'
-        or report.get('spec')!=spec.model_dump(mode='json') or report.get('config_hash')!=spec.digest
+    rolling=spec.version=='fixed_library_revalidation_v1'
+    if (report.get('scope')!=SCOPE or report.get('kind')!=('fixed_revalidation' if rolling else 'chronological_evaluation')
+        or report.get('spec')!=spec.model_dump(mode='json')
+        or report.get('config_hash')!=(spec.strategy_config_hash if rolling else spec.digest)
         or report.get('source_hash')!=spec.source_hash or report.get('dataset_hash')!=manifest['dataset_hash']
         or report.get('qualification_eligible') is not False or report.get('trading_authorized') is not False
         or report.get('execution_pnl') is not None or summary['protocol']!=expected
@@ -200,6 +202,12 @@ def validate_report(report,spec,manifest):
         or summary['physical_books']!=len({(replay_spec(b,c['execution_overrides']).digest,c['fault'],r)
             for c in expected['cases'].values() for r,b in bindings.items()})):
         raise ValueError('Frozen evaluation identity or protocol rejected')
+    if rolling:
+        common={k:v for k,v in manifest.items() if k not in ('dataset_hash','evaluation_hash','comparison_dataset_hash')}
+        common.update(schema_version=2,scope='development_observed_cohort')
+        if (report.get('comparison_dataset_hash')!=manifest.get('comparison_dataset_hash')
+            or digest(common)!=report.get('comparison_dataset_hash')):
+            raise ValueError('Fixed-rule shared input identity rejected')
     coverage=summary['coverage']
     acceptance=manifest['acceptance']
     expected_warmup=int((spec.begins_at-spec.warmup_start).total_seconds()/60)
@@ -261,12 +269,17 @@ def validate_report(report,spec,manifest):
 
 def run(input_dir,output_dir):
     source,target=Path(input_dir),Path(output_dir)
-    spec=EvaluationSpec.model_validate_json((source/'spec.json').read_text())
+    raw=json.loads((source/'spec.json').read_text())
+    rolling=raw.get('version')=='fixed_library_revalidation_v1'
+    if rolling:
+        from peritus.research.revalidation_spec import RevalidationSpec
+        spec=RevalidationSpec.model_validate(raw)
+    else:spec=EvaluationSpec.model_validate(raw)
     manifest=json.loads((source/'manifest.json').read_text())
     if checksum(source/'rounds.jsonl.gz')!=manifest['rounds_sha256']:raise ValueError('Frozen input checksum mismatch')
     if digest({k:v for k,v in manifest.items() if k!='dataset_hash'})!=manifest['dataset_hash']:
         raise ValueError('Frozen dataset identity mismatch')
-    if (manifest.get('scope')!='assigned_chronological_period' or manifest.get('schema_version')!=3
+    if (manifest.get('scope')!=('assigned_fixed_revalidation' if rolling else 'assigned_chronological_period') or manifest.get('schema_version')!=3
         or manifest.get('evaluation_hash')!=spec.digest or manifest.get('source_hash')!=spec.source_hash):
         raise ValueError('Unassigned evaluation input')
     with gzip.open(source/'rounds.jsonl.gz','rt') as records,(target/'decisions.jsonl.gz').open('xb') as result:
@@ -274,16 +287,18 @@ def run(input_dir,output_dir):
             summary=evaluate((json.loads(line) for line in records if line.strip()),spec,
                 lambda row:stream.write(canonical(row)+b'\n'))
     summary['insufficient_reasons']+=native_evidence_reasons(manifest,spec.source_spec.account_currency)
-    report={'schema_version':1,'kind':'chronological_evaluation','scope':SCOPE,
+    report={'schema_version':1,'kind':'fixed_revalidation' if rolling else 'chronological_evaluation','scope':SCOPE,
         'outcome':'insufficient_evidence' if summary['insufficient_reasons'] else 'exploratory_only',
-        'source_hash':spec.source_hash,'config_hash':spec.digest,'dataset_hash':manifest['dataset_hash'],
+        'source_hash':spec.source_hash,'config_hash':spec.strategy_config_hash if rolling else spec.digest,'dataset_hash':manifest['dataset_hash'],
         'spec':spec.model_dump(mode='json'),'summary':summary,'qualification_eligible':False,
         'trading_authorized':False,'execution_pnl':None,
         'limitations':['Frozen-period simulation, not observed executable fills or a qualification verdict.',
             'Reference conversion, network fees and rent remain model assumptions requiring quote-backed calibration.',
             'Budget-matched references do not establish exact matched-gross-exposure full-cohort net selection excess.',
             'A short period cannot establish durable alpha; uncertainty policy is unchanged.',
-            'Caller must prove prospective commitment, source/dependency identity, accepted history, data isolation and once-only release.']}
+            ('Fixed released rules on already-observed recent data; not a new untouched validation or shadow period.' if rolling else
+             'Caller must prove prospective commitment, source/dependency identity, accepted history, data isolation and once-only release.')]}
+    if rolling:report['comparison_dataset_hash']=manifest['comparison_dataset_hash']
     validate_report(report,spec,manifest)
     write_json(target/'report.json',report)
     write_json(target/'acceptance.json',{'coverage':summary['coverage'],'source_integrity':manifest.get('acceptance'),

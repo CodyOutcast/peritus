@@ -270,6 +270,8 @@ def analyze(order,evidence,limits,base_program,decoder=None):
         if kind=='compute_price':price=decoded['value']
     maximum_priority=(price*limits.maximum_compute_units+999999)//1000000
     if maximum_priority>limits.maximum_priority_fee_lamports:raise InstructionError('priority_fee_bound')
+    if order.sender_tip_lamports and ('compute_price' not in seen or price<=0):
+        raise InstructionError('sender_compute_price_required')
     cleanup=None
     if build.cleanupInstruction:
         ix=build.cleanupInstruction;cleanup=primitive(ix.programId,base64.b64decode(ix.data))

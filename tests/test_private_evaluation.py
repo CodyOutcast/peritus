@@ -14,7 +14,6 @@ import pytest
 from peritus.db import make_pool
 from peritus.research.files import checksum
 from peritus.research.finalists import commit,abandon,disclose
-from peritus.research.run import source_bundle
 from peritus.research.evaluate import evaluate,assign,start_attempt
 from test_finalists import evidence
 from test_study import study_spec
@@ -22,7 +21,7 @@ from test_study import study_spec
 coordinator=importlib.import_module('peritus.research.evaluate')
 
 
-async def past_commitment(settings,stage='holdout',*,age_days=35,idea_file=None):
+async def past_commitment(settings,stage='holdout',*,age_days=35,idea_file=None,legacy_round=False):
     """Simulate already elapsed prospective capture in peritus_test only.
 
     Table-owner fixture setup backdates a commitment with its insertion trigger
@@ -32,24 +31,35 @@ async def past_commitment(settings,stage='holdout',*,age_days=35,idea_file=None)
     now=datetime.now(timezone.utc)-timedelta(days=age_days)
     async with make_pool(settings.database_dsn) as pool:
         async with pool.connection() as conn:
-            facts=await evidence(conn,settings,study_spec(),now=now,idea_file=idea_file)
-            # The old fixture bundle was deliberately not executable. Replace its
-            # source identity by creating fresh evidence with a real current bundle
-            # before the synthetic prospective commitment is seeded.
-            identity=facts['run_id']
-            # Completed research rows/artifacts are immutable. This isolated
-            # fixture disables only those identity triggers to attach source
-            # evidence, never weakening the actual tests' runtime permissions.
             assert conn.info.dbname=='peritus_test'
-            await conn.execute('ALTER TABLE research_run DISABLE TRIGGER research_run_links')
-            await conn.execute('ALTER TABLE research_artifact DISABLE TRIGGER research_artifact_identity')
-            facts['source'].unlink();source_hash=source_bundle(Path.cwd(),facts['source'])
-            await conn.execute('UPDATE research_run SET source_hash=%s WHERE id=%s',(source_hash,identity))
-            await conn.execute("UPDATE research_artifact SET sha256=%s,byte_size=%s WHERE run_id=%s AND name='source.tar.gz'",
-                (source_hash,facts['source'].stat().st_size,identity))
-            await conn.execute('ALTER TABLE research_run ENABLE TRIGGER research_run_links')
-            await conn.execute('ALTER TABLE research_artifact ENABLE TRIGGER research_artifact_identity')
-            facts['source_hash']=source_hash
+            registrations=None
+            if legacy_round:
+                # Seed a pre082 immutable overlapping history. New admission
+                # cannot create a second round one day later; old reservations
+                # must nevertheless keep blocking disclosure after upgrade.
+                from peritus.engine.study import reference_specs
+                from peritus.research.registry import load_idea,register_idea,register_variant,create_batch
+                from peritus.research.policy import load_policy
+                idea=await register_idea(conn,load_idea(settings.config_file.parent,idea_file))
+                policy=load_policy(settings.config_file.parent)
+                batch=await create_batch(conn,idea,(now+timedelta(days=1)).date(),policy,now,calendar_version='fixed_v1')
+                registrations={}
+                await conn.execute('ALTER TABLE strategy_trial DISABLE TRIGGER shared_research_trial')
+                for role,spec in reference_specs(study_spec()).items():
+                    variant=await register_variant(conn,idea,spec.model_dump(),spec.digest)
+                    await conn.execute('INSERT INTO strategy_trial(batch_id,variant_id) VALUES(%s,%s)',(batch['id'],variant))
+                    registrations[role]={'idea_id':idea,'variant_id':variant,'batch_id':batch['id'],'policy_hash':policy.digest}
+                await conn.execute('ALTER TABLE strategy_trial ENABLE TRIGGER shared_research_trial')
+                await conn.execute('ALTER TABLE research_run DISABLE TRIGGER research_run_shared_round')
+            # Freeze the real bundle before publishing the completed fixture.
+            # Its immutable row/artifact and display copy retain one identity.
+            facts=await evidence(conn,settings,study_spec(),now=now,idea_file=idea_file,real_source=True,registrations=registrations)
+            if legacy_round:
+                await conn.execute('ALTER TABLE research_run ENABLE TRIGGER research_run_shared_round')
+                assert (await (await conn.execute('SELECT research_round_guards_intact() AS intact')).fetchone())['intact']
+            identity=facts['run_id']
+            assert conn.info.dbname=='peritus_test'
+            source_hash=facts['source_hash']
             table='finalist_commitment' if stage=='holdout' else 'validation_commitment'
             begins=facts['batch']['validation_end' if stage=='holdout' else 'development_end']
             ends=facts['batch']['holdout_end' if stage=='holdout' else 'validation_end']
@@ -265,7 +275,7 @@ async def test_assignment_attempt_result_and_release_remain_immutable_in_sql(pri
     await evaluate(settings,facts['commitment_id'])
     statements=["UPDATE evaluation_run SET dataset_hash=repeat('a',64)",
         "UPDATE evaluation_attempt SET state='running'",'DELETE FROM evaluation_attempt',
-        "UPDATE evaluation_release SET summary='{}'",'TRUNCATE evaluation_release',
+        "UPDATE evaluation_release SET summary='{}'",'TRUNCATE evaluation_release CASCADE',
         "UPDATE evaluation_artifact SET sha256=repeat('a',64)"]
     async with make_pool(settings.database_dsn) as pool:
         for statement in statements:
@@ -285,7 +295,9 @@ async def test_other_unfinished_reserved_period_blocks_disclosure_until_consumed
     own=await past_commitment(settings,age_days=25)
     idea=load_idea(Path('config')).model_copy(update={'mechanism_key':'Independent overlapping reserved period'})
     idea_file=tmp_path/'peer_idea.json';idea_file.write_text(idea.model_dump_json())
-    peer=await past_commitment(settings,age_days=24,idea_file=idea_file)
+    with pytest.raises((ValueError,psycopg.errors.RaiseException),match='weekly step|seven-day step'):
+        await past_commitment(settings,age_days=24,idea_file=idea_file)
+    peer=await past_commitment(settings,age_days=24,idea_file=idea_file,legacy_round=True)
     assert own['ends_at']<datetime.now(timezone.utc)<peer['ends_at']
     with pytest.raises(psycopg.errors.RaiseException,match='overlapping reservation'):
         await evaluate(settings,own['commitment_id'])

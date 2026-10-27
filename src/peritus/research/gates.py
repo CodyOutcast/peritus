@@ -64,7 +64,8 @@ def choose_configuration(candidates,policy):
         if gate['policy_hash']!=policy.digest:raise ValueError('Mismatched frozen gate policy')
         if gate.get('config_hash')!=c['config_hash'] or gate.get('sqn')!=score:raise ValueError('Candidate differs from trusted gate identity/score')
         if gate['outcome']!='passed' or not math.isfinite(score) or score<=0 or len(neighbors)!=2:continue
-        if any(x is None or not math.isfinite(x) or x<=0 or x<policy.neighbor_sqn_ratio*score for x in neighbors):continue
+        if any(x is None or not math.isfinite(x) or x<=0 or
+            Decimal(str(x))<Decimal(str(policy.neighbor_sqn_ratio))*Decimal(str(score)) for x in neighbors):continue
         ready.append(c)
     return max(ready,key=lambda c:(c['sqn'],c['config_hash']))['config_hash'] if ready else None
 

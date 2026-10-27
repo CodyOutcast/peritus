@@ -43,6 +43,7 @@ async def disclose(conn,begins_at,ends_at):
 
 async def commit(conn,root,batch_id,variant_id,run_id,*,stage='holdout'):
     """Caller transaction must commit before reporting a successful reservation."""
+    await conn.execute('SELECT pg_advisory_xact_lock(71933508)')
     await conn.execute('SELECT pg_advisory_xact_lock(%s)',(WINDOW_LOCK,))
     if stage not in ('holdout','validation'):raise ValueError('Unknown evaluation stage')
     table=sql.Identifier('finalist_commitment' if stage=='holdout' else 'validation_commitment')
@@ -120,6 +121,21 @@ async def manage(settings,operation,*identities):
     async with make_pool(settings.database_dsn) as pool:
         await pool.wait(timeout=5)
         async with pool.connection() as conn:
+            if operation in ('commit','commit-validation'):
+                batch_id,variant_id,run_id=identities
+                source=await (await conn.execute('SELECT r.kind,r.config,b.calendar_version FROM research_run r JOIN research_batch b ON b.id=r.batch_id WHERE r.id=%s',(run_id,))).fetchone()
+                existing_table='finalist_commitment' if operation=='commit' else 'validation_commitment'
+                existing=await (await conn.execute(f'SELECT id FROM {existing_table} WHERE batch_id=%s',(batch_id,))).fetchone()
+                if not existing and source and source['calendar_version']=='prospective_v2' and source['kind']=='replay_study' and source['config'].get('study_version')=='matched_replay_stability_v2':
+                    from peritus.research.batch_selection import freeze
+                    selected=await freeze(conn,settings,batch_id,'calibration' if operation=='commit' else 'development')
+                    if selected['state']=='waiting':return selected
+                    if selected['outcome']!='selected':return selected
+                    if (selected['winner_variant_id'],selected['winner_run_id'])!=(str(variant_id),str(run_id)):
+                        # Commit the original population/decision even if the
+                        # operator named a weaker candidate. No future dates
+                        # are consumed; retry with the exact stored winner.
+                        return {'state':'selected_other_candidate','selection':selected,'trading_authorized':False}
             if operation=='commit':return await commit(conn,settings.data_dir,*identities)
             if operation=='abandon':return await abandon(conn,*identities)
             if operation=='commit-validation':return await commit(conn,settings.data_dir,*identities,stage='validation')

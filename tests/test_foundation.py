@@ -26,7 +26,7 @@ def test_migration_idempotency_and_integrity(database, tmp_path):
     with pytest.raises(RuntimeError, match="Applied migration changed"):
         migrate(database, directory)
     with psycopg.connect(database) as conn:
-        with pytest.raises(psycopg.errors.CheckViolation):
+        with pytest.raises(psycopg.errors.RaiseException,match="permanent original event"):
             conn.execute("UPDATE control SET authorized_capital=1,execution_mode='funded'")
 
 

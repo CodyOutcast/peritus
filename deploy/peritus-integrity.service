@@ -8,7 +8,7 @@ Type=oneshot
 User=peritus_evaluator
 Group=peritus_capture
 WorkingDirectory=/opt/peritus/app
-EnvironmentFile=/etc/peritus/evaluate.env
+EnvironmentFile=/etc/peritus/integrity.env
 Environment=PYTHONDONTWRITEBYTECODE=1 POLARS_MAX_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 ExecStart=/opt/peritus/app/.venv/bin/peritus audit-collection
 UMask=0077

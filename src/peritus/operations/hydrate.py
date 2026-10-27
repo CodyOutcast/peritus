@@ -23,7 +23,22 @@ with psycopg.connect('dbname=peritus user=postgres host=/var/run/postgresql',row
  if not locked:sys.exit(3)
  for line in sys.stdin:
   v=json.loads(line)
-  if v.get('job'):
+  if v.get('release'):
+   from peritus.research.releases import verify
+   row=c.execute('SELECT * FROM strategy_release WHERE id=%s',(v['id'],)).fetchone()
+   if row is None:raise ValueError('No eligible immutable release')
+   verify(row)
+  elif v.get('history'):
+   from peritus.research.historical_acceptance import restore_plan
+   if v['action']=='lookup':row=restore_plan(c,v['id'],v['name'])
+   else:
+    c.execute('UPDATE historical_artifact SET private_pruned_at=NULL WHERE export_hash=%s AND name=%s',(v['id'],v['name']));row={'updated':True}
+  elif v.get('shadow'):
+   from peritus.operations.shadow_archive import restore_plan
+   if v['action']=='lookup':row=restore_plan(c,v['id'],v['name'])
+   else:
+    c.execute('UPDATE shadow_artifact SET private_pruned_at=NULL WHERE book_id=%s AND name=%s',(v['id'],v['name']));row={'updated':True}
+  elif v.get('job'):
    from peritus.operations.job_archive import restore_plan
    if v['action']=='lookup':row=restore_plan(c,v['id'],v['phase'],v['name'])
    else:
@@ -57,8 +72,8 @@ def database_session():
         line=child.stdout.readline()
         if not line:raise RuntimeError('Hydration database helper failed')
         return json.loads(line)
-    def request(identity,name,action,*,evaluation=False,private=False,job=False,phase=None):
-        child.stdin.write(json.dumps({'id':str(identity),'name':name,'action':action,'evaluation':evaluation,'private':private,'job':job,'phase':phase})+'\n')
+    def request(identity,name,action,*,evaluation=False,private=False,job=False,phase=None,shadow=False,history=False,release=False):
+        child.stdin.write(json.dumps({'id':str(identity),'name':name,'action':action,'evaluation':evaluation,'private':private,'job':job,'phase':phase,'shadow':shadow,'history':history,'release':release})+'\n')
         child.stdin.flush()
         return response()
     try:
@@ -149,6 +164,36 @@ def hydrate(identity,name=None,*,evaluation=False,private=False):
             'note':'Original market/evidence clocks unchanged; restored cache is pinned by its new local mtime for 24 hours.'}
 
 
+def hydrate_history(export_hash,name):
+    if os.geteuid()!=0:raise PermissionError('Historical hydration requires root')
+    from peritus.research.historical_acceptance import FILES
+    from peritus.research.historical import HASH
+    if name not in FILES or not HASH.fullmatch(export_hash):raise ValueError('Unknown original historical packet file')
+    settings=load_settings(Path('/etc/peritus/backup.env'))
+    with database_session() as db:
+        row=db(export_hash,name,'lookup',history=True)
+        restored=restore_file(settings,row,('evaluation/history',),'peritus_evaluator',private=True)
+        db(export_hash,name,'restored',history=True)
+    return {'export_sha256':export_hash,'name':name,'verified':True,'restored':restored,'private':True}
+
+
+def publish_release(identity):
+    """Root writes exact eligible public artifacts; no key or network credential."""
+    if os.geteuid()!=0:raise PermissionError('Immutable release publication requires root')
+    from peritus.research.releases import publish_files
+    root=Path('/var/lib/peritus/releases')
+    for path in (root,*root.parents):
+        info=path.lstat()
+        if path.is_symlink() or not path.is_dir() or info.st_uid!=0 or info.st_mode&0o022:
+            raise ValueError('Administrator-owned immutable release hierarchy required')
+    settings=load_settings()  # Environment/config only; no bootstrap/key/backup file.
+    with database_session() as db:
+        row=db(identity,None,'lookup',release=True)
+        written=publish_files(settings,row,root)
+    return {'release_id':str(identity),'published':written,'manifest_hash':row['manifest_hash'],
+        'trading_authorized':False,'operator_activation_required':True}
+
+
 def hydrate_job(identity,phase,name):
     if os.geteuid()!=0:raise PermissionError('Job cache hydration requires root')
     if phase not in ('source','assignment','input','output'):raise ValueError('Unknown job archive phase')
@@ -160,3 +205,16 @@ def hydrate_job(identity,phase,name):
         db(identity,name,'restored',job=True,phase=phase)
     return {'verified':True,'restored':restored,'identity':str(identity),'phase':phase,'name':name,
         'trading_authorized':False,'note':'Original job, source, dataset, attempts and result stay unchanged.'}
+
+
+def hydrate_shadow(identity,name):
+    if os.geteuid()!=0:raise PermissionError('Shadow packet hydration requires root')
+    from peritus.execution.shadow_publication import FILES
+    if name not in FILES:raise ValueError('Unknown original shadow packet file')
+    settings=load_settings(Path('/etc/peritus/backup.env'))
+    with database_session() as db:
+        row=db(identity,name,'lookup',shadow=True,private=True)
+        restored=restore_file(settings,row,('evaluation/shadow',),'peritus_evaluator',private=True,private_root='evaluation/shadow')
+        db(identity,name,'restored',shadow=True,private=True)
+    return {'verified':True,'restored':restored,'identity':str(identity),'name':name,
+        'qualification_eligible':False,'trading_authorized':False,'note':'Original shadow source, dates, journal and verdict unchanged.'}

@@ -21,7 +21,7 @@ def review_hash(config):
         hashlib.sha256((config/'research/rpc_evidence_review.json').read_bytes()).hexdigest(),
         hashlib.sha256((config/'idl/execution_statements.json').read_bytes()).hexdigest(),
         *[hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
-        for name in ('transaction.py','compute.py','final_simulate.py','cpi.py','rpc_evidence.py','token_flows.py','native_flows.py','trade_bounds.py','wallet_boundary.py','amm_economics.py','statements.py','observation.py','simulation.py','simulate.py')]])
+        for name in ('transaction.py','compute.py','final_simulate.py','cpi.py','rpc_evidence.py','token_flows.py','native_flows.py','trade_bounds.py','wallet_boundary.py','amm_economics.py','statements.py','effect_accounts.py','instruction_policy.py','observation.py','simulation.py','simulate.py')]])
 
 
 def cached(row):

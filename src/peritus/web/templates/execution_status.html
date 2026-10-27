@@ -1,0 +1,31 @@
+<section class="panel" aria-labelledby="execution-status-title">
+  <div class="panel-heading"><h2 id="execution-status-title">Execution authority &amp; wallet</h2><span id="execution-view-state" class="badge warning">STORED OBSERVATIONS</span></div>
+  <div id="execution-view">
+    <p class="prose">Mode {{ data.execution.authority.mode }} · authorized {{ data.execution.authority.capital_lamports }} lamports · control revision {{ data.execution.authority.revision }}.</p>
+    <p class="muted prose">Wallet {{ data.execution.authority.wallet or 'not configured' }} · release {{ data.execution.authority.release_id or 'none activated' }}.</p>
+    <p class="muted prose">{{ 'Owner-approved source matches this application.' if data.execution.authority.engineering_hash==execution_source_hash else 'This application source needs separate root review before activation.' }}</p>
+    <p class="muted prose">{{ 'Original wallet and risk projections are recorded.' if data.execution.wallet and data.execution.risk else 'Original wallet/risk evidence is unavailable. No readiness is inferred from an empty account.' }}</p>
+  </div>
+  <p class="muted prose">Stored projections show the last recorded evidence. Current marks, original journal replay and financial gates are checked again before an action. Owner approval, stop clearance and source changes retain their separate reviewed command requirements.</p>
+  <form id="execution-control-form" method="post" action="/execution-control" data-enabled="{{ 'true' if execution_controls_enabled and data.execution.authority.wallet else 'false' }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="request_id" value="{{ execution_request_id }}">
+    <input type="hidden" name="engineering_hash" value="{{ execution_source_hash }}">
+    <input type="hidden" name="wallet" value="{{ data.execution.authority.wallet or '' }}">
+    <input type="hidden" name="revision" value="{{ data.execution.authority.revision }}">
+    <fieldset {% if not execution_controls_enabled or not data.execution.authority.wallet %}disabled{% endif %}>
+      <legend>Deliberate owner action within the approved envelope</legend>
+      <p class="muted prose">Activation does not start services or clear a stop. Switching releases requires the weekly full-library review and a flat account. Reload before a new action; an uncertain result must retry the original request.</p>
+      <p><button type="button" data-execution-review="status">Review original wallet &amp; risk</button> <button type="button" data-execution-review="handover_status">Review weekly selection</button></p>
+      <label>Action <select name="action"><option value="restrict">Restrict execution</option><option value="activate">Activate approved release</option><option value="adopt_release">Adopt reviewed weekly winner</option></select></label>
+      <label>Restriction <select name="mode"><option value="halted">Halted</option><option value="reduce_only">Reduce only</option><option value="disabled">Disabled, flat account required</option><option value="shadow">Shadow, flat account required</option></select></label>
+      <label>Released strategy UUID <input name="release_id" value="{{ data.execution.authority.release_id or '' }}" maxlength="36"></label>
+      <label>Capital in lamports <input name="capital_lamports" value="{{ data.execution.authority.capital_lamports }}" inputmode="numeric" pattern="[0-9]+" maxlength="20"></label>
+      <label>Weekly adoption reason <input name="reason" maxlength="1000"></label>
+      <p><button type="submit" id="submit-execution-command">Submit deliberate action</button></p>
+    </fieldset>
+    <p id="execution-control-message" class="muted prose">{{ 'Review current originals before submitting. Every action is checked again by the existing owner worker.' if execution_controls_enabled and data.execution.authority.wallet else 'Controls are unavailable until an administrator provisions the fixed owner worker and approves the exact source, wallet and envelope. Collection-only operation keeps them disabled.' }}</p>
+    <label>Original request for review or recovery <textarea id="execution-command" rows="6" readonly></textarea></label>
+    <pre id="execution-control-result" aria-live="polite"></pre>
+  </form>
+</section>

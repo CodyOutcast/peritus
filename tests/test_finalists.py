@@ -19,12 +19,15 @@ from peritus.research.spec import ReplaySpec,StudySpec,ScreenSpec
 from test_auth import login
 
 
-async def evidence(conn,settings,spec=None,now=None,state='completed',idea_file=None,summary=None,real_source=False):
+async def evidence(conn,settings,spec=None,now=None,state='completed',idea_file=None,summary=None,real_source=False,registrations=None):
     """Synthetic registered evidence only; no market calls or trading."""
     spec=spec or ReplaySpec.model_validate_json(Path('tests/fixtures/legacy_momentum_replay.json').read_text())
     specs=reference_specs(spec) if isinstance(spec,StudySpec) else {'candidate':spec}
-    registrations={role:await prepare(conn,settings,s,idea_file=idea_file,now=now) for role,s in specs.items()}
+    if registrations is None:
+        registrations={role:await prepare(conn,settings,s,idea_file=idea_file,now=now) for role,s in specs.items()}
     registration=registrations['candidate'];identity=uuid.uuid4()
+    from peritus.research.registry import original_spec
+    spec=await original_spec(conn,registration,spec)
     relative=f'research/runs/{identity}'
     folder=settings.data_dir/relative/'input';folder.mkdir(parents=True)
     source=folder/'source.tar.gz';source.write_bytes(b'fixture frozen source, never executed')
@@ -231,7 +234,12 @@ async def test_abandonment_cannot_relabel_consumed_dates_for_another_idea(settin
             first=await evidence(conn,settings,now=now)
             committed=await commit(conn,settings.data_dir,first['batch_id'],first['variant_id'],first['run_id'])
             await abandon(conn,uuid.UUID(committed['id']))
-            second=await evidence(conn,settings,now=now,idea_file=alternate)
+            reused=await evidence(conn,settings,now=now,idea_file=alternate)
+            assert reused['variant_id']==first['variant_id'] and reused['batch_id']==first['batch_id']
+            # A genuinely different counted configuration still cannot relabel
+            # the old consumed dates as untouched under another idea name.
+            changed=first['spec'].model_copy(update={'top_n':2 if first['spec'].top_n!=2 else 1})
+            second=await evidence(conn,settings,spec=changed,now=now,idea_file=alternate)
             assert first['idea_id']!=second['idea_id']
             assert first['batch']['validation_end']==second['batch']['validation_end']
         with pytest.raises(psycopg.errors.RaiseException,match='Previously disclosed or consumed'):

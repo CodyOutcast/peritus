@@ -111,10 +111,21 @@ def form_decision(history,when,spec):
             excluded['invalid_price_or_depth']+=1;continue
         cohort.append({'mint':mint,'pool':point['pool'],'log_momentum':math.log(price/old),
             'age_minutes':age,'physical_depth_account':depth,'controls_reviewed':point['controls_reviewed']})
+        if spec.feature=='steady_return_fraction':
+            # Complete minute history and availability were checked above. Count
+            # flat minutes too: a single jump is not fifteen steady increases.
+            prices=[reference(row,row['_points'][mint],spec.signal_currency) for row in window
+                if previous['_due']<=row['_due']<=current['_due']]
+            if len(prices)<2:raise ValueError('Reviewed path primitive needs a complete lookback')
+            cohort[-1]['steady_return_fraction']=sum((b>a)-(b<a) for a,b in zip(prices,prices[1:]))/(len(prices)-1)
     result['excluded']=dict(excluded);result['capture_candidates']=current['candidate_count']
     if len(cohort)<spec.minimum_names:
         return result|{'reason':'insufficient_cross_section','eligible_names':len(cohort)}
-    scores=residuals(cohort) if spec.feature=='residual_momentum' else [row['log_momentum'] for row in cohort]
+    if spec.feature=='residual_momentum':scores=residuals(cohort)
+    elif spec.feature=='momentum':scores=[row['log_momentum'] for row in cohort]
+    elif spec.feature=='price_reversal':scores=[-row['log_momentum'] for row in cohort]
+    elif spec.feature=='steady_return_fraction':scores=[row['steady_return_fraction'] for row in cohort]
+    else:raise ValueError('Unreviewed signal primitive')
     if scores is None:return result|{'reason':'rank_deficient_controls','eligible_names':len(cohort)}
     for row,score in zip(cohort,scores,strict=True):
         row['score']=float(score)
@@ -238,6 +249,9 @@ def run(input_dir,output_dir):
     if checksum(input_dir/'rounds.jsonl.gz')!=manifest['rounds_sha256']:raise ValueError('Frozen input checksum mismatch')
     if hashlib.sha256(canonical({k:v for k,v in manifest.items() if k!='dataset_hash'})).hexdigest()!=manifest['dataset_hash']:
         raise ValueError('Dataset manifest identity mismatch')
+    if manifest.get('scope')=='supplied_exposed_development':
+        from peritus.research.files import development_scope
+        if not development_scope(manifest):raise ValueError('Supplied screen needs original unqualified development provenance')
     with gzip.open(input_dir/'rounds.jsonl.gz','rt') as source, (output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='',fileobj=target,mode='wb',mtime=0) as result:
             summary=evaluate((json.loads(line) for line in source if line.strip()),spec,

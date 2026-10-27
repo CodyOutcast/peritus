@@ -32,15 +32,18 @@ def test_pool_derivation_matches_independently_recorded_native_fixture():
 
 def payload(request):
     params=request.parameters()
+    denominator=10000-request.slippage_bps
+    output=max(100,(request.minimum_output*10000+denominator-1)//denominator)
+    minimum=max(request.minimum_output,output*denominator//10000)
     ix={'programId':AMM,'accounts':[{'pubkey':request.wallet,'isSigner':True,'isWritable':True},
         {'pubkey':request.pool,'isSigner':False,'isWritable':True}],
         'data':base64.b64encode(b'quarantined synthetic instruction').decode()}
     return {'inputMint':params['inputMint'],'outputMint':params['outputMint'],
-        'inAmount':str(request.amount),'outAmount':'100','otherAmountThreshold':'99',
-        'swapMode':'ExactIn','slippageBps':100,'transactionVersion':0,
+        'inAmount':str(request.amount),'outAmount':str(output),'otherAmountThreshold':str(minimum),
+        'swapMode':'ExactIn','slippageBps':request.slippage_bps,'transactionVersion':0,
         'routePlan':[{'bps':10000,'percent':100,'swapInfo':{
             'ammKey':request.pool,'label':'PumpSwap','inputMint':params['inputMint'],
-            'outputMint':params['outputMint'],'inAmount':str(request.amount),'outAmount':'100'}}],
+            'outputMint':params['outputMint'],'inAmount':str(request.amount),'outAmount':str(output)}}],
         'computeBudgetInstructions':[],'setupInstructions':[],'swapInstruction':ix,
         'cleanupInstruction':None,'otherInstructions':[],'tipInstruction':None,
         'addressesByLookupTableAddress':{},
@@ -79,9 +82,11 @@ async def test_exact_unsigned_build_attempt_is_bound_to_order_and_never_authoriz
     {'slippage_bps':101},{'side':'short'},{'pool':SOL},{'mint':USDC},{'source_hash':'G'*64},
     {'wallet':'https://bad.example/key'},{'operation_id':'arbitrary'},
     {'decision_at':datetime.now()},{'not_before':datetime.now(timezone.utc)+timedelta(days=1)},
-    {'expires_at':datetime.now(timezone.utc)+timedelta(minutes=5)}])
+    {'expires_at':'outside_original_window'}])
 def test_invalid_order_and_clock_inputs_fail_before_network(change):
     request=order()
+    if change.get('expires_at')=='outside_original_window':
+        change={'expires_at':request.decision_at+timedelta(seconds=121)}
     with pytest.raises(ValidationError):BuildOrder.model_validate(request.model_dump()|change)
 
 

@@ -5,12 +5,16 @@ import tomllib
 import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
+from psycopg.conninfo import conninfo_to_dict
 
 
 def make_pool(dsn: str) -> AsyncConnectionPool:
+    # Preserve a configured role and other DSN options. Apply our finite clock/
+    # timeout constraints last, rather than silently discarding the role.
+    options=conninfo_to_dict(dsn).get('options','')+' -c timezone=UTC -c statement_timeout=5000'
     return AsyncConnectionPool(
         dsn, min_size=1, max_size=3, open=False, timeout=3,
-        kwargs={"row_factory": dict_row, "options": "-c timezone=UTC -c statement_timeout=5000"},
+        kwargs={"row_factory": dict_row, "options": options.strip()},
     )
 
 

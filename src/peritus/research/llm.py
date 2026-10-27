@@ -7,6 +7,7 @@ import json
 import re
 import random
 import uuid
+from contextlib import asynccontextmanager
 
 import httpx
 from psycopg.types.json import Jsonb
@@ -92,15 +93,34 @@ class ModelRouter:
         self.client = client
         self.lock = asyncio.Lock()
 
-    async def reserve(self, provider, profile, body, task_id,route_slot=None):
+    async def reserve(self, provider, profile, body, task_id,route_slot=None,*,web_contract=None,connection=None):
         policy = self.settings.policy["llm"]
         # UTF-8 byte count plus protocol allowance conservatively bounds input tokens.
         input_ceiling = len(json.dumps(body).encode()) + 2048
-        reserve = (Decimal(input_ceiling)*Decimal(str(policy["input_usd_per_million_ceiling"])) +
-                   Decimal(body["max_tokens"])*Decimal(str(policy["output_usd_per_million_ceiling"]))) / Decimal(1000000)
+        if web_contract is not None:
+            from peritus.research.search_contract import SearchContract
+            if (not isinstance(web_contract,SearchContract) or not web_contract.reviewed or provider!='unifuncs'
+                or profile!='deep_search' or body.get('model')!='s3-pro' or route_slot is not None):
+                raise LLMError('Unreviewed research search contract')
+            reserve=web_contract.reserve
+        else:
+            if provider not in ('deepinfra','deepseek') or profile in ('search','fetch','deep_search'):
+                raise LLMError('Research search requires reviewed S3-pro contract')
+            reserve = (Decimal(input_ceiling)*Decimal(str(policy["input_usd_per_million_ceiling"])) +
+                       Decimal(body["max_tokens"])*Decimal(str(policy["output_usd_per_million_ceiling"]))) / Decimal(1000000)
         identity = uuid.uuid4()
-        async with self.pool.connection() as conn:
+        @asynccontextmanager
+        async def reservation_connection():
+            if connection is not None:
+                async with connection.transaction():yield connection
+            else:
+                async with self.pool.connection() as original:yield original
+        async with reservation_connection() as conn:
             await conn.execute("SELECT pg_advisory_xact_lock(71933504)")
+            if web_contract is not None:
+                quota=(await (await conn.execute('SELECT research_search_quota() AS value')).fetchone())['value']
+                if quota['remaining']==0:
+                    raise BudgetExceeded('Research search day quota exhausted',reset_at=datetime.fromisoformat(quota['resets_at']),kind='search_daily')
             row = await (await conn.execute("""SELECT
                 coalesce(sum(coalesce(cost_usd,reserved_usd)) FILTER(WHERE created_at >= date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0) AS daily,
                 coalesce(sum(coalesce(cost_usd,reserved_usd)),0) AS monthly,now() AS observed_at
@@ -120,7 +140,8 @@ class ModelRouter:
                 response_sha256=%s,validation_state=%s,retry_after_until=%s WHERE id=%s""",
                 (state,Jsonb(usage or {}),cost,response_hash,validation_state,retry_after_until,identity))
 
-    async def complete(self, messages: list, profile="research", max_tokens=None, *, probe_provider=None,operation_id=None,response_model=None) -> dict:
+    async def complete(self, messages: list, profile="research", max_tokens=None, *, probe_provider=None,operation_id=None,response_model=None,
+                       scope=None,scope_check=None) -> dict:
         """Fence paid I/O across router instances and processes on this database."""
         operation_id=operation_id or uuid.uuid4()
         if not isinstance(operation_id,uuid.UUID):raise LLMError('Model operation identity must be a UUID')
@@ -129,6 +150,7 @@ class ModelRouter:
         request_body(self.settings,'deepinfra',profile,messages,max_tokens)
         request_body(self.settings,'deepinfra',profile,contract.messages(messages),max_tokens)
         request_identity=[messages,profile,max_tokens,probe_provider]
+        if scope is not None:request_identity.append(scope)
         if response_model is not None:request_identity.append(contract.identity)
         request_hash=hashlib.sha256(canonical(request_identity)).hexdigest()
         policy_hash=hashlib.sha256(json.dumps(self.settings.policy['llm'],sort_keys=True,default=str).encode()).hexdigest()
@@ -160,8 +182,8 @@ class ModelRouter:
                         raise ModelDeferred('Stored model operation is waiting for its original retry time',retry_at=deadline,reason=reason)
                     await guard.execute("UPDATE model_operation SET state='running' WHERE id=%s",(operation_id,))
                 else:
-                    await guard.execute("INSERT INTO model_operation(id,request_hash,policy_hash,state) VALUES(%s,%s,%s,'running')",
-                        (operation_id,request_hash,policy_hash))
+                    await guard.execute("INSERT INTO model_operation(id,request_hash,policy_hash,state,graph_task_id,graph_decision) VALUES(%s,%s,%s,'running',%s,%s)",
+                        (operation_id,request_hash,policy_hash,scope['cycle_id'] if scope else None,scope['decision'] if scope else None))
                 await guard.commit()
                 logical_running=True
                 offset=await (await guard.execute('SELECT coalesce(max(route_slot),0) AS slot FROM llm_request WHERE task_id=%s',(operation_id,))).fetchone()
@@ -171,6 +193,7 @@ class ModelRouter:
                     async with fence_lock:
                         try:
                             await guard.execute('SELECT 1');await guard.commit()
+                            if scope_check is not None:await scope_check()
                         except Exception:raise ModelFenceLost('Model serial-boundary connection lost; admission stopped') from None
                 operation=asyncio.create_task(self._complete(messages,profile,max_tokens,
                     probe_provider=probe_provider,admission_check=check_fence,task_id=operation_id,route_offset=offset['slot'],contract=contract))
@@ -186,6 +209,7 @@ class ModelRouter:
                 result=(await operation)|{'operation_id':str(operation_id)}
                 if len(canonical(result))>400000:raise LLMError('Model result exceeds durable response bound')
                 async with fence_lock:
+                    if scope_check is not None:await scope_check()
                     await guard.execute("UPDATE model_operation SET state='completed',result=%s,result_hash=%s WHERE id=%s",
                         (Jsonb(result),hashlib.sha256(canonical(result)).hexdigest(),operation_id));await guard.commit()
                 logical_running=False

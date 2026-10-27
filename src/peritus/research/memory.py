@@ -1,0 +1,180 @@
+"""Bounded shared evidence retrieval and untrusted hypothesis cards.
+
+Existing permanent notes/sources/reports own memory; no second registry, budget
+or experiment is created by proposing an explanation. All empirical references
+are original published development evidence, never private future periods.
+"""
+import hashlib
+import uuid
+
+from peritus.research.files import canonical
+from peritus.research import registry
+
+NAMESPACE=uuid.UUID('92d9fa34-8d55-4759-9795-394c723c0077')
+SCOPE='untrusted_hypothesis_card'
+
+
+def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
+
+
+async def retrieve(conn,query,limit):
+    query=registry.normalized(query)
+    if not query:raise ValueError('Research memory requires a named question')
+    # Text remains literal data. Bound both query terms and each result set;
+    # no vector index, model-generated SQL or private financial join is needed.
+    patterns=['%'+term+'%' for term in query.split()[:8]]
+    ideas=await (await conn.execute('''SELECT id AS idea_id,title,feature_family,universe,mechanism_key,
+      left(mechanism,600) AS mechanism,left(falsifier,400) AS falsifier,created_at
+      FROM alpha_idea WHERE title ILIKE ANY(%s) OR mechanism ILIKE ANY(%s)
+        OR feature_family ILIKE ANY(%s) OR falsifier ILIKE ANY(%s)
+      ORDER BY created_at DESC,id LIMIT %s''',(patterns,patterns,patterns,patterns,limit))).fetchall()
+    ids=[r['idea_id'] for r in ideas]
+    notes=await (await conn.execute('''SELECT n.id AS note_id,n.idea_id,n.variant_id,n.run_id,n.kind,
+      left(n.text,1000) AS text,length(n.text)>1000 AS truncated,n.created_at,n.tool_call_id,
+      c.result_hash AS original_tool_result_hash FROM research_note n JOIN research_tool_call c ON c.id=n.tool_call_id
+      WHERE (n.idea_id=ANY(%s) OR n.text ILIKE ANY(%s)) AND (n.run_id IS NULL OR EXISTS(
+        SELECT FROM research_run r WHERE r.id=n.run_id AND r.state='completed'
+          AND r.kind IN ('factor_screen','portfolio_replay','replay_study')))
+      ORDER BY n.created_at DESC,n.id LIMIT %s''',(ids,patterns,limit))).fetchall()
+    # Only original public development reports. A result reference is not a
+    # claim of net success, repeatability or qualification; retain its outcome.
+    runs=await (await conn.execute('''SELECT r.id AS run_id,r.variant_id,v.idea_id,r.batch_id,r.kind,r.state,r.outcome,
+      r.config_hash,r.source_hash,r.dataset_hash,r.finished_at,a.sha256 AS report_sha256
+      FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id
+      JOIN alpha_idea i ON i.id=v.idea_id JOIN research_artifact a ON a.run_id=r.id AND a.name='report.json'
+      WHERE r.state='completed' AND r.kind IN ('factor_screen','portfolio_replay','replay_study')
+        AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
+      ORDER BY r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,limit))).fetchall()
+    failures=await (await conn.execute('''SELECT r.id AS run_id,v.idea_id,r.variant_id,r.batch_id,r.kind,r.state,
+      r.config_hash,r.source_hash,r.dataset_hash,left(r.error_type,100) AS error_type,r.finished_at
+      FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id JOIN alpha_idea i ON i.id=v.idea_id
+      WHERE r.state='technical_failure' AND r.kind IN ('factor_screen','portfolio_replay','replay_study')
+        AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
+      ORDER BY r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,limit))).fetchall()
+    sources=await (await conn.execute('''SELECT id AS source_id,url,title,left(claim,400) AS claim,
+      sha256,retrieved_at,left(excerpt,600) AS excerpt,octet_length(content)>600 AS truncated
+      FROM research_source_reference WHERE title ILIKE ANY(%s) OR claim ILIKE ANY(%s) OR excerpt ILIKE ANY(%s)
+      ORDER BY retrieved_at DESC,id LIMIT %s''',(patterns,patterns,patterns,limit))).fetchall()
+    return {'query':query,'ideas':ideas,'notes':notes,'development_evidence':runs,'technical_failures':failures,'sources':sources,
+        'scope':'shared_untrusted_research_memory','notes_and_sources_are_claims':True,
+        'technical_failure_is_not_a_predictiveness_verdict':True,'private_periods_disclosed':False,'experiment_admission':False}
+
+
+async def receipt(conn,identity,graph_task_id):
+    memory=await (await conn.execute("SELECT * FROM research_tool_call WHERE id=%s AND action='read_research_memory'",(identity,))).fetchone()
+    if memory is None or digest(memory['result'])!=memory['result_hash']:raise ValueError('Original memory retrieval required')
+    # Manual trusted calls cannot borrow a live graph's receipt or vice versa.
+    if memory['graph_task_id']!=(str(graph_task_id) if graph_task_id else None):
+        raise ValueError('Memory receipt belongs to another task')
+    return memory
+
+
+async def evidence(conn,settings,request,graph_task_id):
+    from peritus.research.tools import published_projection
+    from peritus.research.tool_contracts import ReadRun
+    original=await receipt(conn,request.memory_call_id,graph_task_id)
+    seen=next((r for r in original['result']['data']['development_evidence'] if r['run_id']==str(request.run_id)),None)
+    if seen is None:raise ValueError('Original retrieved published development evidence required')
+    result=await published_projection(conn,settings,ReadRun(action='read_run',run_id=request.run_id))
+    if any(result[key]!=seen[key] for key in ('report_sha256','source_hash','config_hash','dataset_hash')):
+        raise ValueError('Retrieved original development evidence changed')
+    return result|{'memory_call_id':str(request.memory_call_id),'memory_result_hash':original['result_hash'],
+        'scope':'original_shared_development_evidence','qualification_eligible':False}
+
+
+async def signal_similarity(conn,settings,request,graph_task_id):
+    from peritus.research.similarity import compare_published
+    original=await receipt(conn,request.memory_call_id,graph_task_id)
+    seen={row['run_id']:row for row in original['result']['data']['development_evidence']}
+    if any(str(identity) not in seen for identity in (request.left_run_id,request.right_run_id)):
+        raise ValueError('Signal comparison requires original retrieved development evidence')
+    result=await compare_published(conn,settings,request.left_run_id,request.right_run_id)
+    for row in result['originals']:
+        if any(row[key]!=seen[row['run_id']][key] for key in ('report_sha256','source_hash','config_hash','dataset_hash')):
+            raise ValueError('Retrieved original signal evidence changed')
+    return result|{'memory_call_id':str(request.memory_call_id),'memory_result_hash':original['result_hash'],
+        'qualification_eligible':False}
+
+
+async def card_receipt(conn,memory_id,note_id,graph_task_id):
+    from peritus.research.model_protocol import json_object
+    original=await receipt(conn,memory_id,graph_task_id)
+    seen=next((row for row in original['result']['data']['notes']
+        if row['note_id']==str(note_id) and row['kind']=='hypothesis_card'),None)
+    if seen is None:raise ValueError('Original hypothesis card must be retrieved before proposing an experiment')
+    row=await (await conn.execute('''SELECT n.*,c.result_hash FROM research_note n
+        JOIN research_tool_call c ON c.id=n.tool_call_id WHERE n.id=%s AND n.kind='hypothesis_card' ''',(note_id,))).fetchone()
+    if row is None or row['result_hash']!=seen['original_tool_result_hash']:
+        raise ValueError('Retrieved original hypothesis receipt changed')
+    valid=await (await conn.execute('SELECT original_hypothesis_card(%s) AS valid',(note_id,))).fetchone()
+    if not valid['valid']:raise ValueError('Original grounded hypothesis card integrity failed')
+    return row,json_object(row['text']),original
+
+
+async def read_card(conn,request,graph_task_id):
+    row,body,original=await card_receipt(conn,request.memory_call_id,request.note_id,graph_task_id)
+    return {'note_id':row['id'],'card_hash':hashlib.sha256(row['text'].encode()).hexdigest(),
+        'original_tool_call_id':row['tool_call_id'],'created_at':row['created_at'],'card':body,
+        'memory_call_id':str(request.memory_call_id),'memory_result_hash':original['result_hash'],
+        'scope':'original_untrusted_hypothesis_card','experiment_admission':False,'qualification_eligible':False}
+
+
+async def propose(conn,settings,call_id,request,idea_scope,graph_task_id):
+    from peritus.research.tools import report,json_value
+    memory=await receipt(conn,request.memory_call_id,graph_task_id)
+    card=request.card.model_dump(mode='json');seen=memory['result']['data']
+    if not set(card['closest_ideas']).issubset(str(i['idea_id']) for i in seen['ideas']):
+        raise ValueError('Hypothesis must compare original retrieved related ideas')
+    if not set(card['development_run_ids']).issubset(str(r['run_id']) for r in seen['development_evidence']):
+        raise ValueError('Development evidence must be retrieved before proposing a test')
+    if not set(card['source_ids']).issubset(str(s['source_id']) for s in seen['sources']):
+        raise ValueError('Cited sources must be retrieved before proposing a test')
+    owner=idea_scope or request.card.closest_ideas[0]
+    evidence={'sources':[],'development':[],'operator_idea':None}
+    for identity in request.card.source_ids:
+        source=await (await conn.execute('SELECT id,url,title,sha256,content,retrieved_at FROM research_source_reference WHERE id=%s',(identity,))).fetchone()
+        if source is None or hashlib.sha256(bytes(source['content'])).hexdigest()!=source['sha256']:
+            raise ValueError('Original cited source missing or changed')
+        old=next(s for s in seen['sources'] if s['source_id']==str(identity))
+        if source['sha256']!=old['sha256'] or source['url']!=old['url']:
+            raise ValueError('Retrieved original cited source changed')
+        evidence['sources'].append({key:value for key,value in source.items() if key!='content'})
+    for identity in request.card.development_run_ids:
+        original,value,report_hash=await report(conn,settings,identity)
+        old=next(r for r in seen['development_evidence'] if r['run_id']==str(identity))
+        if (report_hash!=old['report_sha256'] or any(original[key]!=old[key] for key in ('source_hash','config_hash','dataset_hash'))):
+            raise ValueError('Retrieved original development evidence changed')
+        # Original numbers remain in the report. The card's interpretation and
+        # explanation are explicitly untrusted, even for a profitable fixture.
+        evidence['development'].append({'run_id':identity,'kind':original['kind'],'outcome':original['outcome'],
+            'source_hash':original['source_hash'],'config_hash':original['config_hash'],
+            'dataset_hash':original['dataset_hash'],'report_sha256':report_hash})
+    if request.card.operator_idea_id:
+        approved=registry.load_idea(settings.config_file.parent)
+        identity=uuid.uuid5(registry.NAMESPACE,approved.digest)
+        if identity!=request.card.operator_idea_id:raise ValueError('Original operator-declared source idea required')
+        evidence['operator_idea']={'idea_id':str(identity),'declared_source_hash':digest(approved.model_dump()),
+            'scope':'model_interpretation_of_operator_declared_mechanism'}
+    body=json_value({'version':'original_hypothesis_card_v1','hypothesis':card,'evidence':evidence,
+        'owner_idea_id':str(owner),'memory_call_id':str(request.memory_call_id),'memory_result_hash':memory['result_hash'],
+        'scope':SCOPE,'empirical_claims_accepted':False,'experiment_admission':False,
+        'trading_authorized':False,'qualification_eligible':False})
+    encoded=canonical(body).decode()
+    if len(encoded)>12000:raise ValueError('Hypothesis original note exceeds bound')
+    await conn.execute('SELECT pg_advisory_xact_lock(71933547,hashtext(%s))',
+        (digest(json_value([str(owner),card,evidence])),))
+    # Exact repeated cards with the same original evidence reuse their original
+    # note, even if another retrieval/call clock is newer. Paraphrase/lineage and
+    # signal checks govern later experiment admission, not this note identity.
+    prior=await (await conn.execute('''SELECT id,text,tool_call_id FROM research_note WHERE idea_id=%s
+      AND CASE WHEN kind='hypothesis_card' THEN text::jsonb->'hypothesis'=%s::jsonb
+        AND text::jsonb->'evidence'=%s::jsonb ELSE false END ORDER BY created_at,id LIMIT 1''',
+        (owner,canonical(card).decode(),canonical(json_value(evidence)).decode()))).fetchone()
+    if prior:
+        return {'note_id':prior['id'],'card_hash':hashlib.sha256(prior['text'].encode()).hexdigest(),
+            'original_tool_call_id':prior['tool_call_id'],'deduplicated':True,'scope':SCOPE,'experiment_admission':False}
+    identity=uuid.uuid5(NAMESPACE,str(call_id))
+    await conn.execute('''INSERT INTO research_note(id,tool_call_id,idea_id,kind,text)
+      VALUES(%s,%s,%s,'hypothesis_card',%s)''',(identity,call_id,owner,encoded))
+    return {'note_id':identity,'card_hash':hashlib.sha256(encoded.encode()).hexdigest(),
+        'original_tool_call_id':call_id,'deduplicated':False,'scope':SCOPE,'experiment_admission':False}

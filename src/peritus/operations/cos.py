@@ -92,7 +92,13 @@ async def archive_pending(pool, settings: Settings, limit: int = 20):
     # Reserve a bounded slice for queued packets so continuous native capture
     # cannot starve original-source/result delivery indefinitely.
     from peritus.operations.job_archive import archive_pending as archive_jobs
-    total=await archive_jobs(pool,settings,min(4,max(1,limit//4))) if limit>0 else 0
+    from peritus.operations.shadow_archive import archive_pending as archive_shadow
+    allowance=min(4,max(1,limit//4)) if limit>0 else 0
+    total=await archive_jobs(pool,settings,min(2,allowance)) if allowance else 0
+    if allowance-total:total+=await archive_shadow(pool,settings,allowance-total)
+    if allowance-total:
+        from peritus.operations.job_archive import packet_pending
+        total+=await packet_pending(pool,settings,allowance-total,'history')
     async with pool.connection() as conn:
         rows = await (await conn.execute("SELECT * FROM artifact WHERE verified_remote_at IS NULL ORDER BY created_at LIMIT %s", (max(0,limit-total),))).fetchall()
     for row in rows:

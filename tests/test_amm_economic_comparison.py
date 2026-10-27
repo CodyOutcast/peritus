@@ -46,18 +46,40 @@ GOLD={
 
 async def economic_fixture(method='buy',*,movements=None,share=0,virtual=0,protocol_bucket=0,creator_bucket=0,
     creator_present=True,mayhem=False,tiers=((0,30,20,10),),mint_supply=1000000,creator_override=None,
-    simulation_base_extra=0):
+    simulation_base_extra=0,request=None,quoted_output=None,wallet_base_units=None,wallet_quote_units=None,wallet_native_lamports=None,
+    network_fee_lamports=47000,wallet_base_lamports=None,blockhash_seed=None,last_valid_height=None,
+    pool_base_reserve=1000000,pool_quote_reserve=2000000):
     side='sell' if method=='sell' else 'buy';gold=GOLD[method]|(movements or {})
-    order,build,packet,data,pump_keys,roles=await cpi_fixture(side,method,creator_present=creator_present,mayhem=mayhem,buyback_share=share)
+    order,build,packet,data,pump_keys,roles=await cpi_fixture(side,method,creator_present=creator_present,mayhem=mayhem,buyback_share=share,request=request)
     order=order.model_copy(update={'amount':gold['amount']});body=build.build.model_dump(mode='json')
     body['inAmount']=str(order.amount);body['cleanupInstruction']=None
+    if blockhash_seed is not None:body['blockhashWithMetadata']['blockhash']=[blockhash_seed]*32
+    if last_valid_height is not None:body['blockhashWithMetadata']['lastValidBlockHeight']=last_valid_height
     body['routePlan'][0]['swapInfo']['inAmount']=str(order.amount)
     swap=bytearray(base64.b64decode(body['swapInstruction']['data']));swap[8:16]=order.amount.to_bytes(8,'little')
+    minimum=99
+    if quoted_output is not None:
+        minimum=max(order.minimum_output,quoted_output*(10000-order.slippage_bps)//10000)
+        body['outAmount']=str(quoted_output);body['otherAmountThreshold']=str(minimum)
+        body['routePlan'][0]['swapInfo']['outAmount']=str(quoted_output)
+        swap[16:24]=quoted_output.to_bytes(8,'little')
     body['swapInstruction']['data']=base64.b64encode(swap).decode()
     data=data[:8]+(gold['base'] if method=='buy' else order.amount).to_bytes(8,'little')+(
-        order.amount if method=='buy' else 99).to_bytes(8,'little')+(b'' if side=='sell' else b'\x00')
+        order.amount if method=='buy' else minimum).to_bytes(8,'little')+(b'' if side=='sell' else b'\x00')
     build=evidence(order,body);records=copy.deepcopy(dict(zip(packet['state']['keys'],packet['state']['values'],strict=True)))
-    for name,amount in (('pool_base_token_account',1000000),('pool_quote_token_account',2000000)):
+    if wallet_base_units is not None:
+        value=records[roles['user_base_token_account']];set_bytes(value,64,wallet_base_units.to_bytes(8,'little'))
+        if value['owner']!=TOKEN:
+            # A newly created Token-2022 ATA carries ImmutableOwner; use its
+            # actual 170-byte allocation/rent instead of a legacy 165-byte ATA.
+            raw=accounts.data(value)+bytes([2,7,0,0,0]);value['data'][0]=base64.b64encode(raw).decode()
+            value['space']=170;value['lamports']=2074080
+    if wallet_quote_units is not None:
+        value=records[roles['user_quote_token_account']];set_bytes(value,64,wallet_quote_units.to_bytes(8,'little'))
+        value['lamports']=int.from_bytes(accounts.data(value)[113:121],'little')+wallet_quote_units
+    if wallet_base_lamports is not None:records[roles['user_base_token_account']]['lamports']=wallet_base_lamports
+    if wallet_native_lamports is not None:records[order.wallet]['lamports']=wallet_native_lamports
+    for name,amount in (('pool_base_token_account',pool_base_reserve),('pool_quote_token_account',pool_quote_reserve)):
         value=records[roles[name]];set_bytes(value,64,amount.to_bytes(8,'little'))
         if name=='pool_quote_token_account':value['lamports']=int.from_bytes(accounts.data(value)[113:121],'little')+amount
     set_bytes(records[order.mint],36,mint_supply.to_bytes(8,'little'))
@@ -71,7 +93,21 @@ async def economic_fixture(method='buy',*,movements=None,share=0,virtual=0,proto
         set_bytes(records[order.pool],field_offset(pool_schema,'creator_fee_bps'),creator_override.to_bytes(8,'little'))
     packet=await gather(order,build,FakeRPC(records));candidate=transaction.prepare(order,build,packet,LIMITS)
     raw=with_balances(result_for(candidate,records,data,pump_keys),candidate,packet)
+    # Default preserves the independent golden fixture. Optional coupled tests
+    # provide a labeled same-message fee observation, never a provider estimate.
+    raw['preBalances'][0]+=network_fee_lamports-raw['fee'];raw['fee']=network_fee_lamports
+    if wallet_native_lamports is not None:
+        # with_balances historically treats supplied lamports as the post-bank.
+        # This coupled fixture supplies the actual reconciled pre-bank instead.
+        raw['preBalances'][0]=wallet_native_lamports;raw['postBalances'][0]=wallet_native_lamports-raw['fee']
+        if order.wallet in candidate.observation_addresses:
+            raw['accounts'][candidate.observation_addresses.index(order.wallet)]['lamports']=wallet_native_lamports-raw['fee']
     keys=[meta['pubkey'] for meta in candidate.resolved_accounts]
+    if order.sender_tip_lamports:
+        from peritus.execution.sender_contract import RECIPIENT
+        for address,delta in ((order.wallet,-order.sender_tip_lamports),(RECIPIENT,order.sender_tip_lamports)):
+            raw['postBalances'][keys.index(address)]+=delta
+            raw['accounts'][candidate.observation_addresses.index(address)]['lamports']+=delta
     if simulation_base_extra:
         index=keys.index(roles['pool_base_token_account'])
         row=next(row for row in raw['preTokenBalances'] if row['accountIndex']==index)

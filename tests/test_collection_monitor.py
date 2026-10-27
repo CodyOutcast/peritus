@@ -22,7 +22,8 @@ HOST={'disk_free':20*1024**3,'memory_available':1024**3,'clock_synchronized':Tru
 
 def healthy(now):
     return {'database_at':now.isoformat(),'snapshot_minutes':60,'future_rounds':False,
-        'overdue_archives':0,'unrecovered_gaps':0,'overdue_verifications':0,'rpc_daily':0,'rpc_monthly':0}
+        'overdue_archives':0,'unrecovered_gaps':0,'overdue_verifications':0,'rpc_daily':0,'rpc_monthly':0,
+        'shadow_protection_required':False,'execution_protection_required':False}
 
 
 @pytest.mark.parametrize('change,expected',[
@@ -140,16 +141,77 @@ async def test_database_loss_still_posts_explicit_unavailable_heartbeat_without_
 
 
 @pytest.mark.asyncio
-async def test_monitor_requires_both_destinations_and_busy_duplicate_cannot_emit_false_heartbeat(settings):
+async def test_collection_monitor_uses_dashboard_without_destinations_and_busy_duplicate_cannot_emit_false_heartbeat(settings):
     async with make_pool(settings.database_dsn) as pool:
         await seed_health(pool)
         report=await subject.monitor(settings,host=HOST)
-        assert report['state']=='degraded' and 'monitor_delivery' in report['checks_failed']
+        assert report['state']=='healthy' and 'monitor_delivery' not in report['checks_failed']
+        assert report['notification_policy']=='daily_dashboard' and report['funded_monitoring_ready'] is False
+        assert report['alerts_configured'] is False and report['heartbeat_configured'] is False
+        async with pool.connection() as conn:
+            assert not await (await conn.execute("SELECT code FROM issue WHERE code='monitor_delivery' AND resolved_at IS NULL")).fetchone()
         async with pool.connection() as conn:
             await conn.execute('SELECT pg_advisory_lock(%s)',(subject.LOCK,));await conn.commit()
             report=await subject.monitor(settings,host=HOST)
             assert report=={'state':'busy'}
             await conn.execute('SELECT pg_advisory_unlock(%s)',(subject.LOCK,));await conn.commit()
+
+
+@pytest.mark.asyncio
+async def test_removing_optional_receivers_resolves_old_delivery_issues_and_keeps_history(settings):
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        for code in ('monitor_delivery','monitor_alert_delivery','monitor_heartbeat_delivery'):
+            await issue(pool,code,'Labeled previous delivery incident','Inspect previous receiver')
+        report=await subject.monitor(settings,host=HOST)
+        assert report['state']=='healthy' and not subject.funded_ready(
+            {'state':report['state'],'details':report,'updated_at':datetime.now(timezone.utc)},datetime.now(timezone.utc))
+        async with pool.connection() as conn:
+            rows=await (await conn.execute("SELECT code,resolved_at FROM issue WHERE code LIKE 'monitor_%%delivery'")).fetchall()
+            assert len(rows)==3 and all(row['resolved_at'] is not None for row in rows)
+            assert (await (await conn.execute("SELECT count(*) AS n FROM activity_log WHERE message='Issue resolved.'")).fetchone())['n']==3
+
+
+def test_funded_monitoring_requires_current_external_delivery_evidence():
+    now=datetime.now(timezone.utc)
+    details={'version':'peritus_heartbeat_v1','alerts_configured':True,'heartbeat_configured':True,
+        'heartbeat_delivered':True,'funded_monitoring_ready':True,'checks_failed':[]}
+    row={'state':'healthy','updated_at':now,'details':details}
+    assert subject.funded_ready(row,now)
+    assert not subject.funded_ready(None,now)
+    assert not subject.funded_ready(row,now+timedelta(seconds=151))
+    assert not subject.funded_ready(row,now-timedelta(seconds=1))
+    assert not subject.funded_ready(row|{'state':'degraded'},now)
+    for key in details:
+        assert not subject.funded_ready(row|{'details':{k:v for k,v in details.items() if k!=key}},now)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('destination',['monitor_alert_url','monitor_heartbeat_url'])
+async def test_one_optional_receiver_does_not_require_the_other(settings,destination):
+    settings=settings.model_copy(update={destination:SecretStr('https://receiver.invalid/fixture')})
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _:httpx.Response(204))) as client:
+            report=await subject.monitor(settings,client=client,host=HOST)
+        assert report['state']=='healthy' and report['funded_monitoring_ready'] is False
+        assert 'monitor_delivery' not in report['checks_failed']
+
+
+@pytest.mark.asyncio
+async def test_required_funded_monitoring_still_reports_absent_receivers(settings,monkeypatch):
+    original=subject.inspect
+    async def exposed(*args):
+        report=await original(*args)
+        report['health']['execution_protection_required']=True
+        return report
+    monkeypatch.setattr(subject,'inspect',exposed)
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        report=await subject.monitor(settings,host=HOST)
+        assert report['state']=='degraded' and 'monitor_delivery' in report['checks_failed']
+        async with pool.connection() as conn:
+            assert (await (await conn.execute("SELECT resolved_at FROM issue WHERE code='monitor_delivery'")).fetchone())['resolved_at'] is None
 
 
 @pytest.mark.asyncio
@@ -217,9 +279,10 @@ async def test_failed_alert_delivery_stays_degraded_during_original_retry_wait(s
 @pytest.mark.asyncio
 async def test_collection_only_maintenance_retains_incidents_without_running_strategy_review(settings,monkeypatch):
     from peritus.operations import maintenance
+    from peritus.research import revalidation
     async def forbidden(*args):raise AssertionError('Optional research must stay off in collection-only mode')
     monkeypatch.setattr(maintenance,'seed_history',forbidden)
-    monkeypatch.setattr(maintenance,'library',forbidden)
+    monkeypatch.setattr(revalidation,'review',forbidden)
     result=await maintenance.maintain(settings)
     assert result['scope']=='collection_only'
     async with make_pool(settings.database_dsn) as pool:

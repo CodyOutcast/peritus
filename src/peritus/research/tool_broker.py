@@ -31,8 +31,10 @@ class Broker(LocalServer):
             if not self.active and not self.stopping:
                 self.active=True
                 try:
+                    if envelope.request.action in ('register_candidate','submit_run'):
+                        raise ValueError('Model peers require grounded serial admission')
                     async with asyncio.timeout(30):
-                        result=await tools.call(self.pool,self.settings,envelope.call_id,envelope.request.model_dump(mode='json'))
+                        result=await tools.call(self.pool,self.settings,envelope.call_id,envelope.request.model_dump(mode='json'),cycle_id=envelope.cycle_id)
                     reply.update(status='completed',result=result,code=None)
                 except (ValueError,psycopg.errors.CheckViolation,psycopg.errors.RaiseException,
                     psycopg.errors.ForeignKeyViolation):

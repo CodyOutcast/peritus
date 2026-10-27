@@ -168,6 +168,10 @@ async def test_real_private_native_audit_records_skips_and_retry_reuses_original
     from test_private_evaluation import add_native
     settings,_,identity,when=await elapsed_session(settings,monkeypatch)
     await add_native(settings,{'begins_at':when-timedelta(minutes=1)})
+    with psycopg.connect(settings.database_dsn) as conn:
+        # Labeled elapsed capture fixture: catalog admission preceded this
+        # decision. Real late-admission refusal is tested separately.
+        conn.execute('UPDATE artifact SET created_at=%s',(when-timedelta(seconds=20),))
     async with make_pool(settings.database_dsn) as pool:
         # A forged formed calculation cannot publish a target without its
         # complete native warmup receipt, even with a real frozen source.

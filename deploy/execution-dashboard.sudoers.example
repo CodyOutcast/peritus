@@ -1,0 +1,3 @@
+# Future operator-reviewed provisioning only. Never installed by collection setup.
+# Exact interpreter, isolated module and one mode; no wildcards, shell or SETENV.
+peritus_lab ALL=(postgres) NOPASSWD: NOSETENV: /opt/peritus/app/.venv/bin/python -I -B -m peritus.operations.execution_control --dashboard

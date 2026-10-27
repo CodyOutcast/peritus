@@ -1,0 +1,4 @@
+# Future operator-reviewed provisioning only; collection setup retains NNP=true.
+# The exact sudoers command above is the sole privilege transition being delegated.
+[Service]
+NoNewPrivileges=false

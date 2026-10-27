@@ -57,6 +57,8 @@ def derive(parent,diagnostic,order,build,packet,limits,*,config=None,now=None):
         for key in ('token_transfer_reconciliation','native_balance_reconciliation','actual_trade_bounds',
             'wallet_token_boundary','amm_economic_comparison','cpi_statements'):
             if diagnostic[key]['violations']:raise ComputeError('compute_measurement_effect_disagreement')
+        if diagnostic.get('account_postconditions',{}).get('violations'):raise ComputeError('compute_measurement_account_disagreement')
+        if diagnostic.get('instruction_policy',{}).get('violations'):raise ComputeError('compute_measurement_instruction_policy_disagreement')
         accounts.integer(diagnostic['slot'],packet['programs']['slot'],packet['anchor_slot']+accounts.MAX_SLOT_SPAN)
         accounts.integer(diagnostic['block_height'],1,parent.last_valid_block_height)
     except ComputeError:raise

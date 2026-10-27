@@ -14,6 +14,10 @@ class RPCBudgetExceeded(RPCError):
     pass
 
 
+class RPCReservationDeclined(RPCError):
+    """The caller's durable work reservation is no longer eligible."""
+
+
 class ReadOnlyRPC:
     allowed={"getGenesisHash","getSlot","getTransaction","getAccountInfo","getMultipleAccounts","getSignaturesForAddress"}
 
@@ -33,8 +37,10 @@ class ReadOnlyRPC:
     async def close(self):
         if self.owned: await self.client.aclose()
 
-    async def call(self,method,params):
-        if method not in self.allowed: raise RPCError("RPC method is outside the read-only allowlist")
+    async def call(self,method,params,*,reserve=None):
+        wallet_reads={'getTokenAccountsByOwner','getBlock','getSignatureStatuses','getBlockHeight'}
+        if method not in self.allowed and not (self.category=='execution' and method in wallet_reads):
+            raise RPCError("RPC method is outside the read-only allowlist")
         key=self.settings.helius_api_key.get_secret_value()
         if not key: raise RPCError("HELIUS_API_KEY is missing")
         policy=self.settings.policy["capture"]
@@ -59,6 +65,11 @@ class ReadOnlyRPC:
                     raise RPCBudgetExceeded('Reconciliation allowance exhausted; preserve verification')
                 if self.category=='execution' and row['execution']>=policy['execution_daily_limit']:
                     raise RPCBudgetExceeded('Execution observation allowance exhausted; preserve native collection')
+                # Work and quota commit together before any possible submission.
+                # A local allowance refusal never consumes the caller's attempt.
+                # The callback must use only this transaction, without I/O.
+                if reserve is not None and not await reserve(conn):
+                    raise RPCReservationDeclined('RPC work reservation is no longer eligible')
                 await conn.execute("""INSERT INTO provider_cursor(source,details) VALUES(%s,%s)
                     ON CONFLICT(source) DO UPDATE SET details=jsonb_set(provider_cursor.details,'{calls}',
                     to_jsonb((provider_cursor.details->>'calls')::integer+1)),updated_at=now()""",(day,Jsonb({"calls":1})))

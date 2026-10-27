@@ -14,8 +14,8 @@ from peritus.db import make_pool
 from peritus.operations.records import issue,resolve,status
 from peritus.research.dataset import extract_round
 from peritus.research.files import canonical,checksum
-from peritus.research.job_fence import singleton
-from peritus.research.run import check_resources
+from peritus.research.job_fence import singleton,CAPTURE_CACHE_LOCK
+from peritus.operations.resources import check_resources
 
 BATCH=60
 SECONDS=60
@@ -100,13 +100,14 @@ async def readiness(conn,version,now=None):
     gaps=await (await conn.execute('''SELECT started_at,ended_at FROM coverage_gap
         WHERE recovered_at IS NULL AND started_at<%s AND coalesce(ended_at,%s)>%s''',
         (end,end,begin))).fetchall()
+    calendar=(await (await conn.execute("SELECT to_regclass('public.validation_commitment') IS NOT NULL AND to_regclass('public.research_disclosure') IS NOT NULL AS available")).fetchone())['available']
     reserved=await (await conn.execute('''SELECT begins_at,ends_at FROM (
         SELECT c.begins_at,c.ends_at FROM validation_commitment c WHERE NOT EXISTS(
           SELECT FROM research_disclosure d WHERE d.validation_id=c.id)
         UNION ALL
         SELECT c.begins_at,c.ends_at FROM finalist_commitment c WHERE NOT EXISTS(
           SELECT FROM research_disclosure d WHERE d.commitment_id=c.id)) c
-        WHERE begins_at<%s AND ends_at>%s''',(end,begin))).fetchall()
+        WHERE begins_at<%s AND ends_at>%s''',(end,begin))).fetchall() if calendar else []
     by_day={row['day']:row for row in days};result=[];streak=[];best=[]
     for offset in range(DAYS):
         day=begin+timedelta(days=offset);row=by_day.get(day.date())
@@ -127,9 +128,9 @@ async def readiness(conn,version,now=None):
             'policy_version':row['policy_version'] if row and row['policy_count']==1 else None,
             'archive_verified':bool(row and row['archived'])}
         protected=any(r['begins_at']<day+timedelta(days=1) and r['ends_at']>day for r in reserved)
-        item['development_blockers']=problems+(['reserved_untouched_period'] if protected else [])
+        item['development_blockers']=problems+(['reserved_untouched_period'] if protected else [])+(['research_calendar_unavailable'] if not calendar else [])
         result.append(item)
-        if item['accepted'] and not protected:
+        if item['accepted'] and not protected and calendar:
             if streak and streak[-1]['policy_version']!=item['policy_version']:streak=[]
             streak.append(item)
             if len(streak)>=14:best=list(streak[-14:])
@@ -152,7 +153,7 @@ async def readiness(conn,version,now=None):
 async def inspect(settings):
     version=auditor_hash(settings.config_file.parent.parent)
     checked=0;deadline=time.monotonic()+SECONDS
-    async with singleton(settings.database_dsn) as guard:
+    async with singleton(settings.database_dsn,key=CAPTURE_CACHE_LOCK) as guard:
         if guard is None:return {'state':'busy','trading_authorized':False}
         async with make_pool(settings.database_dsn) as pool:
             await pool.wait(timeout=5)

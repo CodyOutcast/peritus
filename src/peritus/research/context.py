@@ -1,0 +1,118 @@
+"""Compact trusted projections for isolated research and fresh source review."""
+import ast
+import hashlib
+import json
+
+from peritus.research import registry,graph_spec,run
+from peritus.research.files import canonical,checksum
+from peritus.research.policy import load_policy
+from peritus.operations.integrity import auditor_hash
+
+
+async def research_context(conn,settings):
+    project=settings.config_file.parent.parent
+    health=(await (await conn.execute('SELECT research_graph_health() AS value')).fetchone())['value']
+    source_hash=graph_spec.identity(project);health['expected_auditor_hash']=auditor_hash(project)
+    idea=registry.load_idea(settings.config_file.parent);identity=await registry.register_idea(conn,idea)
+    variants=await (await conn.execute('''SELECT v.id AS variant_id,v.config_hash,
+        v.config->>'kind' AS kind,v.config->>'feature' AS feature,v.config->>'lookback_minutes' AS lookback_minutes,
+        v.config->>'horizon_minutes' AS horizon_minutes,v.config->>'top_n' AS top_n
+        FROM strategy_variant v WHERE v.idea_id=%s AND NOT v.legacy ORDER BY v.created_at DESC,v.id LIMIT 10''',(identity,))).fetchall()
+    batches=await (await conn.execute('''SELECT b.id AS batch_id,b.starts_at,b.development_end,b.calendar_version,
+        (SELECT count(*) FROM strategy_trial t WHERE t.batch_id=b.id) AS trials,
+        validation.id AS validation_id,validation.begins_at AS validation_begins_at,validation.ends_at AS validation_ends_at,
+        finalist.id AS finalist_id,finalist.begins_at AS shadow_begins_at,finalist.ends_at AS shadow_ends_at
+        FROM research_batch b LEFT JOIN validation_commitment validation ON validation.batch_id=b.id
+        LEFT JOIN finalist_commitment finalist ON finalist.batch_id=b.id WHERE b.idea_id=%s
+        ORDER BY b.starts_at DESC LIMIT 2''',(identity,))).fetchall()
+    evidence=await (await conn.execute('''SELECT r.id AS run_id,r.variant_id,r.batch_id,r.kind,r.outcome,r.source_hash,r.dataset_hash
+        FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id WHERE v.idea_id=%s AND r.state='completed'
+        ORDER BY r.finished_at DESC,r.id LIMIT 10''',(identity,))).fetchall()
+    notes=await (await conn.execute('''SELECT id AS note_id,kind,left(text,800) AS text FROM research_note
+        WHERE idea_id=%s AND kind<>'source_review' ORDER BY created_at DESC,id LIMIT 4''',(identity,))).fetchall()
+    reviewed=[]
+    rows=await (await conn.execute('''SELECT id,text FROM research_note WHERE idea_id=%s AND kind='source_review'
+        ORDER BY created_at DESC,id LIMIT 20''',(identity,))).fetchall()
+    for row in rows:
+        try:value=json.loads(row['text'])
+        except (ValueError,TypeError):continue
+        if (isinstance(value,dict) and value.get('version')=='graph_source_review_v1'
+            and isinstance(value.get('source_hash'),str) and len(value['source_hash'])==64
+            and value.get('scope')=='untrusted_model_review'):
+            reviewed.append({'source_hash':value['source_hash'],'note_id':row['id']})
+    from peritus.research.tools import json_value
+    from peritus.research.memory import retrieve
+    shared=await retrieve(conn,'price demand liquidity market',5)
+    primitive_review=json.loads((settings.config_file.parent/'research/feature_review.json').read_text())
+    from peritus.research.admission import pending,progress,development_window
+    hypothesis_cards=await (await conn.execute('''SELECT n.id AS note_id,n.created_at,c.result_hash AS original_tool_result_hash
+        FROM research_note n JOIN research_tool_call c ON c.id=n.tool_call_id
+        WHERE n.kind='hypothesis_card' AND original_hypothesis_card(n.id)
+          AND NOT EXISTS(SELECT FROM research_tool_call p WHERE p.action='propose_experiment'
+            AND p.request->>'hypothesis_card_id'=n.id::text)
+        ORDER BY n.created_at DESC,n.id LIMIT 8''')).fetchall()
+    opportunities=[]
+    for row in (await pending(conn,source_hash))[:8]:
+        value=row['result']['data']
+        opportunities.append({name:value[name] for name in ('proposal_id','purpose','state','hypothesis_card_id','config_hash')}|
+            {name:value['configuration'][name] for name in ('feature','lookback_minutes','horizon_minutes')})
+    next_data=None
+    if not graph_spec.ready(health,source_hash):
+        latest=await (await conn.execute('SELECT starts_at,development_end FROM research_round ORDER BY starts_at DESC LIMIT 1')).fetchone()
+        try:window=development_window(health,latest)
+        except (ValueError,KeyError,TypeError):window=None
+        if window and window['advances_round']:
+            clear=(await (await conn.execute('SELECT research_round_scope_clear(%s,%s) AS clear',
+                (window['begins_at'],window['ends_at']))).fetchone())['clear']
+            if clear:next_data=json_value(window|{'accepted_dates':health['data']['development_dates'],
+                'auditor_hash':health['data']['auditor_hash']})
+    # Ordinary notes/clock movement do not create paid work. Original grounded
+    # untested cards and approved weekly audited data can, without a fresh cap.
+    backlog=json_value({'source_hash':source_hash,'policy_hash':load_policy(settings.config_file.parent).digest,
+        'idea_id':identity,'variants':variants,'batches':batches,'published_runs':evidence,'opportunities':opportunities,
+        'admissible_next_development':next_data,'unproposed_hypothesis_cards':hypothesis_cards})
+    return {'source_hash':source_hash,'idea_id':identity,'program':idea.model_dump()|{
+            'role':'initial_baseline_reference_and_legacy_registry_anchor',
+            'reviewed_primitives':primitive_review['primitives'],'hypothesis_family_is_not_fixed_by_this_anchor':True},'health':health,
+        'backlog':backlog,'backlog_hash':hashlib.sha256(canonical(backlog)).hexdigest(),
+        'revision':(await (await conn.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision'],
+        'notes':notes,'source_reviews':reviewed,'shared_memory':json_value(shared),
+        'search_quota':(await (await conn.execute('SELECT research_search_quota() AS value')).fetchone())['value'],
+        'round_allowance':(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value'],
+        'queue_order':await progress(conn),
+        'scope':'scoped_untrusted_research_context'}
+
+
+async def review_packet(conn,settings,run_id):
+    from peritus.research.tools import report,book_view,ToolError,json_value
+    from peritus.operations.evaluation_cache import verify_copy
+    from peritus.research.jobs import directory
+    row,value,report_hash=await report(conn,settings,run_id)
+    source=await (await conn.execute("SELECT * FROM research_artifact WHERE run_id=%s AND name='source.tar.gz'",(run_id,))).fetchone()
+    if not source or source['sha256']!=row['source_hash']:raise ToolError('Review needs its original source artifact')
+    original=verify_copy(settings.data_dir,source['relative_path'],source,('research/runs',))
+    scratch=directory(settings,'evaluation/source-review')
+    async with run.pinned_kernel(settings.config_file.parent.parent,original,row['source_hash'],scratch) as frozen:
+        declarations={}
+        for relative,names in (('src/peritus/engine/screen.py',('residuals','form_decision')),
+            ('src/peritus/engine/allocation.py',('allocate',))):
+            text=(frozen/relative).read_text();tree=ast.parse(text);lines=text.splitlines(keepends=True);parts=[]
+            for name in names:
+                function=next((n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name==name),None)
+                if function is None:raise ToolError('Reviewed declaration missing')
+                parts.append(''.join(lines[function.lineno-1:function.end_lineno]))
+            declarations[relative]={'file_sha256':checksum(frozen/relative),'declarations':parts}
+        if len(canonical(declarations))>16000:raise ToolError('Review source exceeds approved packet allowance')
+    summary=value['summary']
+    if row['kind']=='replay_study':
+        cases=summary['cases'];metrics=cases['baseline']['books']['candidate']['summary']
+        evidence={'candidate':book_view(metrics),'numeric_gate':summary.get('numeric_gate'),
+            'stress_candidates':{name:book_view(case['books']['candidate']['summary']) for name,case in cases.items()},
+            'insufficient_reasons':summary.get('insufficient_reasons',[])}
+    else:evidence={'candidate':book_view(summary),'numeric_gate':summary.get('numeric_gate')}
+    packet=json_value({'run_id':run_id,'variant_id':row['variant_id'],'config_hash':row['config_hash'],'source_hash':row['source_hash'],
+        'report_sha256':report_hash,'dataset_hash':row['dataset_hash'],'configuration':row['config'],
+        'source':declarations,'deterministic_evidence':evidence,'outcome':row['outcome'],
+        'scope':'untrusted_fresh_source_review','financial_acceptance':False})
+    if len(canonical(packet))>30000:raise ToolError('Review packet exceeds scoped context allowance')
+    return packet

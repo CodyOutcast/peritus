@@ -316,7 +316,9 @@ def evaluate(rounds,spec,emit):
                     # Reasons explain feature availability, not cohort identity.
                     # Two skipped decisions can have different diagnostic causes.
                     formation_hashes[key].update(canonical({k:v for k,v in record.items() if k!='reason'})+b'\n')
-                    emit({'type':'formation','stream':key[0],'lookback_minutes':key[1],**record})
+                    emit({'type':'formation','stream':key[0],'lookback_minutes':key[1],**record,
+                        'cohort_signal':{'version':'causal_cohort_signal_v1','scores':[
+                            {'mint':point['mint'],'score':point['score']} for point in decision['cohort']]}})
                 for group in groups.values():
                     lookback=group['lookback']
                     if group['stream']=='stale_feed' and decisions[('normal',lookback)]['status']=='formed' and decisions[('stale_feed',lookback)]['status']!='formed':
@@ -379,7 +381,8 @@ def run(input_dir,output_dir):
     if checksum(input_dir/'rounds.jsonl.gz')!=manifest['rounds_sha256']:raise ValueError('Frozen input checksum mismatch')
     if digest({k:v for k,v in manifest.items() if k!='dataset_hash'})!=manifest['dataset_hash']:
         raise ValueError('Dataset manifest identity mismatch')
-    if manifest.get('schema_version')!=2 or manifest.get('scope')!='development_observed_cohort':
+    from peritus.research.files import development_scope
+    if manifest.get('schema_version')!=2 or not development_scope(manifest):
         raise ValueError('Study requires newly audited development input')
     with gzip.open(input_dir/'rounds.jsonl.gz','rt') as source,(output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='',fileobj=target,mode='wb',mtime=0) as result:

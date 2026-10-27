@@ -16,11 +16,14 @@ def review_identity(config=None,version='shadow_book_native_sol_v2'):
     source=Path(__file__).parent
     return shadow.digest([checksum(config/'research/shadow_review.json'),
         *[checksum(source/name) for name in ('shadow.py','shadow_operations.py','quote_operations.py',
-            *(['shadow_accounting.py','shadow_forward.py','accounts.py','jupiter.py'] if version=='shadow_book_native_sol_v2' else []))],
+            *(['shadow_accounting.py','shadow_forward.py','shadow_runtime.py','entry_limits.py','technical.py','shadow_publication.py','shadow_acceptance.py',
+               'acceptance.py','accounts.py','jupiter.py'] if version=='shadow_book_native_sol_v2' else []))],
         checksum(source.parent/'engine/ledger.py'),
-        *([checksum(source.parent/name) for name in ('engine/allocation.py','engine/screen.py','research/metrics.py',
-            'research/files.py','research/run.py','research/source.py','research/evaluate.py','research/calendar.py','data/solana.py')]
+        *([checksum(source.parent/name) for name in ('engine/allocation.py','engine/risk.py','engine/screen.py','research/metrics.py',
+            'engine/amm.py','research/policy.py','research/gates.py','operations/integrity.py',
+            'research/files.py','research/run.py','research/source.py','research/evaluate.py','research/calendar.py','research/job_fence.py')]
             if version=='shadow_book_native_sol_v2' else []),
+        *([checksum(path) for path in sorted((source.parent/'data').glob('*.py'))] if version=='shadow_book_native_sol_v2' else []),
         checksum(source.parent/'research/spec.py')])
 
 
@@ -152,26 +155,30 @@ async def record_target(pool,settings,book_id,target):
 
 
 async def reserve(pool,settings,book_id,target_id,mint,minimum_output):
-    public_key(mint);accounts.integer(minimum_output,1)
     async with pool.connection() as conn:
-        book,current=await recover(conn,book_id,lock=True)
-        if book['wallet']!=settings.trading_wallet_address:raise shadow.ShadowError('shadow_wallet_binding')
-        reservation_id=uuid.uuid5(target_id,mint);identity=uuid.uuid5(reservation_id,'reserve-event')
-        old=await (await conn.execute('SELECT * FROM shadow_event WHERE id=%s',(identity,))).fetchone()
-        if old:
-            reservation=old['command']['reservation']
-            if old['book_id']!=book_id or reservation['quote_order']['minimum_output']!=minimum_output:
-                raise shadow.ShadowError('shadow_reservation_identity_immutable')
-            return current|{'event_id':str(identity),'reservation':reservation,'deduplicated':True,
-                'active':any(row['id']==str(reservation_id) for row in current['state']['entries'])}
-        if current['state']['target'] is None or current['state']['target']['id']!=str(target_id):
-            raise shadow.ShadowError('shadow_reservation_target_changed')
-        at=datetime.now(timezone.utc);command=shadow.reserve_command(book,current['state'],mint,minimum_output,now=at)
-        shadow.apply(book,current['state'],command,at=at)
-        order=BuildOrder.model_validate_json(json.dumps(command['reservation']['quote_order']))
-        await quote_operations.admit_in_transaction(conn,settings,order,uuid.UUID(book['source_run_id']),uuid.UUID(book['variant_id']))
-        result=await append(conn,book,current,identity,command,at,order.operation_id)
-        return result|{'reservation':command['reservation'],'active':True}
+        return await reserve_in_transaction(conn,settings,book_id,target_id,mint,minimum_output)
+
+
+async def reserve_in_transaction(conn,settings,book_id,target_id,mint,minimum_output):
+    public_key(mint);accounts.integer(minimum_output,1)
+    book,current=await recover(conn,book_id,lock=True)
+    if book['wallet']!=settings.trading_wallet_address:raise shadow.ShadowError('shadow_wallet_binding')
+    reservation_id=uuid.uuid5(target_id,mint);identity=uuid.uuid5(reservation_id,'reserve-event')
+    old=await (await conn.execute('SELECT * FROM shadow_event WHERE id=%s',(identity,))).fetchone()
+    if old:
+        reservation=old['command']['reservation']
+        if old['book_id']!=book_id or reservation['quote_order']['minimum_output']!=minimum_output:
+            raise shadow.ShadowError('shadow_reservation_identity_immutable')
+        return current|{'event_id':str(identity),'reservation':reservation,'deduplicated':True,
+            'active':any(row['id']==str(reservation_id) for row in current['state']['entries'])}
+    if current['state']['target'] is None or current['state']['target']['id']!=str(target_id):
+        raise shadow.ShadowError('shadow_reservation_target_changed')
+    at=datetime.now(timezone.utc);command=shadow.reserve_command(book,current['state'],mint,minimum_output,now=at)
+    shadow.apply(book,current['state'],command,at=at)
+    order=BuildOrder.model_validate_json(json.dumps(command['reservation']['quote_order']))
+    await quote_operations.admit_in_transaction(conn,settings,order,uuid.UUID(book['source_run_id']),uuid.UUID(book['variant_id']))
+    result=await append(conn,book,current,identity,command,at,order.operation_id)
+    return result|{'reservation':command['reservation'],'active':True}
 
 
 async def release(pool,settings,book_id,reservation_id,reason):
@@ -225,31 +232,35 @@ async def quote_observation(conn,operation_id):
 
 
 async def admit_position_quote(pool,settings,book_id,position_id,operation_id,minimum_output,*,at=None):
+    async with pool.connection() as conn:
+        return await admit_position_quote_in_transaction(conn,settings,book_id,position_id,operation_id,minimum_output,at=at)
+
+
+async def admit_position_quote_in_transaction(conn,settings,book_id,position_id,operation_id,minimum_output,*,at=None):
     """Admit a bounded full-position sell/mark quote; never execute a sale."""
     from datetime import timedelta
     at=at or datetime.now(timezone.utc)
-    async with pool.connection() as conn:
-        book,current=await recover(conn,book_id,lock=True)
-        if book['version']!='shadow_book_native_sol_v2' or book['wallet']!=settings.trading_wallet_address:
-            raise shadow.ShadowError('shadow_accounting_book_binding')
-        if await (await conn.execute('SELECT 1 FROM shadow_book_close WHERE book_id=%s',(book_id,))).fetchone():
-            raise shadow.ShadowError('shadow_book_closed')
-        p=next((p for p in current['state']['positions'] if p['id']==str(position_id)),None)
-        if p is None:raise shadow.ShadowError('shadow_position_required')
-        existing=await (await conn.execute('SELECT * FROM jupiter_build_operation WHERE id=%s',(operation_id,))).fetchone()
-        if existing:
-            order=quote_operations.from_row(existing)
-            if (existing['source_run_id']!=uuid.UUID(book['source_run_id']) or existing['variant_id']!=uuid.UUID(book['variant_id'])
-                or order.source_hash!=book['source_hash'] or order.config_hash!=book['config_hash']
-                or order.wallet!=book['wallet'] or order.mint!=p['mint'] or order.pool!=p['pool'] or order.side!='sell'
-                or order.amount!=int(p['base_units']) or order.minimum_output!=minimum_output
-                or order.decision_at<accounts.stamp(p['opened_at'])):
-                raise shadow.ShadowError('shadow_position_quote_identity_immutable')
-            return order
-        if at<accounts.stamp(p['opened_at']):raise shadow.ShadowError('shadow_quote_precedes_position')
-        order=BuildOrder(operation_id=operation_id,order_id=uuid.uuid5(operation_id,'shadow-position-quote'),
-            source_hash=book['source_hash'],config_hash=book['config_hash'],wallet=book['wallet'],mint=p['mint'],pool=p['pool'],
-            side='sell',amount=int(p['base_units']),minimum_output=minimum_output,slippage_bps=100,
-            decision_at=at,not_before=at,expires_at=at+timedelta(seconds=120))
-        await quote_operations.admit_in_transaction(conn,settings,order,uuid.UUID(book['source_run_id']),uuid.UUID(book['variant_id']))
+    book,current=await recover(conn,book_id,lock=True)
+    if book['version']!='shadow_book_native_sol_v2' or book['wallet']!=settings.trading_wallet_address:
+        raise shadow.ShadowError('shadow_accounting_book_binding')
+    if await (await conn.execute('SELECT 1 FROM shadow_book_close WHERE book_id=%s',(book_id,))).fetchone():
+        raise shadow.ShadowError('shadow_book_closed')
+    p=next((p for p in current['state']['positions'] if p['id']==str(position_id)),None)
+    if p is None:raise shadow.ShadowError('shadow_position_required')
+    existing=await (await conn.execute('SELECT * FROM jupiter_build_operation WHERE id=%s',(operation_id,))).fetchone()
+    if existing:
+        order=quote_operations.from_row(existing)
+        if (existing['source_run_id']!=uuid.UUID(book['source_run_id']) or existing['variant_id']!=uuid.UUID(book['variant_id'])
+            or order.source_hash!=book['source_hash'] or order.config_hash!=book['config_hash']
+            or order.wallet!=book['wallet'] or order.mint!=p['mint'] or order.pool!=p['pool'] or order.side!='sell'
+            or order.amount!=int(p['base_units']) or order.minimum_output!=minimum_output
+            or order.decision_at<accounts.stamp(p['opened_at'])):
+            raise shadow.ShadowError('shadow_position_quote_identity_immutable')
         return order
+    if at<accounts.stamp(p['opened_at']):raise shadow.ShadowError('shadow_quote_precedes_position')
+    order=BuildOrder(operation_id=operation_id,order_id=uuid.uuid5(operation_id,'shadow-position-quote'),
+        source_hash=book['source_hash'],config_hash=book['config_hash'],wallet=book['wallet'],mint=p['mint'],pool=p['pool'],
+        side='sell',amount=int(p['base_units']),minimum_output=minimum_output,slippage_bps=100,
+        decision_at=at,not_before=at,expires_at=at+timedelta(seconds=120))
+    await quote_operations.admit_in_transaction(conn,settings,order,uuid.UUID(book['source_run_id']),uuid.UUID(book['variant_id']))
+    return order

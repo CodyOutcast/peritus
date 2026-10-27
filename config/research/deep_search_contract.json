@@ -1,0 +1,13 @@
+{
+  "version": "unifuncs_s3_pro_contract_v1",
+  "model": "s3-pro",
+  "price_cny_per_thousand_tokens": "0.004",
+  "pricing_source": "https://unifuncs.com/pricing",
+  "api_source": "https://www.unifuncs.com/api/deepsearch",
+  "research_token_budget": 10000,
+  "maximum_total_billable_tokens": null,
+  "cny_usd_ceiling": null,
+  "reviewed_contract_sha256": null,
+  "response_format": "openai_chat_completion_v1",
+  "dispatch_blocker": "Published research-phase token budget does not establish a total billable ceiling or verified USD conversion. Owner review of the exact total-charge/response contract is required."
+}

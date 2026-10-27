@@ -84,9 +84,14 @@ class BuildOrder(Record):
     decision_at:datetime
     not_before:datetime
     expires_at:datetime
+    # Locally appended Sender transfer, never Jupiter's /submit tipAmount.
+    # Omitting zero preserves original order JSON/digests for immutable readers.
+    sender_tip_lamports:int=Field(default=0,strict=True,ge=0,le=100000000,exclude_if=lambda value:value==0)
 
     @model_validator(mode='after')
     def bounds(self):
+        from peritus.execution import sender_contract
+        sender_contract.instruction(self)
         clocks=(self.decision_at,self.not_before,self.expires_at)
         if any(t.tzinfo is None or t.utcoffset().total_seconds()!=0 for t in clocks):raise ValueError('UTC clocks required')
         if not self.decision_at<=self.not_before<self.expires_at or (self.expires_at-self.decision_at).total_seconds()>120:

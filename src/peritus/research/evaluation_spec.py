@@ -12,6 +12,15 @@ from peritus.research.policy import ResearchPolicy,load_policy
 from peritus.research.calendar import utc,entry_cutoff
 
 
+def fixed_bindings(source,candidate_role):
+    """Keep the original counted references when testing a frozen selection."""
+    if isinstance(source,StudySpec):
+        from peritus.engine.study import reference_specs
+        refs=reference_specs(source)
+        return {'candidate':refs[candidate_role],**{r:refs[r] for r in ('simple_momentum','uniform_top_n')}}
+    return {'candidate':source}
+
+
 class EvaluationSpec(BaseModel):
     model_config=ConfigDict(extra='forbid',frozen=True)
     version: Literal['chronological_execution_v1','chronological_execution_v2']='chronological_execution_v1'
@@ -91,11 +100,7 @@ class EvaluationSpec(BaseModel):
         # Fixed references stay exactly those counted in the source study. A
         # selected neighbor retains its own lookback; do not silently change the
         # references, create fresh uncounted variants, or intersect future cohorts.
-        if isinstance(self.source_spec,StudySpec):
-            from peritus.engine.study import reference_specs
-            refs=reference_specs(self.source_spec)
-            return {'candidate':refs[self.candidate_role],**{r:refs[r] for r in ('simple_momentum','uniform_top_n')}}
-        return {'candidate':self.source_spec}
+        return fixed_bindings(self.source_spec,self.candidate_role)
 
     @property
     def warmup_start(self):

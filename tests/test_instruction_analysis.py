@@ -63,7 +63,12 @@ def bundle(side='buy',shared=False,base_program=TOKEN,seeded=False,*,request=Non
     # Synthetic remaining accounts deliberately provide no role/ownership proof.
     accounts+=[meta(key,writable=key==request.pool) for key in (AMM,request.pool,GLOBAL_CONFIG,FEE_CONFIG,FEE_PROGRAM,request.mint,SOL)]
     golden=next(c for c in GOLD['cases'] if c['method']==method and c['side']==side)
-    body['swapInstruction']=instruction(JUPITER,bytes.fromhex(golden['hex']),accounts)
+    encoded=bytearray.fromhex(golden['hex']);offset=25 if shared else 24
+    start=9 if shared else 8
+    encoded[start:start+8]=request.amount.to_bytes(8,'little')
+    encoded[start+8:start+16]=int(body['outAmount']).to_bytes(8,'little')
+    encoded[offset:offset+2]=request.slippage_bps.to_bytes(2,'little')
+    body['swapInstruction']=instruction(JUPITER,bytes(encoded),accounts)
     body['computeBudgetInstructions']=[sdk_instruction(set_compute_unit_price(30000))]
     body['cleanupInstruction']=instruction(TOKEN,b'\x09',[meta(wsol,writable=True),meta(request.wallet,writable=True),meta(request.wallet,signer=True)])
     return request,body

@@ -28,6 +28,7 @@ class Envelope(Request):
     version:Literal['research_tools_v1']=VERSION
     call_id:UUID
     request:ToolRequest
+    cycle_id:UUID|None=None
 
 
 class Reply(Request):

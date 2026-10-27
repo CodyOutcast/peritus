@@ -1,77 +1,100 @@
 # Peritus
 
-Peritus is a private Solana research lab for long-only, post-graduation canonical PumpSwap memecoin strategies. It collects point-in-time evidence, tests numeric strategies and prepares proposals for a separately authorized small live allocation.
+Peritus is a private Solana research lab for long-only, post-graduation canonical
+PumpSwap strategies. It collects point-in-time evidence, runs bounded deterministic
+research and prepares qualified releases for separately authorized live operation.
 
-The implementation authority is [framework.md](framework.md). Operational commands and recovery are in [RUNBOOK.md](RUNBOOK.md). Local implementation evidence and remaining work are in [IMPLEMENTATION.md](IMPLEMENTATION.md).
+**Current operation: collection only.** Research is off; live trading is disabled
+with zero capital. The dashboard is **https://43.156.23.137**.
 
-## Current state — 22 October 2026
-
-**Trading is disabled, authorized capital is zero, and no live signer/submission process exists.** Foundation and minute collection are deployed. Further portfolio, private-evaluation, unsigned-execution and bounded research-tool code is prepared locally. The latest SOL/SQN changes have not been deployed or applied to the production database. The integrated local suite passed **1386 tests**, including shadow accounting, explicit flat-book successors, streamed recovery and actual restricted-role permissions; these are implementation checks, not strategy-profitability evidence.
-
-| Component | Status |
+| Readiness | Current state |
 | --- | --- |
-| Foundation | Local PostgreSQL, private HTTPS dashboard, scoped credentials, COS archives/backups and restore checks |
-| Collection | Graduation discovery/verification, minute pool/vault/mint state, recorded cohort admission, activity/scouting and gap evidence |
-| Research | Audits, immutable idea/configuration memory, serial portfolio replay, fixed stresses/references, attribution and registered lookback grid |
-| SOL/SQN policy | Implemented locally: native SOL ledger, rank-normalized allocation, SQN diagnostics/gates, weekly selector and deterministic cycle requests |
-| Private evaluation | Actual future validation/final commitments, gap-excluding 14+7 calibration, frozen native-period simulation, once-only release and protected access |
-| Execution | Unsigned diagnostics and private modeled SOL inventory/marks/costs/P&L/drawdown journal with isolated recovery; trusted forward runtime, accepted execution evidence and quote-backed qualification remain unfinished |
-| Agent | Durable bounded provider router, typed tools/private broker, original-input serial jobs, private archive/restore and agent-isolated inference broker prepared; scheduled LangGraph loop remains unfinished |
-| Funding | Disabled; exact wallet/release/capital activation and subsequent scaling need operator authorization |
+| Local engineering | Implemented and tested; 92 final affected checks passed after broad review; fixes/evidence in IMPLEMENTATION.md |
+| Deployed collection | Capture, verified archives/backups, monitoring and integrity running; complete-day/capacity acceptance pending |
+| Research startup | Requires accepted 14-day data, capacity/cache preparation, compatible deployment, source/manual enablement and provider acceptance |
+| Live trading | Disabled; actual strategy/runtime/wallet/protection/capital acceptance and manual activation remain required |
 
-The refreshed 22 October review found deployed capture gaps and reproduced a
-quiet-period datetime bug from cached PostgreSQL state. Its local repair and the
-recovered monitoring and scheduled native-integrity slices passed local verification;
-none is deployed. Native readiness now reports actual audited UTC dates and
-preserves untouched evaluation reservations. Current
-collection observations, the finite engineering checklist and remaining external
-acceptance are recorded in [IMPLEMENTATION.md](IMPLEMENTATION.md#refreshed-implementation-session-and-collection-recovery--22-october-2026).
+The finite implementation goal was completed on 27 October 2026. The subsequent
+operator-requested review found and fixed a research startup deadlock: lifetime
+historical-gap/verification warnings could prevent all future research despite a
+valid audited window. Migration106 and quote-shadow code now share a research-only
+operational projection; original warnings and all data/funded gates remain.
+Native integrity also now has its own bounded audit/cache fence, and source
+verification avoids repeated disk extraction while preserving all original hash
+and freshness checks. These refinements are local and belong to a separately
+reviewed future rollout.
 
-The dashboard at **https://43.156.23.137** displays stored status and authenticated evidence. Simulated results, future shadow results and actual funded P&L must remain separate. Missing funded P&L is unavailable rather than a fabricated zero.
+Production runs an older reviewed collection subset: migrations 001–007, 028–030, 102.
+The source has 106 migrations. Copying the current application over production or
+running the broad installer would deploy additional research/funded changes and
+is not covered by collection-only approval. Research does not automatically start
+when enough days elapse: after manual deployment/acceptance/enablement, its timers
+run the bounded workflow automatically.
 
-## Approved portfolio defaults
+The first supervised complete Shanghai day is 28 October 00:00 → 29 October 00:00. The
+operator reviews that persisted dashboard observation, missing minutes and resource
+sampling. At the measured ~2.75 GiB/day capture rate, storage headroom is limited;
+the protected eight-day cache is shorter than research's 14-day input window.
+Archive restore/compute space must be accepted before startup. Same-host dashboard
+loss supplies no independent outage notification; optional external receivers are
+not collection prerequisites.
 
-The operator approved these research defaults on 21 October 2026:
+## Documents
 
-- **SOL-funded account and SOL reserves.** No mandatory SOL/USDC conversion on entry/exit. External treasury USDC stays outside Peritus. Net returns, NAV, drawdown and ranking are measured in SOL; USD value is contextual.
-- **20% total token entry allocation**, shared by every held position and pending/reserved buy. This is not 20% per token. Default weights favor higher ranks: top five uses 5:4:3:2:1; top three uses 3:2:1. The strategy freezes its supported normalization before testing.
-- **Strict maximum drawdown below 40%.** At or above 40%, the simulated book latches new entries off, cancels pending buys and schedules reduction. Future funded stops must persist and require operator clearance.
-- One account, one strategy and one book; at most five held/reserved positions; planned holds of 5–60 minutes. Default experiment remains top three with a 15-minute hold and five-minute rankings.
+- [RUNBOOK.md](RUNBOOK.md): current daily checks, recovery, rollback and delayed startup.
+- [IMPLEMENTATION.md](IMPLEMENTATION.md): finite acceptance checklist and independent review findings/evidence.
+- [framework.md](framework.md): product requirements and operating/authority contracts.
+- [GRAPH.md](GRAPH.md): research brokers, scheduler, shared memory/queue and discovery contracts.
+- [QUALIFICATION.md](QUALIFICATION.md): original financial qualification and release gates.
+- [TRANSACTIONS.md](TRANSACTIONS.md): disabled execution, signing, settlement and wallet/risk contracts.
+- [EXPORTS.md](EXPORTS.md): supplied-history acceptance and provenance.
 
-The current simulation starts with **10 SOL**, reserves **0.01 SOL** as an entry cash floor, and uses configured per-operation/depth/cost limits. These are experiment assumptions, not funded capital. Fees and setup rent consume reservations. Failed inventory retains both its slot and cost basis. New rankings fill vacancies without resetting existing holding clocks or silently rebalancing positions.
+Historical scope and milestone evidence remain in the immutable source checkpoints
+listed in IMPLEMENTATION.md. Completed-goal and obsolete planning files are removed.
 
-The 20% budget is checked at reservation and again before fill using causal account NAV and retained/marked inventory. Prices can subsequently move beyond the entry target; the policy does not guarantee a continuous 20% exposure or limit dollar loss from SOL depreciation. Old equal-dollar budgets and the previous USDC/10%-gross/2%-token/5%-drawdown defaults are superseded. Immutable historical USDC runs retain their original currency and source.
+## Architecture and policy
 
-Exact parameters are in [momentum_replay.json](config/research/momentum_replay.json), [momentum_study.json](config/research/momentum_study.json) and [momentum_stability.json](config/research/momentum_stability.json).
+One server runs Python, PostgreSQL, the private dashboard and serial research.
+systemd supervises collection and bounded jobs; Parquet holds bulk data and Tencent
+COS holds verified permanent archives/backups. Research uses one LangGraph agent,
+shared permanent memory and a bounded persistent experiment queue. Models propose;
+deterministic code and immutable original evidence own authority. No generated
+code execution, unrestricted model shell or agent teams.
 
-## Numerical research workflow
+SOL is the account/reserve currency; USD marks are contextual. Token entry
+allocation is at most 20% in aggregate across holdings and pending buys, with
+rank-normalized weights and at most five slots. Drawdown at or above 40% latches
+entries off and requires protective reduction. Failed inventory retains its slot
+and basis. Fees/rent/reserves are included; positive gross screens cannot qualify.
 
-The primary score is `SQN = sqrt(N) × mean(net completed-trade return) / sample standard deviation`. Returns use net SOL profit divided by executed entry notional, with entry/exit costs included. This is trade-return SQN, not risk-unit/R-multiple SQN. Correlated trades do not establish independent evidence or a confidence level. Zero variance produces unavailable SQN.
-
-| Stage | Default criteria |
+| Stage | Required evidence |
 | --- | --- |
-| 14-day development/optimization | SQN >=3; positive net SOL P&L; >=100 completed trades and >=20 mints; DD <40% |
-| Frozen seven-day OOS | No optimization; SQN >=3/sqrt(2), approximately 2.12132; positive net P&L; >=50 trades and >=10 mints; DD <40% |
-| Final calibration on 21 days | Choose a robust configuration within the same ten-configuration budget; freeze exact finalist/source |
-| Three fresh future days, combined untouched test and quote shadow | Positive net SOL P&L; >=20 trades and >=10 mints; DD <40%; accepted quote-backed execution, no unresolved inventory/order/balance faults and operational checks |
-| Daily continued eligibility / weekly ranking | Initially qualified unchanged strategy; fresh matched seven-day SQN >=3/sqrt(2), >=50 trades/10 mints; positive stressed seven-day and recent-three-day return; DD inside the approved limit and <40%; evidence <=36h old |
+| Development | 14 accepted UTC days; SQN≥3, positive after-cost SOL P&L,≥100 trades/20 mints, DD<40% |
+| Validation | Freeze first, then 7 actual future untouched UTC days; SQN≥3/√2,≥50 trades/10 mints, positive P&L, DD<40% |
+| Calibration | Original 14 development plus 7 actual validation days, excluding gaps; same counted budget |
+| Quote shadow | Finalist frozen before 3 full future UTC days; positive P&L,≥20 trades/10 mints, DD<40%, accepted original quote/operational evidence |
+| Continued eligibility | Fresh matched fixed-rule 7-day checks, recent 3-day confirmation, stresses/costs and full-library weekly replacement rules |
 
-Require at least three UTC trade days and positive aggregate net trade returns on at least 60% of observed trade days. Parameter selection rejects isolated score peaks: two registered neighbors must have positive SQN and retain at least 80% of the candidate score. All trials, failures, references and final revisions count within the original maximum of ten configurations. Incomplete evidence is distinct from rejection or a technical failure.
+SQN uses net completed-trade returns and sample standard deviation; zero variance
+is unavailable. Correlated trades are not independent proof. A shared round counts
+at most ten configurations across families, including screens/failures/references/
+neighbors. Duplicate identities and restored/retried work cannot create allowances.
 
-The final three-day period starts strictly after the complete 21-day calibration/source freeze, on future full UTC days. It combines the untouched financial test and execution shadow; there is no additional mandatory three-day holdout before shadow. Existing fixed-date reservations and consumed dates remain unchanged. Prepared migrations031–034 carry actual prospective validation dates through jobs/evaluation and exclude the gap from 14+7-day calibration, including cold or delayed research startup. A native simulated evaluation remains separate from accepted quote shadow; local verification and deployment acceptance are distinct.
+Search uses **Unifuncs Deep Search S3-pro only**, at most **two submissions per
+Asia/Shanghai calendar day**, including retries and unknown outcomes, durably
+reserved before I/O. Inference keeps DeepInfra first and official DeepSeek fallback
+for the pinned release, with shared $10/day and $150/month ceilings. Paid search is
+blocked pending reviewed total-charge/FX and actual provider acceptance.
 
-Weekly comparison ranks eligible strategies by SQN. Switching requires more than 25% SQN improvement, a better three-day return and stressed seven-day return improvement exceeding twice switching costs. Recommendations never activate funding. Handover must drain/reconcile the old book before admitting the replacement.
+Collection admits at most 200 verified eligible pools by physical SOL depth and
+retains 90-minute follow-up leases, with a total full-observation ceiling of 300.
+Unknown/unverified/unsupported data remains excluded; missed minute states are not
+reconstructed from current chain state. Usable history requires native integrity,
+complete causal coverage, provenance and verified archives, not elapsed uptime.
 
-[policy.json](config/research/policy.json) contains the tunable thresholds. Each batch freezes its policy/hash; revisions apply prospectively, never to rescue an existing failed result. [gates.py](src/peritus/research/gates.py) separates numerical evidence from execution acceptance, and [workflow.py](src/peritus/research/workflow.py) prepares bounded next steps for future agent tools. Neither authorizes trading.
+## Development
 
-## Data and operating limits
-
-Collection admits at most **200** fresh eligible pools ranked by physical SOL depth. Admission starts at 5 SOL depth; incumbents can remain down to 3 SOL. Every admitted pool's last selection renews a **90-minute follow-up lease**, even after it leaves the research cohort. This is collection selection, not a strategy buy. The total full-observation ceiling is **300 pools**, including follow-up and candidate reads. Existing protected observations take priority; new admissions wait when capacity is exhausted. Backlogs and gaps remain explicit. Coarse scouting continues within remaining request capacity.
-
-SOL-native features and accounting do not require USD marks. The audit records a separate native-SOL continuity flag; missing dollar marks remain missing context. Data still needs canonical proof, supported token controls, raw checksums, point-in-time membership, sufficient coverage and verified archives. Minute snapshots do not establish intraminute fills or stops.
-
-Development exports support up to **21 observed days**; manual replay/study/stability default to the exact 14-day development interval. Calibration uses those 14 days plus seven actual validation days, excluding any gap. The optional fixed factor diagnostic remains seven days and stays disabled in collection-only operation. Memory, archive hydration, input-size and runtime limits still apply. Exported development data can never become untouched evidence.
-
-One server runs Python, PostgreSQL, the dashboard and serial research. systemd supervises services; Parquet stores bulk data; Tencent COS stores verified permanent archives and backups. LangGraph will hold task context only. The model proposes configuration, while deterministic code owns calculations and authority. No generated-code execution, unrestricted shell, signer access or agent teams.
-
-All configured model roles use DeepInfra first and official DeepSeek fallback for the pinned DeepSeek release. Shared model caps are **$10/day and $150/month**. No recurring model loop or automatic subscription upgrade is enabled. [application.toml](config/application.toml) owns infrastructure limits; secrets remain outside prompts, source and run artifacts.
+Dependencies are locked in `uv.lock` and `transactions/package-lock.json`. Run
+Python/TypeScript/database checks using the [RUNBOOK](RUNBOOK.md#development-verification).
+Destructive tests target only `peritus_test` and hold `/tmp/peritus-test.lock` for
+the entire run. Keep secrets outside source, prompts, test output and evidence.

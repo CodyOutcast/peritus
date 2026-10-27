@@ -161,6 +161,49 @@ async def archive_pending(pool,settings,limit):
     return total
 
 
+
+async def packet_pending(pool,settings,limit,kind):
+    table,idcol={"shadow":("shadow_artifact","book_id"),"history":("historical_artifact","export_hash")}[kind]
+    async with pool.connection() as conn:
+        rows=await (await conn.execute(f'SELECT * FROM {table} WHERE verified_remote_at IS NULL ORDER BY created_at,{idcol},name LIMIT %s',(limit,))).fetchall()
+    total=0
+    for row in rows:
+        key=int.from_bytes(bytes.fromhex(row['sha256'])[:4],signed=True)
+        async with pool.connection() as conn:
+            locked=(await (await conn.execute('SELECT pg_try_advisory_lock(%s,%s) AS locked',(LOCK,key))).fetchone())['locked']
+            await conn.commit()
+            if not locked:continue
+            try:
+                current=await (await conn.execute(f'SELECT * FROM {table} WHERE {idcol}=%s AND name=%s',(row[idcol],row['name']))).fetchone()
+                if current['verified_remote_at']:continue
+                shared=await (await conn.execute('''SELECT verified_remote_at FROM historical_artifact
+                    WHERE sha256=%s AND byte_size=%s AND verified_remote_at IS NOT NULL
+                    UNION ALL SELECT verified_remote_at FROM shadow_artifact
+                    WHERE sha256=%s AND byte_size=%s AND verified_remote_at IS NOT NULL
+                    UNION ALL SELECT verified_remote_at FROM research_job_archive
+                    WHERE sha256=%s AND byte_size=%s AND verified_remote_at IS NOT NULL LIMIT 1''',
+                    (row['sha256'],row['byte_size'],row['sha256'],row['byte_size'],row['sha256'],row['byte_size']))).fetchone()
+                await conn.execute(f'UPDATE {table} SET upload_attempts=upload_attempts+1 WHERE {idcol}=%s AND name=%s',(row[idcol],row['name']))
+                await conn.commit()
+                if not shared:
+                    task=asyncio.create_task(asyncio.to_thread(upload,settings,row))
+                    try:await asyncio.shield(task)
+                    finally:
+                        while not task.done():
+                            try:await asyncio.shield(task)
+                            except asyncio.CancelledError:continue
+                            except Exception:break
+                        if not task.cancelled():task.exception()
+                await conn.execute(f'UPDATE {table} SET remote_key=%s,verified_remote_at=clock_timestamp() WHERE {idcol}=%s AND name=%s',
+                    (PREFIX+row['sha256'],row[idcol],row['name']))
+                await conn.commit();total+=1
+            finally:
+                try:
+                    await conn.rollback();await conn.execute('SELECT pg_advisory_unlock(%s,%s)',(LOCK,key));await conn.commit()
+                except BaseException:await conn.close();raise
+    return total
+
+
 def restore_plan(conn,job_id,phase,name):
     row=conn.execute('SELECT * FROM research_job_archive WHERE job_id=%s AND phase=%s AND name=%s',(job_id,phase,name)).fetchone()
     if not row or row['verified_remote_at'] is None or row['remote_key']!=PREFIX+row['sha256']:
@@ -191,13 +234,17 @@ async def prune(conn,settings,now=None):
     from peritus.operations.maintenance import remove_cached
     now=now or datetime.now(timezone.utc);policy=settings.policy['storage'];removed=0
     cutoff=now-timedelta(days=policy['local_cache_days'])
-    rows=await (await conn.execute('''SELECT sha256,max(byte_size) AS byte_size FROM research_job_archive
+    rows=await (await conn.execute('''SELECT sha256,max(byte_size) AS byte_size FROM (SELECT sha256,byte_size,verified_remote_at,created_at,stage_pruned_at FROM research_job_archive
+          UNION ALL SELECT sha256,byte_size,verified_remote_at,created_at,stage_pruned_at FROM shadow_artifact
+          UNION ALL SELECT sha256,byte_size,verified_remote_at,created_at,stage_pruned_at FROM historical_artifact) all_packets
         GROUP BY sha256 HAVING bool_and(verified_remote_at IS NOT NULL) AND max(created_at)<%s
         AND bool_or(stage_pruned_at IS NULL) ORDER BY max(created_at) LIMIT %s''',(cutoff,policy['prune_batch_files']))).fetchall()
     for row in rows:
         key=int.from_bytes(bytes.fromhex(row['sha256'])[:4],signed=True)
         if not (await (await conn.execute('SELECT pg_try_advisory_xact_lock(%s,%s) AS held',(LOCK,key))).fetchone())['held']:continue
-        if await (await conn.execute('SELECT 1 FROM research_job_archive WHERE sha256=%s AND verified_remote_at IS NULL LIMIT 1',(row['sha256'],))).fetchone():continue
+        if await (await conn.execute('''SELECT 1 FROM research_job_archive WHERE sha256=%s AND verified_remote_at IS NULL
+            UNION ALL SELECT 1 FROM shadow_artifact WHERE sha256=%s AND verified_remote_at IS NULL
+            UNION ALL SELECT 1 FROM historical_artifact WHERE sha256=%s AND verified_remote_at IS NULL LIMIT 1''',(row['sha256'],)*3)).fetchone():continue
         target=local(settings,'job-archive/objects/'+row['sha256'])
         if target.exists():
             if target.stat().st_mtime>=(now-timedelta(days=1)).timestamp():continue
@@ -207,6 +254,8 @@ async def prune(conn,settings,now=None):
             try:os.fsync(descriptor)
             finally:os.close(descriptor)
         await conn.execute('UPDATE research_job_archive SET stage_pruned_at=%s WHERE sha256=%s AND stage_pruned_at IS NULL',(now,row['sha256']))
+        for table in ('shadow_artifact','historical_artifact'):
+            await conn.execute(f'UPDATE {table} SET stage_pruned_at=%s WHERE sha256=%s AND stage_pruned_at IS NULL',(now,row['sha256']))
         removed+=1
     originals=await (await conn.execute('''SELECT a.* FROM research_job_archive a JOIN research_run_job j ON j.id=a.job_id
         WHERE j.state='completed' AND j.finished_at<%s AND a.original_pruned_at IS NULL
@@ -218,4 +267,23 @@ async def prune(conn,settings,now=None):
             await conn.execute('UPDATE research_job_archive SET original_pruned_at=%s WHERE job_id=%s AND phase=%s AND name=%s',
                 (now,row['job_id'],row['phase'],row['name']))
             removed+=1
+    return removed+await prune_private_packets(conn,settings,now)
+
+
+async def prune_private_packets(conn,settings,now):
+    """Immutable publications survive verified, old bulk-cache eviction."""
+    from peritus.operations.maintenance import remove_cached
+    removed=0;policy=settings.policy['storage'];cutoff=now-timedelta(days=policy['local_cache_days'])
+    for table,parent,idcol,folder,bulk,count in (
+        ('historical_artifact','historical_export','export_hash','evaluation/history',('export.tar.gz','rounds.jsonl.gz'),6),
+        ('shadow_artifact','shadow_publication','book_id','evaluation/shadow',('events.jsonl.gz','decisions.jsonl.gz','quotes.jsonl.gz','native.jsonl.gz'),8)):
+        rows=await (await conn.execute(f"""SELECT a.* FROM {table} a JOIN {parent} p USING({idcol})
+            WHERE p.published_at<%s AND a.private_pruned_at IS NULL AND a.name=ANY(%s)
+            AND (SELECT count(*) FROM {table} x WHERE x.{idcol}=p.{idcol} AND x.verified_remote_at IS NOT NULL
+                AND x.remote_key='peritus/research/job-objects/'||x.sha256)=%s
+            ORDER BY p.published_at,a.name LIMIT %s""",(cutoff,list(bulk),count,policy['prune_batch_files']))).fetchall()
+        for row in rows:
+            if await asyncio.to_thread(remove_cached,settings.data_dir,row['relative_path'],row['sha256'],row['byte_size'],now,(folder,)):
+                await conn.execute(f'UPDATE {table} SET private_pruned_at=%s WHERE {idcol}=%s AND name=%s',(now,row[idcol],row['name']))
+                removed+=1
     return removed

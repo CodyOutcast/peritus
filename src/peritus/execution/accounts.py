@@ -87,6 +87,9 @@ def state_keys(order,evidence,pool):
         pool['pool_base_token_account'],pool['pool_quote_token_account']}
     keys|={a.pubkey for ix in evidence.build.instructions() for a in ix.accounts}
     keys|=set(evidence.build.addressesByLookupTableAddress)
+    if order.sender_tip_lamports:
+        from peritus.execution.sender_contract import RECIPIENT
+        keys.add(RECIPIENT)
     keys-=set(programs(evidence))
     # Single bank instead of pretending separately fetched balances are atomic.
     if len(keys)>100:raise AccountError('single_bank_account_bound')
@@ -209,6 +212,12 @@ def verify(order,evidence,packet,limits,config=None,*,now=None):
         raise AccountError('unsupported_pool_execution_state')
     if int(base['amount'])<=0 or int(economics['real_quote_reserve'])<=0:raise AccountError('empty_physical_liquidity')
     outer=analyze(order,evidence,limits,base_program)
+    if order.sender_tip_lamports:
+        from peritus.execution.sender_contract import RECIPIENT
+        recipient=accounts.get(RECIPIENT)
+        if (recipient is None or recipient['owner']!=SYSTEM or recipient['executable'] or data(recipient)
+            or RECIPIENT in {a.pubkey for ix in evidence.build.instructions() for a in ix.accounts}):
+            raise AccountError('sender_tip_account_identity_or_alias')
     wallet=accounts[order.wallet]
     if wallet is None or wallet['owner']!=SYSTEM or wallet['executable'] or data(wallet):raise AccountError('wallet_system_identity')
     user_base=associated(order.wallet,order.mint,base_program)
@@ -222,7 +231,7 @@ def verify(order,evidence,packet,limits,config=None,*,now=None):
     planned=set(outer['associated_accounts'])
     if not user['present'] and order.side=='buy' and user_base not in planned:raise AccountError('missing_output_account_setup')
     if not wrapped['present'] and not outer['seeded_wsol'] and outer['wsol_account'] not in planned:raise AccountError('missing_native_account_setup')
-    if wallet['lamports']<int(outer['explicit_setup_lamports'])+int(outer['maximum_priority_fee_lamports']):
+    if wallet['lamports']<int(outer['explicit_setup_lamports'])+int(outer['maximum_priority_fee_lamports'])+order.sender_tip_lamports:
         raise AccountError('insufficient_observed_setup_balance')
     lookups={key:lookup(accounts[key],addresses,slot) for key,addresses in evidence.build.addressesByLookupTableAddress.items()}
     executable={}

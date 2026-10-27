@@ -19,6 +19,7 @@ from peritus.engine.amm import QuoteError, Reserves, buy_with_budget, sell_exact
 from peritus.engine.ledger import Ledger
 from peritus.engine.money import accounting, money, scale
 from peritus.engine.allocation import allocate
+from peritus.engine import risk
 from peritus.research.metrics import TradeStatistics
 from peritus.engine.analytics import Attribution
 from peritus.engine.screen import clock, index_round, form_decision
@@ -204,7 +205,7 @@ class Book:
             return
         native = self.cash_asset=='SOL'
         nav = self.last_nav['liquidation_nav_units'] if self.last_nav else self.spec.initial_cash_units
-        allocation = nav*self.spec.token_allocation_bps//10000
+        allocation = risk.allocation_limit(nav,self.spec.token_allocation_bps) if native else nav*self.spec.token_allocation_bps//10000
         budgets = allocate(chosen,self.spec.normalization,allocation) if native else [self.spec.position_budget_units]*len(chosen)
         for priority, point in enumerate(chosen):
             mint = point['mint']
@@ -242,7 +243,7 @@ class Book:
 
     def allocation_used(self):
         values={v['mint']:v['recoverable_units'] for v in (self.last_nav or {}).get('position_values_units',[])}
-        return self.reserved+sum(max(p.entry_cost,values.get(p.mint,0)) for p in self.positions.values())
+        return risk.allocation_used(((p.entry_cost,values.get(p.mint,0)) for p in self.positions.values()),self.reserved)
 
     def market(self, row, mint, pool):
         point = row['_points'].get(mint)
@@ -515,11 +516,10 @@ class Book:
             except QuoteError:
                 stranded.append(position.mint)
             position_values.append({'order_id':position.id,'mint':position.mint,'recoverable_units':recovery})
-        self.peak = max(self.peak, nav)
-        loss=self.peak-nav
-        if loss*self.drawdown_peak_units>self.drawdown_loss_units*self.peak:
-            self.drawdown_loss_units,self.drawdown_peak_units=loss,self.peak
-        self.drawdown_bps = max(self.drawdown_bps, ceil_div(loss*10000, self.peak))
+        measured=risk.drawdown(nav,self.peak,self.drawdown_loss_units,self.drawdown_peak_units,self.spec.maximum_drawdown_bps)
+        self.peak=measured.peak
+        self.drawdown_loss_units,self.drawdown_peak_units=measured.maximum_loss,measured.maximum_peak
+        self.drawdown_bps=max(self.drawdown_bps,measured.displayed_bps)
         if self.cash_asset=='SOL' and self.drawdown_loss_units*10000>=self.spec.maximum_drawdown_bps*self.drawdown_peak_units:
             self.entry_pause=True
             for entry in list(self.entries.values()):self.cancel(entry,now,'drawdown_latch')
@@ -609,7 +609,13 @@ def evaluate(rounds, spec, emit):
             next_decision = datetime.fromtimestamp(math.ceil(now.timestamp()/cadence)*cadence, timezone.utc)
         while next_decision <= now:
             if segment is None or next_decision<entry_cutoff(segment[1],spec):
-                book.decide(form_decision(history, next_decision, spec))
+                decision=form_decision(history,next_decision,spec)
+                emit({'type':'formation','stream':'normal','lookback_minutes':spec.lookback_minutes,
+                    'decision_at':decision['decision_at'],'status':decision['status'],'reason':decision['reason'],
+                    'eligible_mints':sorted(point['mint'] for point in decision['cohort']),
+                    'cohort_signal':{'version':'causal_cohort_signal_v1','scores':[
+                        {'mint':point['mint'],'score':point['score']} for point in decision['cohort']]}})
+                book.decide(decision)
             next_decision += timedelta(minutes=spec.decision_minutes)
         book.observe(row)
         while len(history) > 1 and history[1]['_time'] < now-retain:
@@ -627,7 +633,8 @@ def run(input_dir, output_dir):
         raise ValueError('Frozen input checksum mismatch')
     if hashlib.sha256(canonical({k: v for k, v in manifest.items() if k != 'dataset_hash'})).hexdigest() != manifest['dataset_hash']:
         raise ValueError('Dataset manifest identity mismatch')
-    if manifest.get('schema_version') != 2 or manifest.get('scope') != 'development_observed_cohort':
+    from peritus.research.files import development_scope
+    if manifest.get('schema_version') != 2 or not development_scope(manifest):
         raise ValueError('Replay requires newly audited development input')
     with gzip.open(input_dir/'rounds.jsonl.gz', 'rt') as source, (output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='', fileobj=target, mode='wb', mtime=0) as result:

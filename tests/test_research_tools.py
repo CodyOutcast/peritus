@@ -26,9 +26,10 @@ def registration(analysis='portfolio_replay',**changes):
     return {'action':'register_candidate','analysis':analysis,'parameters':PARAMETERS|changes}
 
 
-async def completed(conn,settings,**changes):
-    spec=ReplaySpec.model_validate_json(Path('config/research/momentum_replay.json').read_text())
-    facts=await evidence(conn,settings,spec)
+async def completed(conn,settings,*,idea_file=None,spec=None,**changes):
+    spec=spec or ReplaySpec.model_validate_json(Path('config/research/momentum_replay.json').read_text())
+    facts=await evidence(conn,settings,spec,idea_file=idea_file)
+    spec=facts['spec']
     # Replace only the synthetic test fixture report registration. The
     # source tree never executes or publishes this synthetic evidence.
     row=await (await conn.execute("SELECT * FROM research_artifact WHERE run_id=%s AND name='report.json'",(facts['run_id'],))).fetchone()

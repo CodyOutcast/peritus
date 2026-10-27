@@ -23,10 +23,10 @@ def test_research_evidence_requires_login_and_checksum_validates_every_read(clie
         'replay':{'modeled_net_pnl_account':'-1.234567','counts':{'round_trips':2},'maximum_drawdown_bps':123},
         'data':{'span_hours':1,'rounds':60}}
     registrations={}
+    import asyncio
+    from peritus.db import make_pool
+    from peritus.research.registry import prepare
     if kind=='replay_study':
-        import asyncio
-        from peritus.db import make_pool
-        from peritus.research.registry import prepare
         from peritus.engine.study import evaluate,reference_specs
         from test_study import study_spec,data
         if stability:
@@ -40,6 +40,16 @@ def test_research_evidence_requires_login_and_checksum_validates_every_read(clie
                 async with pool.connection() as conn:
                     return {role:await prepare(conn,settings,s) for role,s in reference_specs(spec).items()}
         registrations=asyncio.run(reserve())
+    else:
+        from pathlib import Path
+        from peritus.research.spec import ScreenSpec,ReplaySpec
+        model,name=(ScreenSpec,'momentum_screen.json') if kind=='factor_screen' else (ReplaySpec,'momentum_replay.json')
+        spec=model.model_validate_json((Path('config/research')/name).read_text()).model_copy(update=config)
+        config=spec.model_dump()
+        async def reserve_single():
+            async with make_pool(settings.database_dsn) as pool:
+                async with pool.connection() as conn:return {'candidate':await prepare(conn,settings,spec)}
+        registrations=asyncio.run(reserve_single())
     with psycopg.connect(database) as conn:
         conn.execute('''INSERT INTO research_run(id,identity_hash,kind,state,outcome,search_family,config_hash,source_hash,
             dataset_hash,relative_path,config,summary,variant_id,batch_id) VALUES(%s,%s,%s,%s,'insufficient_evidence',
@@ -77,7 +87,11 @@ def test_research_evidence_requires_login_and_checksum_validates_every_read(clie
     assert client.get(f'/reports/{run_id}/source.tar.gz').status_code==404
     status=client.get('/api/status').json()
     assert status['research_runs'][0]['id']==str(run_id)
-    assert all(value is None for value in status['pnl'].values())
+    if kind=='portfolio_replay':
+        assert status['pnl']['historical']['id']==str(run_id)
+        assert status['pnl']['historical']['metrics']['modeled_net_pnl_account']=='-1.234567'
+    else:assert status['pnl']['historical'] is None
+    assert status['pnl']['shadow'] is None and status['pnl']['funded'] is None
     report.write_bytes(b'changed')
     assert client.get(f'/reports/{run_id}/report.json').status_code==503
     private=settings.data_dir/'credential-fixture';private.write_text('must-not-be-disclosed')

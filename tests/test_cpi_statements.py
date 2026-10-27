@@ -52,23 +52,25 @@ def recalculate(fixture):
     return statements.reconcile(order,build,candidate,result,trace,tokens,bounds,economics),economics
 
 
-async def statement_fixture(method='buy',query='get_fees'):
-    fixture=list(await economic_fixture(method));order,build,candidate,result,trace,*_=fixture;roles=fixture[-1]
+async def statement_fixture(method='buy',query='get_fees',*,event_amounts=None,fee_market_cap=2000000,**economic):
+    fixture=list(await economic_fixture(method,**economic));order,build,candidate,result,trace,*_=fixture;roles=fixture[-1]
     definition=next(item for item in statements.Decoder().schema['fee_instructions'] if item['name']==query)
-    values={'is_pump_pool':True,'market_cap_lamports':2000000,'trade_size_lamports':order.amount,
+    values={'is_pump_pool':True,'market_cap_lamports':fee_market_cap,'trade_size_lamports':order.amount,
         'is_new_quote_mint':False,'quote_mint':SOL}
     fee=inner(candidate,FEE_PROGRAM,[FEE_CONFIG,AMM],bytes(definition['discriminator'])+encode_fields(definition['args'],values),3)
     gold={'buy':(100,1,1,30,10),'sell':(50000,286,96,30,10),'buy_exact_quote_in':(9989,61,21,30,10)}[method]
-    base,lp,creator,lp_bps,creator_bps=gold
+    base,lp,creator,lp_bps,creator_bps=event_amounts or gold
     values={name:roles[name] for name in ('pool','user','user_base_token_account','user_quote_token_account',
         'protocol_fee_recipient','protocol_fee_recipient_token_account')}
     values|={'base_amount_in':base,'base_amount_out':base,'lp_fee':lp,'coin_creator_fee':creator,
-        'lp_fee_basis_points':lp_bps,'coin_creator_fee_basis_points':creator_bps,'buyback_fee':0,
-        'ix_name':method,'track_volume':False,'max_quote_amount_in':order.amount,'min_base_amount_out':99,'min_quote_amount_out':99}
+        'lp_fee_basis_points':lp_bps,'coin_creator_fee_basis_points':creator_bps,
+        'buyback_fee':sum(int(flow['amount']) for flow in fixture[5]['transfers'] if flow['destination']==roles['buyback_fee_recipient_token_account']),
+        'ix_name':method,'track_volume':False,'max_quote_amount_in':order.amount,'min_base_amount_out':99,
+        'min_quote_amount_out':int(build.build.otherAmountThreshold)}
     event=inner(candidate,AMM,[roles['event_authority']],event_bytes(AMM,'SellEvent' if method=='sell' else 'BuyEvent',values),3)
     params=order.parameters();router=inner(candidate,JUPITER,[pda(JUPITER,b'__event_authority')],
         event_bytes(JUPITER,'SwapEvent',{'amm':AMM,'input_mint':params['inputMint'],'output_mint':params['outputMint'],
-            'input_amount':order.amount,'output_amount':base if method!='sell' else 94665}),2)
+            'input_amount':order.amount,'output_amount':base if method!='sell' else int(build.build.outAmount) if event_amounts else 94665}),2)
     group=result['inner_instructions'][0]['instructions'];group.insert(1,fee);group.extend([event,router])
     return fixture
 

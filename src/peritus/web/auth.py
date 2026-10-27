@@ -27,16 +27,32 @@ def login_token(settings: Settings) -> str:
     return f"{value}.{digest(settings, 'login:' + value)}"
 
 
-def valid_login_token(settings: Settings, cookie: str, submitted: str) -> bool:
-    if not cookie or len(cookie) > 256 or not hmac.compare_digest(cookie.encode(), submitted.encode()):
-        return False
+def login_token_error(settings: Settings, cookie: str, submitted: str) -> str | None:
+    """Classify rejection without retaining any cookie or form contents."""
+    if not cookie:
+        return "cookie_missing"
+    if not submitted:
+        return "form_token_missing"
+    if len(cookie) > 256 or len(submitted) > 256:
+        return "token_invalid"
+    if not hmac.compare_digest(cookie.encode(), submitted.encode()):
+        return "token_mismatch"
     try:
         timestamp, nonce, signature = submitted.split(".")
         age = time.time() - int(timestamp)
-        return 0 <= age < 600 and hmac.compare_digest(
-            signature, digest(settings, f"login:{timestamp}.{nonce}"))
+        if not hmac.compare_digest(signature.encode(), digest(settings, f"login:{timestamp}.{nonce}").encode()):
+            return "signature_invalid"
+        if age < 0:
+            return "clock_mismatch"
+        if age >= 600:
+            return "token_expired"
     except (ValueError, TypeError):
-        return False
+        return "token_invalid"
+    return None
+
+
+def valid_login_token(settings: Settings, cookie: str, submitted: str) -> bool:
+    return login_token_error(settings, cookie, submitted) is None
 
 
 def valid_password(settings: Settings, username: str, password: str) -> bool:

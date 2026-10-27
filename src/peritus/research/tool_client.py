@@ -22,8 +22,9 @@ class ToolClient:
     @classmethod
     def local(cls):return cls(wire.SOCKET_PATH,pwd.getpwnam('peritus_evaluator').pw_uid)
 
-    async def call(self,call_id:UUID,payload):
-        envelope=wire.Envelope.model_validate_json(canonical({'call_id':str(call_id),'request':payload}),strict=True)
+    async def call(self,call_id:UUID,payload,*,cycle_id=None):
+        envelope=wire.Envelope.model_validate_json(canonical({'call_id':str(call_id),'request':payload,
+            'cycle_id':str(cycle_id) if cycle_id is not None else None}),strict=True)
         writer=None
         try:
             wire.directory(self.path,self.server_uid)

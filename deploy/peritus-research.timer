@@ -1,0 +1,9 @@
+[Unit]
+Description=Peritus serial bounded research schedule (operator enablement only)
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=30
+AccuracySec=5
+Unit=peritus-research.service
+[Install]
+WantedBy=timers.target

@@ -11,7 +11,7 @@ import polars as pl
 from psycopg import Error as DatabaseError
 from psycopg_pool import PoolTimeout
 
-from peritus.data.rpc import ReadOnlyRPC, RPCBudgetExceeded
+from peritus.data.rpc import ReadOnlyRPC, RPCBudgetExceeded, RPCReservationDeclined
 from peritus.data.segments import Segments, register
 from peritus.data.solana import Decoder, DecodeError
 from peritus.operations.records import issue, resolve, status
@@ -71,6 +71,20 @@ async def project_chain(conn, root, manifest, rows, decoder):
         hashlib.sha256(data).hexdigest(),len(data),len(normalized),rows[0]["received_at"],rows[-1]["received_at"]))
 
 
+async def fetch_receipt(rpc, row):
+    async def reserve_attempt(conn):
+        return await (await conn.execute("""UPDATE market
+            SET verification_attempts=verification_attempts+1,verification_checked_at=clock_timestamp()
+            WHERE mint=%s AND migration_signature=%s AND verification_state='unverified'
+            AND verification_attempts<8 AND (verification_checked_at IS NULL OR
+                verification_checked_at<clock_timestamp()-least(1800,30*power(2,verification_attempts-1))*interval '1 second')
+            RETURNING mint""",(row['mint'],row['migration_signature']))).fetchone() is not None
+
+    return await rpc.call('getTransaction',[row['migration_signature'],
+        {'encoding':'json','commitment':'finalized','maxSupportedTransactionVersion':1}],
+        reserve=reserve_attempt)
+
+
 async def verify_migrations(settings, pool):
     decoder = Decoder(settings.config_file.parent)
     segments = Segments(settings.data_dir, source="helius")
@@ -93,12 +107,12 @@ async def verify_migrations(settings, pool):
                         ORDER BY verification_checked_at NULLS FIRST,first_seen
                         LIMIT %s""",(settings.policy["capture"]["verification_batch"],))).fetchall()
                 for row in rows:
-                    # Count/reserve before the request. No unbounded invalid-receipt loop.
-                    async with pool.connection() as conn:
-                        await conn.execute("""UPDATE market SET verification_attempts=verification_attempts+1,
-                            verification_checked_at=now() WHERE mint=%s""",(row["mint"],))
-                    transaction = await rpc.call("getTransaction",[row["migration_signature"],
-                        {"encoding":"json","commitment":"finalized","maxSupportedTransactionVersion":1}])
+                    try:
+                        transaction = await fetch_receipt(rpc,row)
+                    except RPCReservationDeclined:
+                        # Another worker, changed receipt, backoff or exhaustion.
+                        # No provider submission or allowance was consumed.
+                        continue
                     if transaction is not None:
                         await asyncio.to_thread(segments.append,
                             {"mint":row["mint"],"signature":row["migration_signature"],"transaction":transaction},

@@ -360,6 +360,24 @@ async def test_registered_replay_publishes_once_and_remains_research_only(settin
     repeated = await coordinator(settings,hours=1)
     assert result['outcome'] == 'insufficient_evidence' and repeated['deduplicated']
     assert result['run_id'] == repeated['run_id']
+    if kind=='portfolio_replay' and not source_drift:
+        # A cosmetic configuration and invented family story reuse the original
+        # input/source result, with its original config hash and timestamps.
+        from peritus.research.registry import load_idea
+        from peritus.research.spec import ReplaySpec
+        original_spec=ReplaySpec.model_validate_json((settings.config_file.parent/'research/momentum_replay.json').read_text())
+        alias_spec=tmp_path/'alias-spec.json'
+        alias_spec.write_text(original_spec.model_copy(update={'name':'cosmetic_alias',
+            'mechanism':'Different words do not create another frozen numerical experiment.'}).model_dump_json())
+        alias_idea=tmp_path/'alias-idea.json'
+        alias_idea.write_text(load_idea(settings.config_file.parent).model_copy(update={'mechanism_key':'claimed new family for identical math'}).model_dump_json())
+        import importlib
+        trusted=importlib.import_module('peritus.research.run')
+        async def forbidden_compute(*args,**kwargs):raise AssertionError('Canonical duplicate recomputed')
+        with monkeypatch.context() as patch:
+            patch.setattr(trusted,'compute',forbidden_compute)
+            reused=await coordinator(settings,hours=1,spec_file=alias_spec,idea_file=alias_idea)
+        assert reused['deduplicated'] and reused['run_id']==result['run_id']
     async with make_pool(settings.database_dsn) as pool:
         async with pool.connection() as conn:
             run_row = await (await conn.execute('SELECT * FROM research_run')).fetchone()

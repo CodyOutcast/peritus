@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import uuid
 
+import psycopg
 import pytest
 from pydantic import SecretStr
 
@@ -13,6 +14,7 @@ from peritus.db import make_pool
 from peritus.operations.maintenance import expire_activity,remove_cached,market_cache
 from peritus.operations.hydrate import restore_file
 from peritus.research.registry import load_idea,register_idea
+from peritus.research.job_fence import singleton,CAPTURE_CACHE_LOCK
 
 NOW=datetime(2026,10,20,12,tzinfo=timezone.utc)
 
@@ -76,6 +78,35 @@ async def test_market_cache_evicts_only_old_remote_verified_copies_and_keeps_man
             await conn.execute('SELECT pg_advisory_unlock(71933506)')
 
 
+@pytest.mark.asyncio
+async def test_market_eviction_and_native_audit_exclude_each_other_and_release_all_locks(settings):
+    async with make_pool(settings.database_dsn) as pool:
+        async with singleton(settings.database_dsn,key=CAPTURE_CACHE_LOCK) as audit:
+            assert audit is not None
+            assert await market_cache(pool,settings,NOW)=={'skipped':'collection_audit_active'}
+            # Refusal cannot strand the research fence on the pooled backend.
+            async with singleton(settings.database_dsn) as research:assert research is not None
+        assert (await market_cache(pool,settings,NOW))['files_evicted']==0
+        # Success and the hourly fast-return both release the cache fence too.
+        async with singleton(settings.database_dsn,key=CAPTURE_CACHE_LOCK) as audit:assert audit is not None
+        assert await market_cache(pool,settings,NOW)=={'skipped':'checked_this_hour'}
+        async with singleton(settings.database_dsn,key=CAPTURE_CACHE_LOCK) as audit:assert audit is not None
+
+
+@pytest.mark.asyncio
+async def test_failed_retention_transaction_does_not_strand_session_locks_on_the_pool(settings):
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            await conn.execute("""CREATE FUNCTION fixture_retention_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'labeled retention rollback'; END $$""")
+            await conn.execute("""CREATE TRIGGER fixture_retention_failure BEFORE INSERT ON provider_cursor
+                FOR EACH ROW WHEN (NEW.source='market_cache_retention') EXECUTE FUNCTION fixture_retention_failure()""")
+        with pytest.raises(psycopg.errors.RaiseException,match='labeled retention rollback'):
+            await market_cache(pool,settings,NOW)
+        for key in (71933506,CAPTURE_CACHE_LOCK):
+            async with singleton(settings.database_dsn,key=key) as guard:assert guard is not None
+
+
 def test_hydration_streams_checksums_atomically_and_pins_restored_copy(settings,monkeypatch):
     from peritus.operations import hydrate
     body=b'original captured evidence';digest=hashlib.sha256(body).hexdigest()
@@ -107,11 +138,17 @@ async def test_identical_research_contents_share_one_verified_remote_object(sett
     async with make_pool(settings.database_dsn) as pool:
         async with pool.connection() as conn:
             for i in range(2):
+                from peritus.research.registry import prepare
+                from peritus.research.spec import ScreenSpec
+                from psycopg.types.json import Jsonb
+                spec=ScreenSpec.model_validate_json(Path('config/research/momentum_screen.json').read_text()).model_copy(update={'top_n':i+1})
+                registration=await prepare(conn,settings,spec)
                 identity=uuid.uuid4();directory=f'research/runs/{identity}'
                 path=settings.data_dir/directory/'input/spec.json';path.parent.mkdir(parents=True);path.write_bytes(body)
                 await conn.execute('''INSERT INTO research_run(id,identity_hash,kind,state,outcome,search_family,config_hash,
-                    source_hash,dataset_hash,relative_path,config) VALUES(%s,%s,'factor_screen','completed','insufficient_evidence',
-                    'fixture',%s,%s,%s,%s,'{}')''',(identity,str(i)*64,'a'*64,'b'*64,'c'*64,directory))
+                    source_hash,dataset_hash,relative_path,config,variant_id,batch_id) VALUES(%s,%s,'factor_screen','completed','insufficient_evidence',
+                    'fixture',%s,%s,%s,%s,%s,%s,%s)''',(identity,str(i)*64,spec.digest,'b'*64,'c'*64,directory,
+                    Jsonb(spec.model_dump()),registration['variant_id'],registration['batch_id']))
                 await conn.execute('''INSERT INTO research_artifact(run_id,name,relative_path,sha256,byte_size)
                     VALUES(%s,'spec.json',%s,%s,%s)''',(identity,str(path.relative_to(settings.data_dir)),digest,len(body)))
         assert await cos.archive_pending(pool,settings)==2

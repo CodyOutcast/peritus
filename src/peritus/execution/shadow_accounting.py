@@ -14,6 +14,7 @@ from pydantic import Field,model_validator
 
 from peritus.data.solana import SOL
 from peritus.engine.ledger import Ledger
+from peritus.engine import risk
 from peritus.execution import shadow,accounts
 from peritus.execution.jupiter import Record,Identity,BuildOrder
 
@@ -77,14 +78,13 @@ def value(state,spec,at):
         p['mark_state']='fresh' if fresh else 'unavailable'
         p['mark_lamports']=p['mark_quote_lamports'] if fresh else '0'
         nav+=integer(p['mark_lamports'])
-    peak=max(integer(state['adjusted_peak_lamports']),nav)
-    loss=max(0,peak-nav);dd=(loss*10000+peak-1)//peak if peak else 0
     fraction=state['maximum_drawdown_fraction']
-    if peak and loss*integer(fraction['peak_units'])>integer(fraction['loss_units'])*peak:
-        state['maximum_drawdown_fraction']={'loss_units':str(loss),'peak_units':str(peak)}
-    state.update(nav_lamports=str(nav),adjusted_peak_lamports=str(peak),
-        maximum_drawdown_bps=max(state['maximum_drawdown_bps'],dd),valuation_at=at.isoformat())
-    if peak and loss*10000>=peak*spec.maximum_drawdown_bps:state['entry_latched']=True
+    measured=risk.drawdown(nav,integer(state['adjusted_peak_lamports']),integer(fraction['loss_units']),
+        integer(fraction['peak_units']),spec.maximum_drawdown_bps)
+    state['maximum_drawdown_fraction']={'loss_units':str(measured.maximum_loss),'peak_units':str(measured.maximum_peak)}
+    state.update(nav_lamports=str(nav),adjusted_peak_lamports=str(measured.peak),
+        maximum_drawdown_bps=max(state['maximum_drawdown_bps'],measured.displayed_bps),valuation_at=at.isoformat())
+    if measured.breached:state['entry_latched']=True
     if state['entry_latched']:
         state['entries']=[]
         for p in state['positions']:
@@ -109,8 +109,8 @@ def reserve(book,state,mint,minimum_output,now):
     if mint in state['cooldowns'] and now<accounts.stamp(state['cooldowns'][mint]):raise shadow.ShadowError('shadow_cooldown')
     row=next((r for r in target['allocations'] if r['mint']==mint),None)
     if row is None:raise shadow.ShadowError('shadow_mint_outside_target')
-    nav=integer(state['nav_lamports']);total=nav*spec.token_allocation_bps//10000
-    held=sum(max(integer(p['entry_cost_lamports']),integer(p['mark_lamports'])) for p in state['positions'])
+    nav=integer(state['nav_lamports']);total=risk.allocation_limit(nav,spec.token_allocation_bps)
+    held=risk.allocation_used((integer(p['entry_cost_lamports']),integer(p['mark_lamports'])) for p in state['positions'])
     # Rank weights/clocks are frozen. Current NAV can reduce but never increase
     # an old target's original rank budget or operation allowance.
     weight=Fraction(integer(row['weight_numerator'],digits=360),integer(row['weight_denominator'],digits=360))
@@ -175,8 +175,8 @@ def apply(book,state,command,at):
         if e is None or quote.order.digest!=e['order_hash']:raise shadow.ShadowError('shadow_buy_requires_original_reservation')
         if state['entry_latched'] or any(p['mark_state']!='fresh' for p in state['positions']):raise shadow.ShadowError('shadow_current_marks_or_risk')
         amount=quote.order.amount;fee=integer(e['network_fee_lamports']);rent=integer(e['rent_lamports']);friction=integer(e['uncertain_friction_lamports'])
-        total=amount+fee+rent+friction;cap=integer(state['nav_lamports'])*spec.token_allocation_bps//10000
-        held=sum(max(integer(p['entry_cost_lamports']),integer(p['mark_lamports'])) for p in state['positions'])
+        total=amount+fee+rent+friction;cap=risk.allocation_limit(integer(state['nav_lamports']),spec.token_allocation_bps)
+        held=risk.allocation_used((integer(p['entry_cost_lamports']),integer(p['mark_lamports'])) for p in state['positions'])
         weight=Fraction(integer(e['weight_numerator'],digits=360),integer(e['weight_denominator'],digits=360))
         if (total>integer(e['cap_lamports']) or total>cap*weight.numerator//weight.denominator
             or held+integer(state['reserved_lamports'])-integer(e['cap_lamports'])+total>cap
@@ -272,7 +272,7 @@ def apply(book,state,command,at):
         if sign<0 and amount>integer(state['available_lamports']):raise shadow.ShadowError('shadow_withdrawal_reserved_cash')
         post(state,at,kind,[(SOL,'external:capital','wallet:cash',amount)] if sign>0 else [(SOL,'wallet:cash','external:capital',amount)])
         state['net_flows_lamports']=str(int(state['net_flows_lamports'])+sign*amount)
-        state['adjusted_peak_lamports']=str(max(0,integer(state['adjusted_peak_lamports'])+sign*amount))
+        state['adjusted_peak_lamports']=str(risk.adjusted_peak(integer(state['adjusted_peak_lamports']),sign*amount))
     else:raise shadow.ShadowError('shadow_command_not_supported')
     state=value(state,spec,at)
     if integer(state['cash_lamports'])<integer(state['reserved_lamports']) or len(state['entries'])+len(state['positions'])>spec.top_n:
@@ -285,36 +285,45 @@ def apply(book,state,command,at):
     return state
 
 
-def report(book,events,at):
-    """Deterministic report over permanent events, intended for stored publication.
+class Reporter:
+    """Incremental verified metrics for ordinary and asynchronous journal readers."""
+    def __init__(self,book):
+        from peritus.research.metrics import TradeStatistics
+        self.book=book;self.replayed=shadow.Replayer(book)
+        self.stats=TradeStatistics();self.origins={};self.positions=set()
 
-    Never call from a page load. Caller retains the original event/source packet;
-    a quote output, numerical score or modeled fee cannot certify a wallet fill.
-    """
-    from peritus.research.metrics import TradeStatistics
-    events=list(events);recovered=shadow.replay(book,events);at=accounts.stamp(at.isoformat())
-    if at<accounts.stamp(recovered['last_at']):raise shadow.ShadowError('shadow_report_clock')
-    state=current(book,recovered['state'],at)
-    stats=TradeStatistics();origins={};positions=set()
-    for event in events:
-        trade=event['projection'].get('last_trade')
-        if trade is None:continue
-        if trade['position_id'] in positions:raise shadow.ShadowError('shadow_duplicate_completed_trade')
-        positions.add(trade['position_id'])
-        stats.add(int(trade['net_pnl_lamports']),integer(trade['entry_notional_lamports']),accounts.stamp(trade['closed_at']),trade['mint'])
-        for origin in (trade['origin'],trade['entry_origin']):origins[origin]=origins.get(origin,0)+1
-    if stats.n!=state['closed_trades']:raise shadow.ShadowError('shadow_report_trade_count')
-    spec=shadow.specification(book['spec']);nav=integer(state['nav_lamports'])
-    return {'version':'conservative_shadow_report_v2','scope':'modeled_shadow_book','account_currency':'SOL',
-        'book_hash':book['book_hash'],'source_hash':book['source_hash'],'config_hash':book['config_hash'],
-        'head_hash':recovered['head_hash'],'as_of':at.isoformat(),'state':state,
-        'initial_cash_account':str(Decimal(spec.initial_cash_units)/10**9),
-        'modeled_net_pnl_account':str(Decimal(nav-spec.initial_cash_units-int(state['net_flows_lamports']))/10**9),
-        'maximum_drawdown_bps':state['maximum_drawdown_bps'],'positions':state['positions'],
-        'maximum_drawdown_fraction':state['maximum_drawdown_fraction'],
-        'terminal_stranded_mints':[p['mint'] for p in state['positions'] if p['mark_state']!='fresh'],
-        'counts':{'round_trips':stats.n},'distinct_closed_mints':len(stats.mints),'trade_statistics':stats.summary(),
-        'quote_origin_counts':origins,'qualification_eligible':False,**ZERO_AUTH,
-        'limitations':['Quote-backed and labeled fixture models are not executed wallet fills.',
-            'Fee/friction/rent amounts are frozen conservative model assumptions, not observed on-chain charges.',
-            'A stored report needs actual prospective dates, complete trusted decisions and execution/operational acceptance before qualification.']}
+    def push(self,event):
+        self.replayed.push(event);trade=self.replayed.state.get('last_trade')
+        if trade is None:return
+        if trade['position_id'] in self.positions:raise shadow.ShadowError('shadow_duplicate_completed_trade')
+        self.positions.add(trade['position_id'])
+        self.stats.add(int(trade['net_pnl_lamports']),integer(trade['entry_notional_lamports']),accounts.stamp(trade['closed_at']),trade['mint'])
+        for origin in (trade['origin'],trade['entry_origin']):self.origins[origin]=self.origins.get(origin,0)+1
+
+    def result(self,at):
+        book=self.book;stats=self.stats;origins=self.origins
+        recovered=self.replayed.result();at=accounts.stamp(at.isoformat())
+        if at<accounts.stamp(recovered['last_at']):raise shadow.ShadowError('shadow_report_clock')
+        state=current(book,recovered['state'],at)
+        if stats.n!=state['closed_trades']:raise shadow.ShadowError('shadow_report_trade_count')
+        spec=shadow.specification(book['spec']);nav=integer(state['nav_lamports'])
+        return {'version':'conservative_shadow_report_v2','scope':'modeled_shadow_book','account_currency':'SOL',
+            'book_hash':book['book_hash'],'source_hash':book['source_hash'],'config_hash':book['config_hash'],
+            'head_hash':recovered['head_hash'],'as_of':at.isoformat(),'state':state,
+            'initial_cash_account':str(Decimal(spec.initial_cash_units)/10**9),
+            'modeled_net_pnl_account':str(Decimal(nav-spec.initial_cash_units-int(state['net_flows_lamports']))/10**9),
+            'maximum_drawdown_bps':state['maximum_drawdown_bps'],'positions':state['positions'],
+            'maximum_drawdown_fraction':state['maximum_drawdown_fraction'],
+            'terminal_stranded_mints':[p['mint'] for p in state['positions'] if p['mark_state']!='fresh'],
+            'counts':{'round_trips':stats.n},'distinct_closed_mints':len(stats.mints),'trade_statistics':stats.summary(),
+            'quote_origin_counts':origins,'qualification_eligible':False,**ZERO_AUTH,
+            'limitations':['Quote-backed and labeled fixture models are not executed wallet fills.',
+                'Fee/friction/rent amounts are frozen conservative model assumptions, not observed on-chain charges.',
+                'A stored report needs actual prospective dates, complete trusted decisions and execution/operational acceptance before qualification.']}
+
+
+def report(book,events,at):
+    """Replay into a stored unqualified report. Never compute on a page load."""
+    reporter=Reporter(book)
+    for event in events:reporter.push(event)
+    return reporter.result(at)

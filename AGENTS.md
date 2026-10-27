@@ -1,24 +1,45 @@
-# Peritus implementation instructions
+# Peritus maintenance instructions
 
-The operator revised the ongoing engineering goal on **22 October 2026**.
-Read [GOAL.md](GOAL.md) before continuing goal work. It supersedes the earlier
-open-ended instruction to implement every feasible requirement and continue.
-Product requirements remain in `framework.md`; operating guidance is in
-`RUNBOOK.md`; evidence and the finite checklist belong in `IMPLEMENTATION.md`.
+The bounded implementation goal was completed on **27 October 2026**. The operator
+subsequently requested a thorough implementation/runtime review, fixes and cleanup.
+Do not resume the old open-ended goal or create a new goal without a request.
 
-Prioritize reliable collection, complete the approved engineering while history
-accrues, rehearse delayed manual research startup, and keep collection-only
-operation independent of an active Codex session. Separate local engineering,
-deployed collection, research-data and funded-trading readiness.
+Read `framework.md` for product requirements, `RUNBOOK.md` for current operation,
+and `IMPLEMENTATION.md` for the current acceptance checklist and review evidence.
+The completed goal and obsolete continuation notes have been removed. Immutable
+source checkpoints retain historical scope and evidence; their old pending
+statements and window-ownership language are not current instructions.
 
-Review obsolete active rules and unnecessary complexity at major subsystem
-boundaries and once before handoff. Preserve immutable evidence/applied
-migrations, necessary recovery compatibility, existing capture and concurrent
-work. Optional polish and hypothetical future infrastructure cannot extend the
-goal. Follow GOAL.md's evidence-backed completion contract, mark the goal
-complete when satisfied, and stop; do not wait for future data or profit.
+## Operating boundaries
 
-This revision does not expand production, credential, provider-spend or funded
-authority. Preserve existing authorization boundaries. Destructive test fixtures
-must be restricted to `peritus_test` and serialized with
-`flock /tmp/peritus-test.lock`; never reset the shared database concurrently.
+- Preserve collection-only defaults, existing capture, permanent evidence, applied
+  migrations, restore compatibility and concurrent work. Research requires manual
+  source-bound enablement plus audited data/engineering/resource gates. Funded
+  execution requires separate explicit operator activation and accepted evidence.
+- The operator approved local implementation/review/cleanup and the scoped
+  collection/dashboard production repairs, necessary reviewed additive migrations,
+  grants and controlled service/timer changes/restarts on 26 October. Retain exact
+  rollback bytes and a verified backup. Do not request this same approval again.
+  This does not authorize unrelated full deployment, research/model enablement,
+  purchases, higher quotas, real signing/submission or funded operation.
+- Collection, archive, backups, monitoring, integrity and retention must operate
+  independently of Codex or dashboard visits. Collection-only notification is the
+  daily dashboard; optional outbound receivers are not prerequisites. Missing or
+  stale checks are unavailable. Host loss makes this same-host page inaccessible;
+  it provides no independent outage notification. Keep future funded gates.
+- Research search uses **Unifuncs Deep Search S3-pro only**, at most **two provider
+  submissions per Asia/Shanghai calendar day**, including retries/unknown outcomes,
+  durably reserved before I/O. Preserve inference routing, shared permanent memory,
+  conservative family deduplication, the bounded queue and shared ten-configuration
+  research-round cap. No paid requests merely to test engineering.
+- Keep SOL accounting, aggregate 20% allocation, SQN/chronological gates, trial
+  limits and strict drawdown below 40%. Synthetic evidence proves mechanics only.
+- Never print `.env`, service credential files, provider keys or wallet material.
+  Prefer fixed read-only local queries over loading secrets for inspection.
+- Destructive fixtures/restore rehearsals must target **`peritus_test` only** and
+  be serialized with **`flock /tmp/peritus-test.lock`**. Use disposable workspace
+  disk for pytest `--basetemp`; never reset the shared test DB concurrently.
+- Make scoped, reversible fixes and run relevant checks. Preserve immutable
+  migrations/results and necessary historical readers. Avoid new platforms,
+  agent teams, speculative infrastructure and cosmetic rewrites. Stop when the
+  requested review and concrete handoff are complete.

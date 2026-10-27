@@ -70,7 +70,7 @@ async def test_distinct_final_candidate_is_persisted_before_rpc_and_reused_witho
         assert row['candidate_hash']==first['prepared'].digest and row['ordinal']==1
         assert conn.execute('SELECT count(*) AS n FROM execution_simulation_attempt').fetchone()['n']==1
         assert conn.execute("SELECT (details->>'execution_calls')::int AS n FROM provider_cursor WHERE source LIKE 'helius_rpc_%'").fetchone()['n']==11
-        for statement in ('DELETE FROM execution_final_simulation','TRUNCATE execution_final_simulation',
+        for statement in ('DELETE FROM execution_final_simulation','TRUNCATE execution_final_simulation CASCADE',
             "UPDATE execution_final_simulation SET state='technical_failure'"):
             with pytest.raises(psycopg.errors.RaiseException):
                 with conn.transaction():conn.execute(statement)

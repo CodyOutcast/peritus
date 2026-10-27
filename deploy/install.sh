@@ -6,10 +6,51 @@ if [[ $EUID -ne 0 || $# -ne 1 ]]; then
   echo 'Usage: sudo bash deploy/install.sh <public-IP>' >&2
   exit 2
 fi
+# execution_dashboard_delegate_guard_begin
+# A collection reinstall cannot silently retain a prior funded control delegate.
+for peritus_dashboard_delegate in /etc/sudoers.d/peritus-execution-dashboard /etc/systemd/system/peritus-lab.service.d/execution.conf; do
+  if [[ -e $peritus_dashboard_delegate || -L $peritus_dashboard_delegate ]]; then
+    echo 'Review and remove the prepared execution-dashboard delegate before collection installation.' >&2
+    exit 2
+  fi
+done
+# execution_dashboard_delegate_guard_end
 command -v uv >/dev/null
 command -v caddy >/dev/null
 command -v psql >/dev/null
 command -v bwrap >/dev/null
+# Refuse before changing source or stopping any protection service. Collection
+# installation is not a funded/source-policy handover and must never strand held
+# positions or uncertain signatures. Old foundation databases remain readable.
+if [[ $(runuser -u postgres -- psql -X -qAt -d postgres -c "SELECT EXISTS(SELECT FROM pg_database WHERE datname='peritus')") == t ]]; then
+  runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -d peritus <<'SQL'
+DO $$ BEGIN
+ IF to_regclass('public.control') IS NOT NULL THEN
+   IF EXISTS(SELECT FROM public.control WHERE authorized_capital<>0 OR execution_mode NOT IN ('disabled','shadow')) THEN
+     RAISE EXCEPTION 'Collection installation requires a reviewed flat disabled funded handover';
+   END IF;
+ END IF;
+ IF to_regclass('public.execution_intent') IS NOT NULL THEN
+   IF EXISTS(SELECT FROM public.execution_intent WHERE phase NOT IN ('finalized','cancelled')) THEN
+     RAISE EXCEPTION 'Recover original execution intents before collection installation';
+   END IF;
+ END IF;
+ IF to_regclass('public.execution_wallet_book') IS NOT NULL THEN
+   IF EXISTS(SELECT FROM public.execution_wallet_book b JOIN public.execution_wallet_event e
+     ON e.wallet=b.wallet AND e.sequence=b.sequence WHERE e.state->'pending'<>'{}'::jsonb
+       OR EXISTS(SELECT FROM jsonb_each(e.state->'positions') p WHERE coalesce(p.value->>'units','0')<>'0')) THEN
+     RAISE EXCEPTION 'Preserve held wallet protection and complete the original handover before installation';
+   END IF;
+ END IF;
+END $$;
+SQL
+fi
+for peritus_funded_unit in peritus-executor.service peritus-signer.service; do
+  if systemctl cat "$peritus_funded_unit" >/dev/null 2>&1; then
+    systemctl stop "$peritus_funded_unit"
+    systemctl disable "$peritus_funded_unit"
+  fi
+done
 peritus_source=$(cd "$(dirname "$0")/.." && pwd)
 for peritus_identity in peritus_lab peritus_collector peritus_proxy peritus_check peritus_research peritus_agent peritus_evaluator peritus_model; do
   if ! id "$peritus_identity" >/dev/null 2>&1; then
@@ -38,6 +79,7 @@ for peritus_identity in peritus_collector peritus_evaluator; do
 done
 install -d -m 0755 /opt/peritus/app /etc/peritus
 install -d -m 0755 -o root -g root /var/lib/peritus
+install -d -m 0755 -o root -g root /var/lib/peritus/releases
 install -d -m 2750 -o peritus_collector -g peritus_capture /var/lib/peritus/raw
 install -d -m 2750 -o peritus_collector -g peritus_capture /var/lib/peritus/normalized
 install -d -m 2750 -o peritus_evaluator -g peritus_data /var/lib/peritus/research
@@ -71,11 +113,25 @@ if systemctl cat peritus-lab.service >/dev/null 2>&1; then
   if systemctl cat peritus-stability.service >/dev/null 2>&1; then
     systemctl stop peritus-stability.service
   fi
-  for peritus_manual_unit in peritus-research-tools.service peritus-research-job.service peritus-inference.service; do
+  if systemctl cat peritus-research.timer >/dev/null 2>&1; then systemctl disable --now peritus-research.timer; fi
+  if systemctl cat peritus-research-job.timer >/dev/null 2>&1; then systemctl disable --now peritus-research-job.timer; fi
+  for peritus_manual_unit in peritus-research.service peritus-research-tools.service peritus-research-job.service peritus-inference.service; do
     if systemctl cat "$peritus_manual_unit" >/dev/null 2>&1; then
       systemctl stop "$peritus_manual_unit"
     fi
   done
+  mapfile -t peritus_shadow_units < <(systemctl list-units --all --plain --no-legend 'peritus-shadow@*' | awk '{print $1}')
+  if [[ ${#peritus_shadow_units[@]} -gt 0 ]]; then
+    # A source upgrade requires the old book to be drained/closed using its
+    # original runtime before this installer is authorized. Never auto-rearm.
+    systemctl stop "${peritus_shadow_units[@]}"
+    for peritus_shadow_unit in "${peritus_shadow_units[@]}"; do
+      if [[ $peritus_shadow_unit == *.timer ]]; then systemctl disable "$peritus_shadow_unit"; fi
+    done
+  fi
+  # Enabled but unloaded instances must also stay off after the next boot.
+  mapfile -t peritus_shadow_enabled < <(systemctl list-unit-files --no-legend --no-pager 'peritus-shadow@*.timer' | awk '$2 ~ /^enabled/ {print $1}')
+  if [[ ${#peritus_shadow_enabled[@]} -gt 0 ]]; then systemctl disable --now "${peritus_shadow_enabled[@]}"; fi
   mapfile -t peritus_evaluation_units < <(systemctl list-units --all --plain --no-legend 'peritus-evaluate-*.service' | awk '{print $1}')
   if [[ ${#peritus_evaluation_units[@]} -gt 0 ]]; then
     systemctl stop "${peritus_evaluation_units[@]}"
@@ -106,6 +162,11 @@ install -d -m 0700 -o peritus_evaluator -g peritus_evaluator /var/lib/peritus/re
 rsync -a --delete --exclude=.git --exclude='.env*' --exclude=.venv --exclude=local_work --exclude=.pytest_cache --exclude=__pycache__ "$peritus_source/" /opt/peritus/app/
 chown -R root:root /opt/peritus/app
 UV_PYTHON_INSTALL_DIR=/opt/peritus/python uv sync --project /opt/peritus/app --locked --no-dev
+# rsync preserves source modes, including private checkout directories and a
+# group-writable developer umask. Installed code must be readable by its fixed
+# service identities and writable only by its administrator. Secrets live in
+# separate /etc/peritus files, never this copied source/dependency tree.
+chmod -R a+rX,go-w /opt/peritus/app
 runuser -u postgres -- psql -v ON_ERROR_STOP=1 -f /opt/peritus/app/deploy/bootstrap.sql
 runuser -u postgres -- env PERITUS_DATABASE_DSN="dbname=peritus user=postgres host=/var/run/postgresql options='-c role=peritus_owner'" PERITUS_CONFIG_FILE=/opt/peritus/app/config/application.toml /opt/peritus/app/.venv/bin/peritus migrate
 runuser -u postgres -- psql -v ON_ERROR_STOP=1 -d peritus -f /opt/peritus/app/deploy/permissions.sql
@@ -117,7 +178,7 @@ runuser -u postgres -- psql -v ON_ERROR_STOP=1 -d peritus <<'SQL'
 INSERT INTO service_status(name,state,summary) VALUES
  ('lab','running','Private dashboard deployed. Provider checks and chain verification are available.'),
  ('research','collection_only','Collection-only operation; optional baseline screens and autonomous research remain disabled. Manual research requires audited history and deliberate enablement; qualification and trading remain disabled.'),
- ('execution','disabled','No signer or transaction submission process exists. Authorized capital is zero.')
+ ('execution','disabled','Collection-only installation leaves funded executor and signer stopped; authorized capital remains zero.')
 ON CONFLICT(name) DO UPDATE SET state=excluded.state,summary=excluded.summary,updated_at=now();
 -- A new reviewed source must publish its own native audit projection. Retain
 -- all original capture/audit rows while clearing the previous readiness view.

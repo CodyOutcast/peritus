@@ -23,9 +23,30 @@ class InferenceClient:
     @classmethod
     def local(cls):return cls(protocol.SOCKET_PATH,pwd.getpwnam('peritus_model').pw_uid)
 
-    async def complete(self,operation_id:UUID,messages,*,contract='tool_decision',profile='research',max_tokens=None):
+    async def source(self,operation_id,payload,*,cycle_id,decision):
+        request=protocol.WebEnvelope.model_validate_json(canonical({'operation_id':str(operation_id),'cycle_id':str(cycle_id),
+            'decision':decision,'request':payload}),strict=True)
+        writer=None
+        try:
+            wire.directory(self.path,self.server_uid);info=self.path.lstat()
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid!=self.server_uid or stat.S_IMODE(info.st_mode)!=0o660:
+                raise wire.WireError('Web inference socket identity rejected')
+            async with asyncio.timeout(protocol.CALL_TIMEOUT+30):
+                reader,writer=await asyncio.open_unix_connection(self.path,limit=protocol.REPLY_LIMIT)
+                if wire.peer_uid(writer)!=self.server_uid:raise wire.WireError('Web broker peer rejected')
+                await wire.write(writer,request.model_dump(mode='json'),protocol.REQUEST_LIMIT)
+                reply=protocol.WebReply.model_validate_json(canonical(await wire.read(reader,protocol.REPLY_LIMIT,
+                    timeout=protocol.CALL_TIMEOUT+10)),strict=True)
+                if reply.operation_id!=request.operation_id:raise wire.WireError('Web reply identity changed')
+                return reply.model_dump(mode='json')
+        except (OSError,ValueError,TimeoutError):raise InferenceUnavailable('Original web operation reply unavailable') from None
+        finally:
+            if writer is not None:await wire.close(writer)
+
+    async def complete(self,operation_id:UUID,messages,*,contract='tool_decision',profile='research',max_tokens=None,cycle_id=None,decision=None):
         request=protocol.Envelope.model_validate_json(canonical({'operation_id':str(operation_id),'messages':messages,
-            'contract':contract,'profile':profile,'max_tokens':max_tokens}),strict=True)
+            'contract':contract,'profile':profile,'max_tokens':max_tokens,
+            'cycle_id':str(cycle_id) if cycle_id is not None else None,'decision':decision}),strict=True)
         writer=None
         try:
             wire.directory(self.path,self.server_uid);info=self.path.lstat()

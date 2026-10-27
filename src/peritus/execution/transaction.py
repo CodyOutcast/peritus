@@ -111,6 +111,12 @@ def prepare(order,build,packet,limits,*,compute_units=None,config=None,now=None)
         instructions.append(Instruction(Pubkey.from_string(ix.programId),raw,
             [AccountMeta(Pubkey.from_string(a.pubkey),a.isSigner,a.isWritable) for a in ix.accounts]))
         original.append((ix.programId,metas,raw))
+    from peritus.execution.sender_contract import instruction as sender_instruction
+    tip=sender_instruction(order)
+    if tip is not None:
+        instructions.append(tip)
+        original.append((str(tip.program_id),[{'pubkey':str(a.pubkey),'isSigner':a.is_signer,'isWritable':a.is_writable}
+            for a in tip.accounts],bytes(tip.data)))
     tables={key:value['addresses'] for key,value in core['lookups'].items()}
     lookups=[AddressLookupTableAccount(Pubkey.from_string(key),[Pubkey.from_string(a) for a in addresses])
         for key,addresses in sorted(tables.items())]

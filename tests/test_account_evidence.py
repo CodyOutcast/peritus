@@ -51,6 +51,9 @@ def fixture_state(request,body,*,seeded=False):
     sol_raw=bytearray(82);sol_raw[36:44]=(10**12).to_bytes(8,'little');sol_raw[44:46]=bytes([9,1])
     records[SOL]=envelope(sol_raw)
     records[request.wallet]=envelope(b'',SYSTEM,lamports=10**10)
+    if request.sender_tip_lamports:
+        from peritus.execution.sender_contract import RECIPIENT
+        records[RECIPIENT]=envelope(b'',SYSTEM,lamports=1000000)
     base_program=records[request.mint]['owner']
     # Native fixture base mint is Token-2022; bundle prefixes must match it.
     base=associated(request.wallet,request.mint,base_program)
