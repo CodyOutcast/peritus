@@ -1438,6 +1438,20 @@ BEGIN
       RAISE EXCEPTION 'Dashboard owner-session proof or uniqueness missing'; END IF;
   END IF;
   -- execution_dashboard_restore_v1_end
+  -- dashboard_history_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='107_dashboard_account_history.sql') THEN
+    IF (execution_dashboard_history()->>'version' IS DISTINCT FROM 'execution_dashboard_history_v1'
+      OR execution_dashboard_history()->'signing_authorized' IS DISTINCT FROM 'false'::jsonb
+      OR execution_dashboard_history()->'submission_authorized' IS DISTINCT FROM 'false'::jsonb
+      OR execution_dashboard_history()->>'wallet' IS DISTINCT FROM (SELECT execution_wallet FROM control WHERE singleton)
+      OR jsonb_array_length(execution_dashboard_history()->'equity')>240
+      OR jsonb_array_length(execution_dashboard_history()->'trades')>25
+      OR EXISTS(SELECT FROM unnest(ARRAY['execution_dashboard_recent_intents','execution_dashboard_risk_points',
+        'execution_dashboard_wallet_source','execution_dashboard_receipt_events']) AS name
+        WHERE NOT EXISTS(SELECT FROM pg_index WHERE indexrelid=to_regclass(name) AND indisvalid AND indisready))) THEN
+      RAISE EXCEPTION 'Dashboard observation reader, bounds or indexes missing'; END IF;
+  END IF;
+  -- dashboard_history_restore_v1_end
 END $$;
 SELECT 'isolated_restore_ok' AS result, count(*) AS market_count FROM market;
 SELECT 'permanent_library_restored' AS result,

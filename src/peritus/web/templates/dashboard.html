@@ -1,94 +1,65 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Peritus · {{ page|capitalize }}</title><link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script><script src="/static/daily.js" defer></script><script src="/static/execution_controls.js" defer></script></head>
-<body><aside class="sidebar">
-  <a class="brand" href="/"><span class="brand-mark">P</span> PERITUS</a><span class="sidebar-caption">RESEARCH WORKSPACE</span>
-  <nav aria-label="Main navigation"><a href="/" {% if page=='overview' %}aria-current="page"{% endif %}>Overview <span>01</span></a><a href="/research" {% if page=='research' %}aria-current="page"{% endif %}>Research <span>02</span></a><a href="/performance" {% if page=='performance' %}aria-current="page"{% endif %}>Performance <span>03</span></a></nav>
-  <div class="sidebar-bottom"><span class="status-dot"></span> SOLANA MAINNET<p>Evidence before execution.</p><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out ↗</button></form></div>
-</aside><main class="workspace">
-  <header class="topbar"><span>PERITUS / {{ page|upper }}</span><div><span id="connection" class="badge">CONNECTED</span> <time id="updated" datetime="{{ data.as_of }}"></time></div></header>
-  <section class="heading"><p class="eyebrow">THE LAB, IN FOCUS</p><h1>{{ {'overview':'Workspace overview','research':'Research & evidence','performance':'Performance'}[page] }}</h1><p class="muted">{{ {'overview':'What is running, what we know, and what needs attention.','research':'A clear record of hypotheses, tests, and decisions.','performance':'Simulated results and actual capital, kept separate.'}[page] }}</p></section>
-  <div class="notice"><span class="status-dot"></span><strong id="execution-mode-label">Execution {{ data.control.execution_mode|replace('_',' ') }}</strong><span id="execution-capital-label">Authorized capital: {{ data.control.authorized_capital }} lamports. Current release, wallet and risk gates remain required.</span></div>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Peritus · {{ page|capitalize }}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/workspace.js" defer></script><script src="/static/app.js" defer></script>
+  <script src="/static/daily.js" defer></script><script src="/static/execution_controls.js" defer></script>
+</head>
+<body data-page="{{ page }}">
+<a class="skip-link" href="#workspace">Skip to content</a>
+<aside class="sidebar">
+  <a class="brand" href="/" aria-label="Peritus overview"><span class="brand-mark" aria-hidden="true">P</span> PERITUS</a>
+  <span class="sidebar-caption">OPERATOR WORKSPACE</span>
+  <nav aria-label="Main navigation">
+    {% for key,url,label in [('overview','/','Overview'),('research','/research','Research'),('performance','/performance','Account')] %}
+    <a href="{{ url }}" {% if page==key %}aria-current="page"{% endif %}>{{ label }} <span aria-hidden="true">{{ '%02d'|format(loop.index) }}</span></a>
+    {% endfor %}
+  </nav>
+  <div class="sidebar-bottom"><span class="network-label">SOLANA / SOL</span><p>Evidence before execution.</p>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out ↗</button></form>
+  </div>
+</aside>
+<main class="workspace" id="workspace" tabindex="-1">
+  <header class="topbar"><span>PERITUS / {{ 'ACCOUNT' if page=='performance' else page|upper }}</span>
+    <div><span id="connection" class="badge">STORED SNAPSHOT</span><time id="updated" datetime="{{ data.as_of }}"></time></div>
+  </header>
+  <div id="refresh-notice" class="refresh-notice" role="status" hidden>Connection unavailable. Values below are retained observations; management actions are paused.</div>
+  <section class="heading"><p class="eyebrow">{{ 'YOUR DAILY CHECK' if page=='overview' else 'IDEAS TO EVIDENCE' if page=='research' else 'CAPITAL & PERFORMANCE' }}</p>
+    <h1>{{ {'overview':'A clear view of the lab.','research':'Research workspace','performance':'Account & performance'}[page] }}</h1>
+    <p class="muted">{{ {'overview':'Operations, account protection and the next useful action.','research':'Follow the pipeline. Inspect the strategy. Review the evidence.','performance':'Recorded SOL accounting, positions and execution activity.'}[page] }}</p>
+  </section>
+  <div class="mode-strip"><span id="execution-mode-label" class="badge">Execution {{ data.control.execution_mode|replace('_',' ') }}</span>
+    <span>Research <strong id="mode-research">{{ 'enabled' if data.research_control.enabled else 'paused' }}</strong></span>
+    <span>Authorized <strong id="mode-capital">{{ data.workspace.account.capital_sol if data.workspace.account.capital_sol is not none else '—' }} SOL</strong></span>
+    <details class="mode-details"><summary>Authority details</summary><p id="execution-capital-label">Authorized capital: {{ data.control.authorized_capital }} lamports. Current release, wallet and risk gates remain required.</p></details>
+  </div>
   {% if page=='overview' %}
-  {% include 'collection_daily.html' %}
-  <details class="panel overview-details"><summary>Execution controls &amp; recorded wallet</summary>{% include 'execution_status.html' %}</details>
-  <details class="panel overview-details"><summary>Research controls &amp; readiness</summary>
-  {% endif %}
-  {% if page in ('overview','research') %}
-  <section class="panel" aria-labelledby="research-control-title">
-    <div class="panel-heading"><h2 id="research-control-title">Research controls</h2><span id="research-control-state" class="badge">{{ 'ENABLED' if data.research_control.enabled else 'PAUSED' }}</span></div>
-    <p class="prose muted">Enable reviewed research only after its readiness checks pass. Collection, archives, monitoring and position protection continue when research is paused. These controls authorize no trading or capital.</p>
-    <p id="research-control-blockers" class="muted prose">{{ data.research_control.blockers|join(', ')|replace('_',' ') if data.research_control.blockers else 'Engineering source, collection protection and fourteen audited dates pass the research enablement checks.' }}</p>
-    <p class="muted prose">Control revision <span id="research-control-revision">{{ data.research_control.revision }}</span> · <span id="research-source-state">{{ 'Source approved' if data.research_control.approved_source_hash==data.research_control.runtime_source_hash else 'Exact runtime source needs owner approval' }}</span></p>
-    <p id="research-search-status" class="muted prose">S3-pro research search: {{ data.research_search.quota.used }} of 2 provider requests used for {{ data.research_search.quota.day }} (Asia/Shanghai), including retries and uncertain submissions. Resets {{ data.research_search.quota.resets_at }}. {{ 'Reviewed charge contract available.' if data.research_search.charge_contract_reviewed else 'Search waits for owner review of the total charge contract and currency ceiling.' }} Saved reports can be reused without another request.</p>
-    <form method="post" action="/research-control" id="research-control-form">
-      <p id="research-round-status" class="muted prose">Shared research round: {{ data.research_round.used }} of {{ data.research_round.maximum_trials }} counted configurations reserved across families. Screens, failures and mandatory references count. {% for family in data.research_round.families %}Reviewed family: {{ family.used }} of {{ family.maximum_trials }} reserved. {% endfor %}{{ 'No round declared yet.' if not data.research_round.round_id else 'A new round requires genuinely new audited development dates; exhaustion never resets this allowance.' }}</p>
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="request_id" value="{{ control_request_id }}">
-      <input type="hidden" name="revision" value="{{ data.research_control.revision }}">
-      <input type="hidden" name="source_hash" value="{{ data.research_control.runtime_source_hash }}"><input type="hidden" name="auditor_hash" value="{{ data.research_control.auditor_hash }}">
-      <button name="action" value="enable" id="enable-research" {% if not data.research_control.can_enable %}disabled{% endif %}>Enable reviewed research</button>
-      <button name="action" value="pause" id="pause-research" {% if not data.research_control.can_pause %}disabled{% endif %}>Pause research</button>
-    </form>
-    <p class="muted prose">Source approval is a separate administrator action. If a revision changes, reload this page before submitting.</p>
-  </section>
-  <section class="panel"><div class="panel-heading"><h2>Research discovery</h2><span id="discovery-state" class="badge">{{ 'REVIEW REQUIRED' if not data.research_discovery.guards_intact else 'PAUSED' if not data.research_discovery.enabled else 'WAITING' if data.research_discovery.readiness_blockers else 'ENABLED' }}</span></div>
-    <p class="muted prose">Grounded explanations and clearly labelled conjectures share permanent memory. Normally two new-hypothesis experiments precede one worthwhile improvement; improvements require repeatable development evidence after costs and a specific question. Original work keeps priority. Mandatory comparison books and duplicate recovery add no new opportunity. Every family shares the research-round allowance.</p>
-    <p id="discovery-summary" class="muted prose">{{ data.research_discovery.exploration_pending }} new-hypothesis and {{ data.research_discovery.improvement_pending }} improvement opportunities pending; {{ data.research_discovery.blocked }} need evidence or data review. Next preference: {{ data.research_discovery.preferred_purpose }}. Original jobs waiting or running: {{ data.research_discovery.original_jobs }}.</p>
-    <p id="discovery-blockers" class="muted prose">{% if data.research_discovery.readiness_blockers %}{{ data.research_discovery.readiness_blockers|join(', ')|replace('_',' ') }}{% elif data.research_discovery.worker_waiting_reason %}{{ data.research_discovery.worker_waiting_reason|replace('_',' ') }}{% elif not data.research_discovery.enabled %}Research remains paused until deliberate operator enablement.{% else %}Current source, audited data and collection gates pass. Original unfinished work keeps priority.{% endif %}</p>
-    <div id="discovery-opportunities">{% for item in data.research_discovery.recent %}<article class="service"><div><h3>{{ item.feature|replace('_',' ') }} · {{ item.purpose }}</h3><p>{{ item.state|replace('_',' ') }}{% if item.reason %} · {{ item.reason|replace('_',' ') }}{% endif %}</p><small>Opportunity {{ item.proposal_id }}{% if item.job_id %} · Original job {{ item.job_id }}{% endif %}</small>{% if item.run_id %}<a href="/research/{{ item.run_id }}">Original development evidence ↗</a>{% endif %}</div></article>{% else %}<p class="empty">No grounded opportunities recorded for this source. Collection-only operation continues independently.</p>{% endfor %}</div>
-  </section>
-  {% endif %}
-  {% if page in ('overview','research') %}{% include 'lifecycle.html' %}{% endif %}
-  {% if page=='overview' %}
-  </details>
-  <details class="panel overview-details"><summary>Collection records, services &amp; open issues</summary>
-  <section class="metrics" aria-label="Collection summary">
-    <article><span>Discovered migrations</span><strong data-count="discovered">{{ data.counts.discovered }}</strong><small>Provisional provider observations</small></article>
-    <article><span>Verified graduations</span><strong data-count="verified">{{ data.counts.verified }}</strong><small>Canonical migration and pool proved</small></article>
-    <article><span>Closed data segments</span><strong data-count="segments">{{ data.counts.segments }}</strong><small><span data-count="pending_uploads">{{ data.counts.pending_uploads }}</span> awaiting verified archive</small></article>
-    <article><span>Unrecovered gaps</span><strong data-count="gaps">{{ data.counts.gaps }}</strong><small>Never treated as zero activity</small></article>
-  </section>
-  <section class="panel"><div class="panel-heading"><h2>Collection and research operation</h2><span class="tag">SNAPSHOT-FIRST CAPTURE</span></div><p class="prose muted">Development, future validation, calibration and shadow retain separate evidence. Research requires reviewed source, healthy collection, fourteen audited development days and deliberate enablement. Check stored service health and evidence stages for the current operating state.</p><p class="muted"><span data-count="snapshot_rounds">{{ data.counts.snapshot_rounds }}</span> closed snapshot rounds · <span data-count="tracked_pools">{{ data.counts.tracked_pools }}</span> selected pools · Continuous transaction streaming is optional and disabled.</p><p class="muted">Model spend allowance used: $<span data-spend="today_usd">{{ '%.4f'|format(data.spend.today_usd) }}</span> today · $<span data-spend="month_usd">{{ '%.4f'|format(data.spend.month_usd) }}</span> this UTC month. Includes retained reservations for uncertain charges; separate from trading P&amp;L.</p></section>
-  <section class="panel"><div class="panel-heading"><h2>Audited collection</h2><span id="data-readiness-state" class="tag">{{ 'STALE' if data.data_readiness.stale else data.data_readiness.state|upper }}</span></div>
-    <p id="accepted-dates" class="muted prose">Accepted full UTC dates: {{ data.data_readiness.accepted_dates|join(', ') or 'None verified yet' }}.</p>
-    <p id="development-dates" class="muted prose">14-day development data gate: {{ 'ready' if data.data_readiness.development_data_ready else 'waiting' }}. Research requires passing engineering and operational gates plus deliberate operator enablement.</p>
-    <p id="collection-headroom" class="muted prose">Resource, quota and backup headroom appear after a fresh independent monitor check.</p>
-    <details><summary>UTC coverage, archive and provenance checks</summary><p id="audit-identity" class="muted prose">Audit {{ data.data_readiness.get('auditor_hash','unavailable') }}</p><div id="coverage-days">{% for day in data.data_readiness.days %}<p class="muted prose">{{ day.date }} · {{ day.rounds }}/1440 rounds · {{ day.audited }} audited · {{ day.missing_minutes }} missing · archive {{ 'verified' if day.archive_verified else 'pending' }} · {{ day.development_blockers|join(', ')|replace('_',' ') or 'accepted' }}</p>{% else %}<p class="empty">No coverage audit has reported yet.</p>{% endfor %}</div></details>
-  </section>
-  <section class="panel"><div class="panel-heading"><h2>Current work</h2><span class="tag">LIVE SERVICE STATUS</span></div><div id="services">
-    {% for service in data.services %}<article class="service"><div><h3>{{ service.name|capitalize }}</h3><p>{{ service.summary }}</p></div><span class="badge {% if service.stale %}warning{% endif %}">{{ 'STALE' if service.stale else service.state|upper }}</span></article>{% else %}<p class="empty">No service has reported status yet.</p>{% endfor %}
-  </div></section>
-  <section class="panel"><div class="panel-heading"><h2>Needs attention</h2><span class="muted">Concrete blockers and next actions</span></div><div id="issues">
-    {% for issue in data.issues %}<article class="issue"><span class="tag">{{ issue.severity|upper }}</span><div><h3>{{ issue.summary }}</h3><p>{{ issue.action }}</p><small>{{ issue.attempts }} recovery/check attempts</small></div></article>{% else %}<p class="empty">No open issues reported.</p>{% endfor %}
-  </div></section>
-  </details>
+    {% include 'collection_daily.html' %}
+    {% include 'overview_workspace.html' %}
+    <details class="panel overview-details"><summary>Collection evidence &amp; service diagnostics</summary>{% include 'operations_details.html' %}</details>
+    {% include 'activity_details.html' %}
   {% elif page=='research' %}
-  <section class="panel"><div class="panel-heading"><h2>Development hypotheses</h2><span class="tag">LONG ONLY · DEVELOPMENT</span></div><h3>Momentum is the initial reference</h3><p class="muted prose">Grounded hypotheses can also test reviewed reversal and steady-return patterns. Predictions, causal inputs and falsifiers are declared before testing, with shared lineage and allowance. Development replays use one cost-aware cash-and-position book; fixed studies compare mandatory reference books, stresses and coarse lookback neighbors. These results remain unqualified development evidence.</p><div class="steps"><span>Shared evidence</span><span>Grounded prediction</span><span>Counted experiment</span><span>Future validation</span><span>Shadow</span></div></section>
-  <section class="panel"><div class="panel-heading"><h2>Strategy library</h2><span class="tag">PERMANENT IDEAS · RECENT EVIDENCE</span></div><p class="muted prose">One account and one funded strategy. Ideas stay in the library permanently; failed or stale evidence removes eligibility, not the idea. Daily checks and weekly replacement reviews require cost-aware evidence. The counts and original assessments below determine recorded qualification. Trading is disabled.</p><div id="strategy-ideas">{% for idea in data.strategy_library.ideas %}<article class="service"><div><h3>{{ idea.title }}</h3><p>{{ idea.mechanism }}</p><small>{{ idea.feature_family }} · {{ idea.id }}</small></div><span class="badge">PERMANENT</span></article>{% else %}<p class="empty">No ideas registered yet. The next baseline run or maintenance task registers the first research program.</p>{% endfor %}</div>
-  <div id="strategy-variants">{% for item in data.strategy_library.variants %}<article class="service"><div><h3>{{ item.title }} · {{ 'Legacy' if item.legacy else 'Top ' ~ item.config.get('top_n','—') }}</h3><p>{{ item.config.get('horizon_minutes','—') }}-minute horizon{% if item.config.get('selection_role') %} · {{ item.config.selection_role|replace('_',' ') }}{% endif %} · {{ item.eligibility|replace('_',' ') }}</p>{% if item.latest_run %}<a href="/research/{{ item.latest_run }}">Latest recorded evidence ↗</a>{% endif %}</div><span class="badge">{{ item.eligibility|replace('_',' ')|upper }}</span></article>{% endfor %}</div></section>
-  <section class="panel"><div class="panel-heading"><h2>Validation calendar</h2><span class="tag">14 + 7 + 3 OBSERVED DAYS</span></div><p class="muted prose">Develop on 14 audited days, freeze configuration before 7 actual future validation days, then calibrate on those 21 observed days, excluding any intervening gap. Freeze the finalist before 3 full future UTC shadow days. At most 10 configurations per batch. Plans and simulated evaluations remain separate from qualification.</p><div id="research-calendar">{% for batch in data.strategy_library.batches %}<p class="muted prose">UTC development {{ batch.starts_at.strftime('%Y-%m-%d') }} → {{ batch.development_end.strftime('%Y-%m-%d') }} · {% if batch.validation_begins_at %}validation {{ batch.validation_begins_at.strftime('%Y-%m-%d') }} → {{ batch.validation_end.strftime('%Y-%m-%d') }}{% else %}validation awaits prospective freeze{% endif %} · {% if batch.holdout_end %}shadow ends {{ batch.holdout_end.strftime('%Y-%m-%d') }}{% else %}shadow awaits completed calibration{% endif %}<br>{{ 'Historical fixed plan' if batch.calendar_version=='fixed_v1' else 'Prospective calendar' }} {{ batch.id }}{% if batch.validation_frozen_at %} · validation frozen {{ batch.validation_frozen_at.isoformat() }}{% endif %}</p>{% else %}<p class="empty">The first research registration creates its development plan.</p>{% endfor %}</div></section>
-  <section class="panel"><div class="panel-heading"><h2>Finalist reservations</h2><span class="tag">RESERVATION ONLY</span></div><p class="muted prose">One counted candidate and its frozen source can reserve the future holdout dates. Approved development exports block reserved windows. Explicit abandonment consumes the entire window permanently. Sealed financial results appear only after their original publication.</p>
-  {% for item in data.strategy_library.finalists %}<article class="service"><div><h3>{{ item.stage|title }} candidate {{ item.variant_id }}</h3><p>UTC {{ item.begins_at.strftime('%Y-%m-%d') }} → {{ item.ends_at.strftime('%Y-%m-%d') }} · <a href="/research/{{ item.source_run_id }}">Frozen development evidence ↗</a></p><small>Reservation {{ item.id }} · source {{ item.source_hash[:12] }}</small></div><span class="badge">{{ 'ABANDONED · CONSUMED' if item.abandoned_at else 'EVALUATED · CONSUMED' if item.released else 'RESERVED' }}</span></article>{% else %}<p class="empty">No finalist reserved. Calendars alone do not reserve or seal evidence.</p>{% endfor %}</section>
-  <section class="panel"><div class="panel-heading"><h2>Chronological evaluations</h2><span class="tag">SIMULATED EVIDENCE</span></div><p class="muted prose">Prospective commitments freeze each validation or holdout candidate and its source. Technical retries keep the original data assignment. Results appear only after their immutable release consumes the window. No result grants qualification or capital.</p>
-  {% for item in data.evaluations %}<article class="service"><div><h3>{{ item.stage|title }} · {{ item.outcome|replace('_',' ') }}</h3><p>Batch {{ item.batch_id }} · variant {{ item.variant_id }}</p>{% if item.artifacts==8 %}<a href="/evaluation-reports/{{ item.run_id }}/report.json">Released period report ↗</a>{% else %}<p class="muted">Result sealed; artifact publication pending.</p>{% endif %}<small>{{ item.run_id }} · source {{ item.source_hash[:12] }}</small></div><span class="badge">{{ 'PUBLISHED' if item.artifacts==8 else 'DELIVERY PENDING' }}</span></article>{% else %}<p class="empty">No period evaluation has been released. A reservation alone is not a result.</p>{% endfor %}</section>
-  <section class="panel"><div class="panel-heading"><h2>Recorded research</h2><span class="tag">DEVELOPMENT EVIDENCE</span></div><p class="muted prose">Factor screens compare sampled price outcomes; portfolio replays simulate costs and one shared position book. Fixed studies compare independently budgeted books under shared execution assumptions. These are development results, not qualified strategies or observed fills. Short history remains insufficient evidence.</p><div id="research-runs">
-  {% for item in data.research_runs %}<article class="service"><div><h3><a href="/research/{{ item.id }}">{{ item.search_family|replace('_',' ') }} ↗</a></h3><p>{% if not item.summary_available %}Summary unavailable{% elif item.kind=='replay_study' %}{{ item.summary.get('study',{}).get('case_count',0) }} comparison/stress cases{% elif item.kind=='portfolio_replay' %}{{ item.summary.get('replay',{}).get('counts',{}).get('round_trips',0) }} modeled round trips{% else %}{{ item.summary.get('screen',{}).get('complete_decisions',0) }} complete horizon decisions{% endif %} · {{ item.summary.get('data',{}).get('rounds',0) }} audited sampling rounds</p><small>{{ item.id }}</small></div><span class="badge {{ 'warning' if item.outcome=='insufficient_evidence' or item.state=='technical_failure' else '' }}">{{ (item.outcome or item.state)|replace('_',' ')|upper }}</span></article>{% else %}<p class="empty">No research run has completed. Dataset audits and deterministic screen tools are available as bounded manual tasks.</p>{% endfor %}
-  </div></section>
-  {% if run %}
-  <section class="panel"><div class="panel-heading"><h2>Run evidence</h2><span class="tag">{{ run.state|upper }}</span></div><h3>{{ run.search_family|replace('_',' ') }}</h3><p class="muted prose">{{ run.config.mechanism }}</p><p class="muted prose">Falsifier: {{ run.config.falsifier }}</p>
-  {% set screen=run.summary.get('screen',{}) %}{% set quality=run.summary.get('data',{}) %}
-  {% if run.kind=='replay_study' %}{% include 'study_metrics.html' %}{% elif run.kind=='portfolio_replay' %}{% include 'replay_metrics.html' %}{% else %}
-  <p class="muted prose">{% if run.config.get('direction')=='long_only' %}Long-only · top {{ run.config.top_n }} selection · {{ run.config.horizon_minutes }}-minute label horizon. This screen's overlapping cohorts are diagnostics, not a simulated position book.{% else %}Legacy exploratory configuration. This run predates the fixed top-N long-only contract; its evidence remains unchanged.{% endif %}</p>
-  <div class="metrics"><article><span>Audited data hours</span><strong>{{ '%.2f'|format(quality.get('span_hours',0)) }}</strong><small>Seven-day capture gate {{ 'passed' if quality.get('capture_seven_day_gate') else 'pending' }}</small></article><article><span>Complete horizon decisions</span><strong>{{ screen.get('complete_decisions',0) }}</strong><small>Fixed formation cohorts</small></article><article><span>Missing matured outcomes</span><strong>{{ screen.get('missing_matured_outcomes',0) }}</strong><small>Retained in evidence</small></article><article><span>Descriptive rank IC</span><strong>{{ '%.3f'|format(screen.descriptive_mean_rank_ic) if screen.get('descriptive_mean_rank_ic') is not none else '—' }}</strong><small>No statistical acceptance claim</small></article></div>
-  {% endif %}
-  <p class="muted prose">Trading is disabled. This exposed development dataset cannot become untouched holdout data. Qualified execution comparisons, unseen tests and quote-backed shadow remain outstanding.</p>
-  {% if quality.get('token_review_reasons') is not none %}<p class="muted prose">{{ quality.get('quality_counts',{}).get('unreviewed_controls',0) }} observations have unsupported or missing token controls. Metadata-only extensions are reviewed from captured bytes; unknown transfer semantics remain excluded. Token checks do not establish executable performance.</p>{% endif %}
-  {% if run.state=='completed' %}<div class="steps"><a href="/reports/{{ run.id }}/report.json">Full diagnostic report ↗</a><a href="/reports/{{ run.id }}/acceptance.json">Data acceptance ↗</a><a href="/reports/{{ run.id }}/manifest.json">Frozen manifest ↗</a></div>{% else %}<p class="muted prose">{{ 'Technical failure: no result was published. Retained evidence is available for operator inspection.' if run.state=='technical_failure' else 'This task is still running. Reports appear after successful publication.' }}</p>{% endif %}
-  <p class="muted prose">Run {{ run.id }}<br>Dataset {{ run.dataset_hash }}<br>Configuration {{ run.config_hash }}<br>Source {{ run.source_hash }}</p></section>
-  {% endif %}
+    {% include 'run_evidence.html' %}
+    {% include 'research_pipeline.html' %}
+    {% include 'strategy_library.html' %}
+    <details class="panel overview-details" id="research-settings"><summary>Research controls &amp; discovery queue</summary>{% if data.get('deployment',{}).get('profile')=='collection_only' %}<p class="prose">Research is paused. Research controls and the discovery queue are unavailable until the research services receive a separately reviewed rollout and manual enablement. Collection and archives continue independently.</p>{% else %}{% include 'research_controls.html' %}{% endif %}</details>
+    <details class="panel overview-details"><summary>Qualification &amp; release evidence</summary>{% include 'lifecycle.html' %}</details>
+    <details class="panel overview-details"><summary>Calendars, reservations &amp; recorded runs</summary>{% include 'research_records.html' %}</details>
   {% else %}
-  {% include 'performance_evidence.html' %}
+    {% include 'account_workspace.html' %}
+    <details class="panel overview-details" id="account-controls"><summary>Manage account &amp; strategy release</summary>{% include 'execution_status.html' %}</details>
+    <details class="panel overview-details" id="simulation-evidence"><summary>Simulation &amp; published shadow evidence</summary>{% include 'performance_evidence.html' %}</details>
   {% endif %}
-  {% if page=='overview' %}<details class="panel overview-details"><summary>Recent activity log</summary><section><div class="panel-heading"><h2>Recent activity</h2><span class="tag">BOUNDED LOG RETENTION</span></div><div id="recent-activity">{% for event in data.activity %}<article class="service"><div><h3>{{ event.service }}</h3><p>{{ event.message }}</p></div><span class="badge">{{ event.importance|upper }}</span></article>{% else %}<p class="empty">No recent activity recorded.</p>{% endfor %}</div><p class="muted prose">Activity: 7 days · routine logs: 14 days · errors: 30 days. Unresolved incident context and permanent research evidence remain retained.</p></section></details>{% endif %}
-  <footer>PERITUS <span>Private operator workspace · Operator clock: Asia/Shanghai · Evidence windows: UTC</span></footer>
-</main></body></html>
+  <noscript><p class="notice">Live updates and interactive tools require JavaScript. These are stored observations; reload to check for changes. Account charts and recent activity load with JavaScript.</p></noscript>
+  <footer>PERITUS <span>Private workspace · Shanghai operator clock · UTC evidence windows</span></footer>
+</main>
+<dialog id="action-review" aria-labelledby="action-review-title" aria-describedby="action-review-description">
+  <form method="dialog"><button class="dialog-close" aria-label="Cancel review">×</button></form>
+  <p class="eyebrow">REVIEW BEFORE APPLYING</p><h2 id="action-review-title">Confirm action</h2>
+  <p id="action-review-description"></p><dl id="action-review-fields" class="definition-grid"></dl>
+  <details><summary>Exact request</summary><pre id="action-review-command"></pre></details>
+  <div class="dialog-actions"><button type="button" id="action-review-cancel">Cancel</button><button type="button" id="action-review-confirm" class="button-primary">Confirm action</button></div>
+</dialog>
+</body></html>

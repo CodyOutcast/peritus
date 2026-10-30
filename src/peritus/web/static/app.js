@@ -45,7 +45,6 @@ function renderEvidence(data) {
       : 'No original qualification assessment is published.', 'empty'));
   }
   if (!data.pnl) return;
-  renderFunded(data.pnl.funded);
   const history = data.pnl.historical, book = data.pnl.shadow;
   for (const [id, item] of [['historical-pnl', history], ['shadow-pnl', book]]) {
     const target = document.querySelector(`#${id}`);
@@ -125,21 +124,6 @@ function renderDiscovery(data) {
   }
   if (!discovery.recent.length) queue.append(element('p', 'No grounded opportunities recorded for this source. Collection-only operation continues independently.', 'empty'));
 }
-function renderFunded(actual) {
-  const target = document.querySelector('#funded-evidence');
-  if (!target) return;
-  target.replaceChildren();
-  const headline = document.querySelector('#funded-pnl');
-  if (headline) headline.textContent = actual?.accounting_complete && actual.realized_pnl_sol !== null ? actual.realized_pnl_sol + ' SOL' : '—';
-  if (!actual) { target.append(element('p', 'No activated release with an original wallet projection is recorded. Actual wallet performance is unavailable.', 'empty'));return; }
-  const amount = value => value ?? 'unknown';
-  target.append(element('p', `Wallet ${actual.wallet} · recorded ${actual.observed_at || 'unknown time'} · ${actual.accounting_complete ? 'history complete at observation' : 'incomplete or reconciliation required; P&L unavailable'}.`, 'prose'),
-    element('p', `Native wallet ${amount(actual.native_wallet_sol)} SOL · recorded realized P&L ${amount(actual.realized_pnl_sol)} SOL · network fees ${amount(actual.network_fees_sol)} SOL. Recorded P&L already includes settled costs assigned by the original ledger; fees are not subtracted again.`, 'muted prose'),
-    element('p', `External deposits ${amount(actual.deposits_sol)} SOL · withdrawals ${amount(actual.withdrawals_sol)} SOL, kept separate from profit. ${actual.position_count} held positions · ${actual.pending_count} pending wallet effects. No current executable wallet value is published by this page.`, 'muted prose'),
-    element('p', `Last recorded conservative NAV ${amount(actual.recorded_nav_sol)} SOL at ${actual.risk_observed_at || 'unknown time'}. Historical marks are not refreshed or revalued on page load. Ledger sequence ${actual.sequence} · head ${actual.head_hash}.`, 'muted prose'));
-  for (const position of actual.positions) target.append(element('p', `${position.mint} · ${position.units} raw units · retained basis ${position.basis_known ? position.basis_lamports : 'unknown'} lamports.`, 'muted prose'));
-  if (actual.position_count > actual.positions.length) target.append(element('p','At most ten positions shown; the original ledger retains the full inventory.','muted prose'));
-}
 function renderExecution(value) {
   const view = document.querySelector('#execution-view');
   if (!view) return;
@@ -179,9 +163,11 @@ async function refresh() {
     if (response.status === 401) { location.assign("/login"); return; }
     if (!response.ok) throw new Error("unavailable");
     const data = await response.json();
+    window.PeritusWorkspace?.render(data);
     renderEvidence(data);
     renderDiscovery(data);
     renderExecution(data.execution);
+    window.PeritusExecution?.status(data.execution);
     const executionLabel = document.querySelector('#execution-mode-label');
     if (executionLabel) executionLabel.textContent = 'Execution ' + data.control.execution_mode.replaceAll('_',' ');
     const capitalLabel = document.querySelector('#execution-capital-label');
@@ -309,9 +295,11 @@ async function refresh() {
       }
     }
     showTime(data.as_of);
+    window.PeritusWorkspace?.availability(true);
     connection.textContent = "CONNECTED";
     connection.className = "badge";
   } catch {
+    window.PeritusWorkspace?.availability(false);
     const executionState = document.querySelector('#execution-view-state');
     if (executionState) executionState.textContent = 'STALE / UNAVAILABLE';
     renderDiscovery({});

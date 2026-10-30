@@ -87,6 +87,8 @@ REVOKE ALL ON FUNCTION collection_daily_evidence(date) FROM PUBLIC,peritus_lab,p
 GRANT EXECUTE ON FUNCTION collection_daily_evidence(date) TO peritus_check;
 REVOKE ALL ON FUNCTION execution_dashboard_status() FROM PUBLIC,peritus_agent,peritus_research,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 GRANT EXECUTE ON FUNCTION execution_dashboard_status() TO peritus_lab;
+REVOKE ALL ON FUNCTION execution_dashboard_history() FROM PUBLIC,peritus_agent,peritus_research,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+GRANT EXECUTE ON FUNCTION execution_dashboard_history() TO peritus_lab;
 GRANT SELECT ON market,artifact,service_status,issue,control TO peritus_check,peritus_evaluator;
 GRANT SELECT,INSERT,UPDATE ON llm_request TO peritus_check,peritus_evaluator;
 GRANT INSERT,UPDATE ON service_status,issue TO peritus_check,peritus_evaluator;

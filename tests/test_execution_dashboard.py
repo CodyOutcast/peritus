@@ -33,7 +33,8 @@ def test_initial_dashboard_never_infers_empty_wallet_or_risk_is_ready(client):
     assert value['signing_authorized'] is False and value['submission_authorized'] is False
     page=client.get('/').text
     assert 'Execution disabled' in page and 'Authorized capital: 0 lamports' in page
-    assert 'No readiness is inferred from an empty account' in page
+    assert 'View account' in page
+    assert 'No readiness is inferred from an empty account' in client.get('/performance').text
 
 
 @pytest.mark.asyncio
@@ -55,6 +56,8 @@ async def test_owner_approved_funded_state_and_retained_stops_are_visible_withou
         assert value['daily']['recorded_eligible'] is True
         assert value['signing_authorized'] is False and value['submission_authorized'] is False
         assert 'submissions' not in value['risk'] and 'token_accounts' not in value['wallet']
+        strategies=client.get('/api/status').json()['workspace']['strategies']
+        assert strategies[0]['status']=='active' and strategies[0]['release_id']==str(release)
         page=client.get('/').text
         assert 'Execution funded' in page and 'Authorized capital: 1000000000 lamports' in page
         assert 'No release is activated' not in page
@@ -254,7 +257,7 @@ const elements={};for(const [name,value] of Object.entries({csrf:'fixture',reque
 const form={elements,dataset:{enabled:'true'},querySelectorAll:()=>[],addEventListener:(event,fn)=>{form.submit=fn}};
 const nodes={'#execution-control-form':form,'#execution-control-message':{},'#execution-control-result':{},'#execution-command':{},'#submit-execution-command':{}};
 let resolve,calls=[];const response=new Promise(r=>{resolve=r});
-const ctx={document:{querySelector:name=>nodes[name]},URLSearchParams,JSON,Number,AbortSignal:{timeout:()=>null},
+const ctx={document:{querySelector:name=>nodes[name]},PeritusWorkspace:{review:async()=>true},URLSearchParams,JSON,Number,AbortSignal:{timeout:()=>null},
 location:{assign:()=>{}},fetch:async(url,options)=>{calls.push(JSON.parse(options.body.get('command')));if(calls.length===1)throw Error('lost reply');return response}};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),ctx);
 async function settle(){for(let i=0;i<8;i++)await Promise.resolve()}

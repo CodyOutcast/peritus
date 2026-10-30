@@ -28,19 +28,19 @@ def run_node(database,script,*args):
     return json.loads(done.stdout)
 
 
-def prepare(database,wallet,action='fixture'):
+def prepare(database,wallet,action='fixture',*,mint=None):
     script="""
       import {readFileSync} from 'node:fs';import {Client} from 'pg';import {randomUUID} from 'node:crypto';
       import {Store} from './src/store.ts';import {sha} from './src/journal.ts';import {intent,quote} from './test/fixtures.ts';
       const config=JSON.parse(process.env.PERITUS_JOURNAL_TEST_CONFIG);if(config.database!=='peritus_test')throw Error('test_only');
       const pub=JSON.parse(readFileSync('./test/fixtures/published-v0.json','utf8'));
       const bytes=Buffer.from(pub.transaction_base64,'base64'), unsigned=Buffer.from(bytes);unsigned.fill(0,1,65);
-      const c=new Client(config);await c.connect();const s=new Store(c), id=await s.reserve({...intent(process.argv[1]),action:process.argv[2]});
+      const c=new Client(config);await c.connect();const s=new Store(c), id=await s.reserve({...intent(process.argv[1]),action:process.argv[2],...(process.argv[3] ? {mint:process.argv[3]} : {})});
       await s.append(id,randomUUID(),quote(new Date().toISOString()));await s.append(id,randomUUID(),{kind:'simulated',candidate:{
         messageHash:pub.message_sha256,unsignedWireHash:sha(unsigned),effectsHash:'4'.repeat(64),lastValidBlockHeight:100}});
       await c.end();console.log(JSON.stringify({id}));
     """
-    return run_node(database,script,wallet,action)['id']
+    return run_node(database,script,wallet,action,mint or '')['id']
 
 
 def raw_signed(conn,identity,wire):

@@ -8,7 +8,8 @@ exact-quote buy and sell argument/account metadata. These files serve
 `execution/instructions.py`, not the native capture decoder. The analyzer binds
 v2 fixed accounts and decoded setup/compute/cleanup data; it does not approve
 remaining CPI accounts, on-chain owners, effects or signing. See
-`../research/instruction_review.json` for source identities and limits.
+the source identities retained in each IDL JSON and the runtime review in
+`../research/simulation_review.json` for supported analysis and limits.
 
 `pump_fees.json` adds the bounded `FeeConfig`/`FeeTier`/`Fees` layouts for the research protocol quote review. `data/execution.py` separately reads global/pool state using the existing AMM subset. Pinned SDK/document hashes and supported quote semantics are in `../execution_review.json`. This does not extend the registry decoder's verification authority or authorize transaction execution.
 

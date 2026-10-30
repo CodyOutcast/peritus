@@ -22,8 +22,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from peritus.db import make_pool
 from peritus.engine.money import current_report
 from peritus.web.evidence import performance,lifecycle
+from peritus.web.workspace import account, strategies, strategy_rows
 from peritus.settings import Settings, get_settings
-from peritus.research.registry import library
 from peritus.research.policy import load_policy
 from peritus.web.auth import (
     COOKIE, LOGIN_COOKIE, allow_login, digest, fingerprint, login_token,
@@ -56,6 +56,7 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         control = await (await conn.execute('''SELECT singleton,research_running,execution_mode,authorized_capital,
             updated_at,research_engineering_hash,research_revision FROM control WHERE singleton''')).fetchone()
         execution=(await (await conn.execute('SELECT execution_dashboard_status() AS value')).fetchone())['value']
+        history=(await (await conn.execute('SELECT execution_dashboard_history() AS value')).fetchone())['value']
         if identities is None:
             from peritus.operations.research_control import identities as runtime_identities
             identities=await asyncio.to_thread(runtime_identities,Path(config).parent if config else ROOT.parents[2])
@@ -80,7 +81,7 @@ async def snapshot(pool,config=None,identities=None) -> dict:
             FROM llm_request WHERE created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'""")).fetchone()
         runs=await (await conn.execute('''SELECT id,kind,state,outcome,search_family,config_hash,source_hash,dataset_hash,
             created_at,finished_at,error_type FROM research_run ORDER BY created_at DESC LIMIT 10''')).fetchall()
-        variants=await library(conn,20)
+        variants=await strategy_rows(conn,history.get('active_release'))
         ideas=await (await conn.execute('SELECT id,title,mechanism_key,feature_family,universe,mechanism,created_at FROM alpha_idea ORDER BY created_at DESC LIMIT 20')).fetchall()
         batches=await (await conn.execute('''SELECT b.id,b.starts_at,b.development_end,b.calendar_version,b.scope,
             CASE WHEN b.calendar_version='fixed_v1' THEN b.validation_end ELSE validation.ends_at END AS validation_end,
@@ -135,7 +136,9 @@ async def snapshot(pool,config=None,identities=None) -> dict:
             "spend":spend,'research_runs':runs,'evaluations':evaluations,'strategy_library':{'ideas':ideas,'variants':variants,'batches':batches,
                 'finalists':finalists,'latest_review':review,'qualified':published['qualified'],'qualification_scope':'original_assessments_only','scope':'research_only','policy':load_policy(config).model_dump()},
             'activity':activity,"as_of": now.isoformat(), "phase": stages[0]['state'],
-            "pnl":performance(published,execution)}
+            "pnl":performance(published,execution),
+            'workspace':{'account':account(execution,history),
+                         'strategies':strategies(variants,published,execution,history.get('active_release'))}}
 
 
 def create_app(settings: Settings | None = None, pool=None) -> FastAPI:

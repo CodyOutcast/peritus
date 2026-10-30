@@ -1,0 +1,12 @@
+<section class="panel" id="research-pipeline" aria-labelledby="pipeline-title">
+  <div class="panel-heading"><h2 id="pipeline-title">The path to a release</h2><span id="pipeline-state" class="badge">{{ data.lifecycle[0].state|replace('_',' ')|upper }}</span></div>
+  <ol class="pipeline-steps" aria-label="Research sequence">
+    <li><span>01</span><strong>Development</strong><small>14 audited UTC days</small></li>
+    <li><span>02</span><strong>Validation</strong><small>Freeze · 7 future days</small></li>
+    <li><span>03</span><strong>Calibration</strong><small>Original 14 + 7 days</small></li>
+    <li><span>04</span><strong>Quote shadow</strong><small>Freeze · 3 future days</small></li>
+    <li><span>05</span><strong>Qualification</strong><small>Review · separate activation</small></li>
+  </ol>
+  <p id="pipeline-reason" class="pipeline-reason">{{ data.lifecycle[0].reason }}</p>
+  <div class="pipeline-allowances"><span id="pipeline-round">{{ data.research_round.used }} / {{ data.research_round.maximum_trials }} configurations</span><span id="pipeline-search">{{ data.research_search.quota.used }} / 2 S3-pro submissions · Shanghai day</span><a class="quiet-link" href="#research-settings">Controls &amp; readiness →</a></div>
+</section>

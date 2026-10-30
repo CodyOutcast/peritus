@@ -1,0 +1,25 @@
+<section aria-labelledby="research-control-title">
+  <div class="panel-heading"><h2 id="research-control-title">Research controls</h2><span id="research-control-state" class="badge">{{ 'ENABLED' if data.research_control.enabled else 'PAUSED' }}</span></div>
+  <p class="section-note">Collection, archives and position protection continue when research is paused. Enablement requires the reviewed source and passing data, engineering and operational gates.</p>
+  <p id="research-control-blockers" class="prose">{{ data.research_control.blockers|join(', ')|replace('_',' ') if data.research_control.blockers else 'Research enablement checks pass. Review before enabling.' }}</p>
+  <p class="section-note">Revision <span id="research-control-revision">{{ data.research_control.revision }}</span> · <span id="research-source-state">{{ 'Source approved' if data.research_control.approved_source_hash==data.research_control.runtime_source_hash else 'Exact runtime source needs owner approval' }}</span></p>
+  <form method="post" action="/research-control" id="research-control-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="request_id" value="{{ control_request_id }}">
+    <input type="hidden" name="revision" value="{{ data.research_control.revision }}">
+    <input type="hidden" name="source_hash" value="{{ data.research_control.runtime_source_hash }}"><input type="hidden" name="auditor_hash" value="{{ data.research_control.auditor_hash }}">
+    <button name="action" value="enable" id="enable-research" {% if not data.research_control.can_enable %}disabled{% endif %}>Enable reviewed research</button>
+    <button name="action" value="pause" id="pause-research" {% if not data.research_control.can_pause %}disabled{% endif %}>Pause research</button>
+  </form>
+  <p class="section-note">Source approval remains a separate administrator action. Reload after a source or revision change. No trading or capital is authorized here.</p>
+  <details class="evidence-details"><summary>Search &amp; experiment allowances</summary>
+    <p id="research-search-status" class="muted prose">S3-pro: {{ data.research_search.quota.used }} of 2 provider submissions used for {{ data.research_search.quota.day }} (Asia/Shanghai), including retries and unknown outcomes. Resets {{ data.research_search.quota.resets_at }}. {{ 'Charge contract reviewed.' if data.research_search.charge_contract_reviewed else 'Search waits for review of total charges and the currency ceiling.' }}</p>
+    <p id="research-round-status" class="muted prose">Shared round: {{ data.research_round.used }} of {{ data.research_round.maximum_trials }} counted configurations across families. Screens, failures and mandatory comparisons count. A retry does not reset the allowance.</p>
+  </details>
+</section>
+<section class="evidence-details" aria-labelledby="discovery-title">
+  <div class="panel-heading"><h2 id="discovery-title">Discovery queue</h2><span id="discovery-state" class="badge">{{ 'REVIEW REQUIRED' if not data.research_discovery.guards_intact else 'PAUSED' if not data.research_discovery.enabled else 'WAITING' if data.research_discovery.readiness_blockers else 'ENABLED' }}</span></div>
+  <p id="discovery-summary" class="prose">{{ data.research_discovery.exploration_pending }} new hypotheses · {{ data.research_discovery.improvement_pending }} improvements · {{ data.research_discovery.original_jobs }} original jobs waiting or running.</p>
+  <p id="discovery-blockers" class="section-note">{{ data.research_discovery.readiness_blockers|join(', ')|replace('_',' ') if data.research_discovery.readiness_blockers else 'Paused until deliberate enablement.' if not data.research_discovery.enabled else 'Original unfinished work keeps priority.' }}</p>
+  <div id="discovery-opportunities">{% for item in data.research_discovery.recent %}<article class="service"><div><h3>{{ item.feature|replace('_',' ') }} · {{ item.purpose }}</h3><p>{{ item.state|replace('_',' ') }}{% if item.reason %} · {{ item.reason|replace('_',' ') }}{% endif %}</p>{% if item.run_id %}<a class="quiet-link" href="/research/{{ item.run_id }}">Original development evidence ↗</a>{% endif %}</div></article>{% else %}<p class="empty">No grounded opportunities recorded for this source.</p>{% endfor %}</div>
+  <details><summary>Queue policy</summary><p class="section-note">Evidence and labelled conjectures share permanent memory. Normally two new-hypothesis experiments precede one supported improvement. Original jobs keep priority; mandatory comparisons and duplicate recovery add no new allowance.</p></details>
+</section>

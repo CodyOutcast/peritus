@@ -543,15 +543,14 @@ Use the exact numerical stages in 8.2, plus causal audited data, correct ledger/
 
 `research/gates.py` reports numeric passes separately from an accepted quote-shadow result. Its outputs always have `trading_authorized=false` and `qualification_eligible=false`. A private native evaluation retains that same distinction even if profitable. Financial qualification needs the reviewed trusted execution/qualification path; model confidence, a report label and test success grant no authority.
 
-Prepared migrations064–065 now retain an immutable original qualification
-assessment, explicit diagnostic execution gaps and the exact eligible-release
-manifest/file boundary. Current SQL still refuses accepted execution and positive
-qualification because the complete financial-effects/operational producer remains
-unfinished local engineering. Original stage/data/report/source/review identities
-are checked; an archived negative assessment is not overwritten. Administrator
-file publication never activates trading. QUALIFICATION.md documents these limits;
-daily unchanged-rule revalidation and full eligible-library replacement remain
-required alongside the positive acceptance integration.
+Migrations064–065 retain immutable original assessments and exact eligible-release
+manifest/file boundaries. The current accepted-execution bridge, pre-freeze batch
+selection, qualification, fixed-rule revalidation and library handover are locally
+implemented and verified with labelled evidence. Actual market/provider/runtime
+and funded acceptance remain separate. Original stage/data/report/source/review
+identities are checked; archived negative assessments are never overwritten.
+Administrator publication never activates trading. QUALIFICATION.md describes
+current contracts and IMPLEMENTATION.md indexes verification evidence.
 
 No unresolved order/balance fault or dropped inventory. Unknown sell state has zero recovery until defensible executable evidence exists. Reduce-only protection does not guarantee liquidation. Material strategy/data/cost/source changes create a new immutable version and invalidate affected acceptance. A three-day pass permits only proposing the exact small canary; increasing capital requires separate approval.
 
@@ -613,7 +612,7 @@ Manual development coordination now also restores and runs its exact frozen sour
 
 Prepared migration025 and the manual-only queued coordinator now preserve the original catalog, audited input map, dataset and assigned run across one bounded technical retry. A dedicated research-lock backend also owns authoritative writes and atomic publication; its loss cancels the owner/child and rolls back publication. Completed original output is recovered before another attempt, and sealed output resumes delivery without recompute. Private grants, original-packet corruption/refusal and isolated DB restore are covered. Unpublished bytes remain locally pinned. Subsequent local slices add private-packet archive/restore, the bounded graph/context/checkpoints, Search/Fetch, scheduler and fresh review. Actual full-host acceptance and complete authenticated lifecycle/control UI remain required. No recurring worker or model service is enabled, and these simulated outcomes never qualify a strategy.
 
-Prepared migration026 now registers the original source/catalog/input/sealed-output packet for encrypted verified transport through a separate collector/evaluator-only staging group. The fixed root restore command preserves exact original hashes/paths, private parent permissions, attempts and results. Verified old cache copies can expire; unverified/unfinished/corrupt packets stay pinned. Local mocked-object plus actual DB/private-file-loss recovery publishes the original result without recompute; deployed storage/permissions/host-drill acceptance remains external. Multipart upload and bounded full read-back support the artifact size allowance. Source audit observes three-copy compressed disk headroom without shrinking its assigned catalog. The next inference/graph integration must preserve the model identity's lack of a private database pool or raw artifact/key access; no recurring model/worker process is enabled.
+Prepared migration026 now registers the original source/catalog/input/sealed-output packet for encrypted verified transport through a separate collector/evaluator-only staging group. The fixed root restore command preserves exact original hashes/paths, private parent permissions, attempts and results. Verified old cache copies can expire; unverified/unfinished/corrupt packets stay pinned. Local mocked-object plus actual DB/private-file-loss recovery publishes the original result without recompute; deployed storage/permissions/host-drill acceptance remains external. Multipart upload and bounded full read-back support the artifact size allowance. Source audit observes three-copy compressed disk headroom without shrinking its assigned catalog. The implemented inference/graph boundary preserves the model identity's lack of a private database pool or raw artifact/key access; no recurring model/worker process is enabled in production.
 
 ## 11. Execution, costs, and transaction recovery
 
@@ -673,9 +672,10 @@ owner-index/history discovery, original transaction import, one raw control bank
 computed reconciliation and original risk cash/basis/flow/clock binding. Separate
 RPC responses do not prove an atomic bank or signed metadata. The opening anchor
 stays incomplete; only verified original source transitions advance completeness.
-Executable held marks, full independent runtime/effect acceptance and the actual
-signer/Sender/activation/supervisor integration remain local work. No service,
-signing, submission, financial acceptance or funded grant is enabled.
+Executable held marks, recomputed whole technical effects and the independent
+signer/Sender/activation/supervision paths are locally implemented and verified
+with labelled evidence. Actual program/runtime/provider trust and funded
+acceptance remain separate. No funded service or capital is activated.
 TRANSACTIONS.md and RUNBOOK.md define the source assumptions and recovery.
 
 Prepared complete observed instruction coverage now composes those scoped native,
@@ -695,11 +695,11 @@ facts remain explicit trust boundaries. Immutable positive/negative receipts,
 current rederivation/expiry/pause, private grants and restore are tested locally.
 No real mainnet semantics review is approved here. These technical facts grant no
 signing, qualification or capital; the accepted-shadow/operational and actual
-signer/Sender/activation/protection/lifecycle integrations remain local work.
+signer/Sender/activation/protection/lifecycle paths are locally verified with labelled fixtures and require separate actual deployment/acceptance.
 
-Prepared079 adds an owner-only permanent execution control event chain over the existing control row. Defaults remain disabled/zero, envelope approval alone grants no capital, and no existing runtime role can activate or read its private columns. Exact current engineering, wallet, release manifest hashes, capital/risk/fee ceilings, original daily revalidation and current flat wallet/risk evidence govern deliberate activation. Restriction preserves stop and position lineage; disabled/shadow requires current complete flat balances, reduce-only preserves protective sells, halted refuses both sides, and research control stays independent. Current authority remains separate from the unfinished independent signer/Sender, weekly adopted-policy handover, protection and funded controls. No real activation or new service is authorized by local implementation.
+Prepared079 adds an owner-only permanent execution control event chain over the existing control row. Defaults remain disabled/zero, envelope approval alone grants no capital, and no existing runtime role can activate or read its private columns. Exact current engineering, wallet, release manifest hashes, capital/risk/fee ceilings, original daily revalidation and current flat wallet/risk evidence govern deliberate activation. Restriction preserves stop and position lineage; disabled/shadow requires current complete flat balances, reduce-only preserves protective sells, halted refuses both sides, and research control stays independent. Current authority remains separate from the implemented independent signer/Sender, weekly handover, protection and funded-control checks; each revalidates its original evidence. No real activation or new service is authorized by local implementation.
 
-The prepared key-free root command now reuses079 for status/envelope/activation/restriction and records full original owner stop-clearance requests in the existing risk journal. Clearance requires restricted mode, exact original heads and fresh complete flat reconciliation; it preserves lifetime drawdown and leaves mode restricted. Duplicate recovery returns the original event without clearing a later stop. The prepared installer normalizes source modes for these existing administrator-owned source gates; no production command or funded service was executed. Authenticated funded UI, signer/Sender and weekly adoption remain local work.
+The prepared key-free root command now reuses079 for status/envelope/activation/restriction and records full original owner stop-clearance requests in the existing risk journal. Clearance requires restricted mode, exact original heads and fresh complete flat reconciliation; it preserves lifetime drawdown and leaves mode restricted. Duplicate recovery returns the original event without clearing a later stop. The prepared installer normalizes source modes for these existing administrator-owned source gates; no production command or funded service was executed. Authenticated owner controls, signer/Sender and weekly adoption are implemented and locally verified; actual funded deployment and acceptance remain separate.
 
 ### 11.3 Signer boundary
 
@@ -779,7 +779,17 @@ Serve a same-server password-protected website through Caddy HTTPS to one loopba
 | --- | --- |
 | Overview | Current task/stage, measured completed work, last useful update, next/waiting reason, research/execution controls, important issues with attempts and needed action, data/resource/backup/spend health and the daily summary in13.5 |
 | Research | Candidates/runs, frozen parameters and dates, coverage, outcomes, costs/drawdown/gates, rejection reasons, linked reports and exact release proposal |
-| Performance | Clearly separate historical simulation, shadow simulation, and real wallet P&L; equity/drawdown, fees, positions, reconciliation and conservative marks |
+| Account (`/performance`) | Recorded SOL NAV/drawdown, fees/flows, positions, recent execution effects and reconciliation; independently inspect historical and shadow simulation evidence |
+
+**Dashboard revision, 30 October 2026:** preserve the three-page stack and backend
+authority. Use compact account/pipeline summaries on Overview, published-statistic
+strategy filtering/inspection on Research, and original recorded curves/activity
+on Account. Pin the activated champion before recent configurations. Default views
+emphasize results and next actions; raw identities, audits and recovery receipts
+use expandable details. Existing owner controls show only relevant fields and
+require exact-command review; uncertain commands retain their original identity
+through same-tab reload. Dashboard-only migration107 provides bounded original
+observations; source inspection is not live/funded acceptance or deployment.
 
 Poll stored lightweight snapshots about every five seconds. Use percentages only for known denominators; mark stale/unavailable data explicitly. Page loads do not trigger models, tests, imports, or full-ledger calculations. Persisted run/reconciliation results supply charts and deterministic daily status. Weekly strategy review is an operator process; no autonomous report-writing agent.
 
@@ -898,7 +908,7 @@ tests/                 economic, integration and failure fixtures
 local_work/            ignored cache and bounded scratch
 ```
 
-This layout combines implemented paths with later-phase targets. The engine contains deterministic factor diagnostics, reviewed protocol quotes and a serial development portfolio book; research contains the frozen dataset audit and supervised compute coordinator. Fixed budget-matched development comparisons/stresses are implemented locally; exact-exposure/ownership diagnostics remain limited; accepted quote-shadow execution, financial qualification, the autonomous research graph and funded transaction package remain incomplete. Provider routing and registry verification are implemented. Use ordinary Python calls inside the package; add a network boundary only for an existing separate process/security requirement. Host credentials and immutable active releases live outside the agent-writable checkout. No generic framework/adapters directory for hypothetical integrations.
+This layout contains implemented local collection, deterministic financial/research engines, private evaluation, quote shadow, qualification/releases, the bounded graph and disabled transaction package. Complete labelled lifecycle and failure/recovery checks are recorded in IMPLEMENTATION.md. Exact-exposure/beneficial-owner diagnostics remain limited; actual market, provider, runtime and funded deployment acceptance remain separate. Use ordinary Python calls inside the package; add a network boundary only for an existing separate process/security requirement. Host credentials and immutable active releases live outside the agent-writable checkout. No generic framework/adapters directory for hypothetical integrations.
 
 ## 17. Non-negotiable invariants
 
@@ -913,7 +923,7 @@ This layout combines implemented paths with later-phase targets. The engine cont
 
 ## 18. Environment and credential contract
 
-[.env.example](.env.example) lists credentials/host settings only. Model IDs/routes, scope, risk, budgets and cadence have one versioned configuration authority; fixed choices do not become environment switches. The loader, provider checks and Jupiter reference/unsigned-build adapters exist; funded execution and wallet signing do not. Preserve the real existing `.env` and `TencentCloud_COS_endpoint`; keep it private and excluded from Git.
+[.env.example](.env.example) lists credentials/host settings only. Model IDs/routes, scope, risk, budgets and cadence have one versioned configuration authority; fixed choices do not become environment switches. The loader, provider/unsigned-build adapters and disabled funded execution/signing paths exist locally; production has not provisioned or activated the funded path. Preserve the real existing `.env` and `TencentCloud_COS_endpoint`; keep it private and excluded from Git.
 
 | When | Required information |
 | --- | --- |
@@ -943,6 +953,6 @@ PostgreSQL checkpoints, scoped context/fresh review, the former Search/Fetch/sha
 spend path and marker-gated serial scheduler. The active research search path is
 superseded by the approved S3-pro-only contract in7.6 and prepared081; historical
 receipts/action names remain readable. GRAPH.md defines exact admission and
-recovery. Full authenticated controls/lifecycle integration, accepted execution/
-qualification, the disabled executor and final rehearsal/audit remain required.
-No live acceptance is claimed.
+recovery. Authenticated controls, accepted-execution/qualification mechanics,
+the disabled executor and complete labelled lifecycle/restore are locally verified.
+Actual provider/runtime/deployment and funded acceptance remain separate.

@@ -1,18 +1,27 @@
 # Peritus operations
 
-Updated 27 October 2026 after the operator-requested post-completion review.
+Updated 30 October 2026 for the scoped dashboard deployment and documentation cleanup. The 27 October
+production/review observations below retain their original dates.
 Product requirements are in [framework.md](framework.md); current evidence and
 acceptance are in [IMPLEMENTATION.md](IMPLEMENTATION.md). Current research and funded
 subsystem contracts are in GRAPH.md, QUALIFICATION.md and TRANSACTIONS.md. Immutable
 source checkpoints preserve historical recipes; they are not deployment instructions.
 
-## Current deployment
+## Deployment baseline
 
-The dashboard is **https://43.156.23.137**. Production runs from `/opt/peritus/app`,
+Production was rechecked and the dashboard UI deployed at **14:54 Asia/Shanghai
+on 30 October 2026**, following the operator's deployment request. The
+collection deployment serves **https://43.156.23.137** and runs from `/opt/peritus/app`,
 not the working checkout `/home/ubuntu/peritus`. Its database is `peritus`.
 It has migrations **001–007, 028–030 and 102** only. The source tree now contains
-106 migrations. Do not copy the current web/CLI wholesale onto this older schema
+107 migrations. Do not copy the current web/CLI wholesale onto this older schema
 or run the broad installer as a collection repair.
+
+The new UI uses a collection-only display adapter over the installed application's
+existing reads and authentication. Its payload, source manifest, verified restore,
+browser checks and rollout receipt are in `local_work/dashboard-deploy-20261030/`.
+Only the dashboard service was restarted; collector PID **3007876** remained
+unchanged. No migrations, backend services, dependencies or units were deployed.
 
 | Component | Expected state |
 | --- | --- |
@@ -30,6 +39,31 @@ no signer exists describes installed capability.
 
 ## Daily inspection
 
+The dashboard retains three routes: Overview (`/`), Research (`/research`)
+and Account (`/performance`). Account contains recorded SOL NAV/drawdown, exact
+observations, inventory and recent execution activity. Simulation/shadow evidence
+is separately expandable. Research pins the activated champion before recent
+configurations and provides published statistics, filters and frozen parameters.
+Account/research management links open their contextual controls; mutation requires
+an exact-request review. Uncertain account commands survive a same-tab reload for
+the original retry. Review the retained receipt before any new approval.
+
+The new layout is deployed for collection-only operation. Current collection
+status, daily summaries, three configurations and nine original development
+reports remain inspectable. Research controls/discovery and actual wallet history
+are unavailable because their services/schema are not installed. The display
+adapter refuses enabled research or active/nonzero execution authority; it must
+be replaced in a separately reviewed future research rollout.
+
+The full local dashboard's migration **107** adds a restricted display
+reader and indexes, with at most 240 original risk observations and 25 recent
+intents. It adds no activation, provider or raw private-table access. Older or
+absent observations remain unavailable; the chart is not a full account-history
+return series or a current executable quote. That full application still requires
+matching schema through 107 and lab grants. It remains local; do not replace the
+collection adapter with it as a source-only repair. Existing rollback and
+verified-backup requirements govern any separately reviewed rollout.
+
 Open Overview daily. Check current minute capture and last success, today/yesterday
 Shanghai coverage, disk/RAM/CPU, archives/backups, native integrity and prioritized
 actions. Expand technical evidence for exact observations, sampling gaps, incident
@@ -37,8 +71,9 @@ recoveries, quotas and the first full supervised day. Missing/stale checks or a
 failed refresh must show UNAVAILABLE. The previous displayed green snapshot cannot
 certify current health.
 
-The first scheduled full Shanghai observation is **28 October 00:00 to 29 October
-00:00**. The monitor records it without Codex/browser polling. Review missing
+The first scheduled full Shanghai observation was **28 October 00:00 to 29 October
+00:00**; inspect its persisted result rather than treating the elapsed date as
+acceptance. The monitor records it without Codex/browser polling. Review missing
 minutes and resource sampling; `observed` does not mean accepted. Research uses
 accepted complete **UTC days**, a different calendar.
 
@@ -125,8 +160,10 @@ current deployment may lack newer commands.
 
 The nightly backup creates a custom PostgreSQL dump, verifies its catalog and
 SHA-256, then verifies the off-host COS dump and manifest. Its latest actual
-isolated restore was verified on 27 October; inspect `backup` and `backup_restore`
-status timestamps. Collection-stage nightly backups are not a funded RPO claim.
+isolated restore was verified on 30 October for the dashboard deployment; see
+`local_work/dashboard-deploy-20261030/backup-restore.json` alongside the scheduled
+`backup` and `backup_restore` status timestamps. Collection-stage nightly backups
+are not a funded RPO claim.
 
 Restore rehearsals target **`peritus_test` only** under `/tmp/peritus-test.lock`;
 never restore over `peritus`. The prepared `deploy/restore-check.sh` is root-only,
@@ -142,13 +179,14 @@ Preserved production rollback sets:
 | --- | --- |
 | Supervision/integrity/daily summary | `/opt/peritus/recovery/supervision-20261027T022729Z-3200271`; reviewed script in `local_work/collection-recovery-20261026/supervision/rollback.py` |
 | Concise five-file dashboard | `/opt/peritus/recovery/concise-dashboard-20261027T040137Z-3239300/rollback-dashboard.py` |
+| 30 October dashboard UI | `/opt/peritus/recovery/dashboard-ui-20261030/rollback-dashboard.py`; exact prior bytes, deployed hashes and verified backup receipt beside it |
 | Prior implementation source/checkpoint | `local_work/final-audit/handoff.json` and its source archive |
 | This review | `local_work/post-completion-review/`; current checklist in IMPLEMENTATION.md |
 
-For a demonstrated concise-dashboard regression, its source-only rollback is:
+For a demonstrated regression of the current dashboard, its source-only rollback is:
 
 ```sh
-sudo /opt/peritus/app/.venv/bin/python /opt/peritus/recovery/concise-dashboard-20261027T040137Z-3239300/rollback-dashboard.py
+sudo /opt/peritus/app/.venv/bin/python /opt/peritus/recovery/dashboard-ui-20261030/rollback-dashboard.py
 curl --fail --max-time 10 http://127.0.0.1:8000/healthz
 ```
 
@@ -168,7 +206,8 @@ original-job worker run automatically within their bounds.
    capacity. Establish 14 complete consecutive usable UTC development days under
    the current native auditor; elapsed uptime and fixtures do not count.
 2. Prepare an exact compatible research rollout from the reviewed source. Review
-   pending additive migrations through **106**, grants, locked dependencies,
+   pending additive migrations through **107** (including the dashboard-only
+   reader), grants, locked dependencies,
    filesystem identities and all required private services. Keep funded services,
    delegate and capital off. The old broad installer also carries funded changes
    and is not a narrow research rollout. Retain rollback/source/backup evidence.
@@ -231,8 +270,8 @@ research result activates live trading.
 Pause research through its authenticated control, then disable its timers and
 join/stop its workers/brokers for a planned shutdown. Collection and protection of
 existing held inventory do not depend on the research flag. Preserve original
-jobs/checkpoints/receipts for restart. See [GRAPH.md](GRAPH.md) and the archived
-manual-start recipes for component-specific commands.
+jobs/checkpoints/receipts for restart. See [GRAPH.md](GRAPH.md) for research admission and recovery contracts.
+Historical recipes in immutable checkpoints require current-source review.
 
 ## Future live activation
 

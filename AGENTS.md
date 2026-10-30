@@ -1,14 +1,14 @@
 # Peritus maintenance instructions
 
-The bounded implementation goal was completed on **27 October 2026**. The operator
-subsequently requested a thorough implementation/runtime review, fixes and cleanup.
-Do not resume the old open-ended goal or create a new goal without a request.
+The bounded system implementation (27 October 2026) and separate dashboard UI/UX
+work (30 October 2026) are complete locally. No implementation goal is active.
+Do not resume a completed goal or create a new one without an operator request.
 
 Read `framework.md` for product requirements, `RUNBOOK.md` for current operation,
-and `IMPLEMENTATION.md` for the current acceptance checklist and review evidence.
-The completed goal and obsolete continuation notes have been removed. Immutable
-source checkpoints retain historical scope and evidence; their old pending
-statements and window-ownership language are not current instructions.
+and `IMPLEMENTATION.md` for readiness and verification evidence. README indexes
+current subsystem references. Completed-goal files and obsolete continuation
+notes are removed; immutable checkpoints retain original historical evidence.
+Their old pending statements and window-ownership language are not instructions.
 
 ## Operating boundaries
 
