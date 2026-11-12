@@ -31,7 +31,7 @@ def approve_source(source_hash,expected_revision,request_id):
     # All interpolated values are restricted hex, UUID or nonnegative integer;
     # no shell, arbitrary DSN, environment/key file or untrusted SQL is accepted.
     query=("SET ROLE peritus_owner;SELECT research_approve_source('"+str(request_id)+"'::uuid,'"+source+"','"+auditor+"',"+str(expected_revision)+")::text;")
-    done=subprocess.run(['runuser','-u','postgres','--','psql','-X','-qAt','--set','ON_ERROR_STOP=1','--dbname','peritus','--command',query],
+    done=subprocess.run(['/usr/sbin/runuser','-u','postgres','--','/usr/bin/psql','-X','-qAt','--set','ON_ERROR_STOP=1','--dbname','peritus','--command',query],
         capture_output=True,text=True,timeout=15,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'})
     if done.returncode or len(done.stdout)>32768:raise RuntimeError('Research source approval failed; inspect revision, installed source and database owner permissions')
     result=json.loads(done.stdout)

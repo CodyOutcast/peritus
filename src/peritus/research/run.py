@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import shutil
 import signal
-import sys
 import tarfile
 import tempfile
 import threading
@@ -21,7 +20,8 @@ from psycopg.types.json import Jsonb
 from peritus.data.solana import Decoder
 from peritus.db import make_pool
 from peritus.operations.records import issue,resolve,status
-from peritus.research.dataset import catalog,freeze
+from peritus.research.dataset import freeze
+from peritus.research.catalog import catalog
 from peritus.research.files import canonical,checksum,write_json
 from peritus.research.sandbox import command
 from peritus.research.spec import ScreenSpec,ReplaySpec,StudySpec
@@ -191,7 +191,7 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                     if reasons:return {'state':'waiting','reason':'operator_research_not_admitted','reasons':reasons,'trading_authorized':False}
                     if (await asyncio.to_thread(boundary,settings))['state']!='passed':
                         raise RuntimeError('Operator research requires passing capture boundary preflight')
-                    async def operator_scope():await admission.enforce(guard.connection,settings,source,auditor)
+                    async def operator_scope(conn):await admission.enforce(conn,settings,source,auditor)
                     guard.scope_check=operator_scope
                     await guard.check()
                     original=await admission.unfinished(guard.connection)

@@ -4,6 +4,8 @@ After=postgresql@18-main.service network-online.target
 Requires=postgresql@18-main.service
 PartOf=postgresql@18-main.service
 ConditionPathExists=/etc/peritus/inference-approved
+StartLimitIntervalSec=300
+StartLimitBurst=3
 
 [Service]
 Type=simple
@@ -16,7 +18,8 @@ ExecStart=/opt/peritus/app/.venv/bin/peritus inference-broker
 RuntimeDirectory=peritus-inference
 RuntimeDirectoryMode=0750
 UMask=0077
-Restart=no
+Restart=on-failure
+RestartSec=10
 TimeoutStopSec=30
 KillMode=control-group
 CPUQuota=25%

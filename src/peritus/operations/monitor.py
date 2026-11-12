@@ -25,10 +25,13 @@ SERVICES={'collector':(90,'observing'),'chain_verifier':(90,'observing'),
     'archive':(180,'healthy'),'backup':(129600,'archived')}
 ALERT_BATCH=10
 RETRY_SECONDS=300
+RESEARCH_ACTIVE=('inference.service','research-tools.service','research.timer','research-job.timer')
+RESEARCH_JOBS=('research.service','research-job.service')
 HEALTH_CODES={'monitor_'+name for name in SERVICES}|{'monitor_clock','monitor_disk','monitor_memory',
     'monitor_snapshot_minutes','monitor_overdue_archives','monitor_unrecovered_gaps',
     'monitor_overdue_verifications','monitor_rpc','monitor_collection_integrity','monitor_shadow_runtime','monitor_execution_runtime'}
 HEALTH_CODES|={'monitor_systemd'}|{'monitor_unit_'+name.replace('.','_') for name in (*REQUIRED_ACTIVE,*REQUIRED_JOBS)}
+HEALTH_CODES|={'monitor_research_supervision'}|{'monitor_unit_'+name.replace('.','_') for name in (*RESEARCH_ACTIVE,*RESEARCH_JOBS)}
 
 
 def funded_ready(row,now):
@@ -61,6 +64,21 @@ def host_health(settings):
 def failures(settings,health,services,host,now):
     """Current health is distinct from historical completeness/data acceptance."""
     bad={}
+    if health.get('research_running'):
+        observed=host.get('systemd',{})
+        if not observed.get('observed_at'):
+            bad['monitor_research_supervision']=('critical','Enabled research supervision is unavailable.',
+                'Restore the fixed systemd observation. Research must not spend against unknown service health.')
+        else:
+            units={unit['Id']:unit for unit in observed['units']}
+            for name in (*RESEARCH_ACTIVE,*RESEARCH_JOBS):
+                unit=units.get('peritus-'+name)
+                if (not unit or unit.get('LoadState')!='loaded'
+                    or (name in RESEARCH_ACTIVE and unit.get('ActiveState')!='active')
+                    or (name.endswith('.timer') and unit.get('UnitFileState')!='enabled')
+                    or unit.get('ActiveState')=='failed' or unit.get('Result') not in (None,'','success')):
+                    bad['monitor_unit_'+name.replace('.','_')]=('critical','Enabled research supervision needs attention: '+name,
+                        'Inspect the broker, timer or original job. Preserve checkpoints, trial/spend reservations and collection; never reset failed work.')
     if 'systemd' in host:
         observed=host['systemd'];units={unit['Id']:unit for unit in observed['units']}
         if not observed['observed_at']:
@@ -88,6 +106,19 @@ def failures(settings,health,services,host,now):
     for name,(seconds,expected) in SERVICES.items():
         row=services.get(name)
         age=(now-row['updated_at']).total_seconds() if row else None
+        details=row.get('details',{}) if row else {}
+        if (name in ('chain_verifier','discovery_reconciliation') and row
+            and -5<=age<=seconds and row['state']=='paused'
+            and details.get('reason')=='rpc_budget'):
+            try:resumes=datetime.fromisoformat(details['resumes_at'])
+            except (KeyError,ValueError,TypeError):resumes=None
+            if (resumes is not None and resumes.tzinfo is not None
+                and now<resumes<=now+timedelta(days=32)
+                and details.get('budget_scope') in ('daily','monthly','background','verification','reconciliation')):
+                bad['monitor_'+name]=('warning',f'{name} is waiting for its recorded RPC allowance reset.',
+                    'Minute sampling has priority. Background work resumes at '+resumes.isoformat()+
+                    '; unresolved receipts and discovery gaps remain unaccepted.')
+                continue
         if row is None or age < -5 or age>seconds or row['state']!=expected:
             bad['monitor_'+name]=('critical',f'{name} heartbeat is missing, stale or unhealthy.',
                 'Inspect the supervised service and preserve original evidence; missing observations remain gaps.')
@@ -167,7 +198,9 @@ async def deliver(pool,client,url,now):
 async def inspect(pool,settings,host,now):
     async with pool.connection() as conn:
         health=(await (await conn.execute('SELECT collection_health() AS health')).fetchone())['health']
-        services={row['name']:row for row in await (await conn.execute('SELECT name,state,updated_at FROM service_status')).fetchall()}
+        control=await (await conn.execute('SELECT research_running FROM control')).fetchone()
+        health['research_running']=control['research_running'] is True
+        services={row['name']:row for row in await (await conn.execute("SELECT name,state,updated_at,CASE WHEN name IN ('chain_verifier','discovery_reconciliation') THEN details ELSE '{}'::jsonb END AS details FROM service_status")).fetchall()}
     bad=failures(settings,health,services,host,now)
     for code,(severity,summary,action) in bad.items():await issue(pool,code,summary,action,severity)
     async with pool.connection() as conn:

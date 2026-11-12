@@ -132,6 +132,12 @@ async def test_two_technical_attempts_exhaust_without_changing_original_inputs(j
     stored=rows(settings)
     assert len(calls)==2 and stored['research_run_job'][0]['attempt']==2 and len(stored['research_job_assignment'])==1
     assert len(stored['research_run'])==1 and not stored['research_job_result']
+    from peritus.research.context import research_context
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:context=await research_context(conn,settings)
+    failure=context['backlog']['recent_development_jobs'][0]
+    assert failure['job_id']==str(identity) and failure['state']=='technical_failure'
+    assert failure['attempt']==2 and failure['error_code']=='WorkerFailure'
 
 
 @pytest.mark.asyncio
@@ -354,6 +360,37 @@ async def test_expected_sql_refusal_does_not_lose_fence_during_rollback_but_back
         if terminate:
             with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(owner(),3)
         else:await asyncio.wait_for(owner(),3)
+
+
+@pytest.mark.asyncio
+async def test_busy_catalog_connection_is_supervised_without_false_loss(settings):
+    async with singleton(settings.database_dsn,statement_timeout=10000) as guard:
+        observed=[]
+        async def scope(conn):
+            observed.append(conn.info.backend_pid)
+            await conn.execute('SELECT 1')
+        guard.scope_check=scope
+        await guard.execute('SELECT pg_sleep(2.5)')
+        assert not guard.lost
+        assert guard.observer.info.backend_pid in observed
+        assert guard.connection.info.backend_pid in observed
+        await guard.check()
+
+
+@pytest.mark.asyncio
+async def test_backend_loss_during_busy_catalog_write_still_cancels_owner(settings):
+    entered=asyncio.Event()
+    async def owner():
+        async with singleton(settings.database_dsn,statement_timeout=10000) as guard:
+            entered.set()
+            try:await guard.execute('SELECT pg_sleep(8)')
+            except psycopg.OperationalError:
+                # The independent watchdog must cancel even if foreground SQL
+                # notices the dead socket before the next watchdog tick.
+                await asyncio.Event().wait()
+    task=asyncio.create_task(owner())
+    await entered.wait();await asyncio.sleep(.3);terminate_guard(settings)
+    with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(task,3)
 
 
 @pytest.mark.asyncio

@@ -18,6 +18,7 @@ from psycopg import Error as DatabaseError
 from psycopg_pool import PoolTimeout
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 
 from peritus.db import make_pool
 from peritus.engine.money import current_report
@@ -68,7 +69,10 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         from peritus.research.search_contract import load as search_contract
         contract=search_contract(config or Path(__file__).resolve().parents[3]/'config')
         search_status={'quota':search_quota,'charge_contract_reviewed':contract.reviewed,
-            'blockers':[] if contract.reviewed else ['unifuncs_total_charge_contract_and_currency_review_required'],
+            'dispatch_allowed':contract.dispatch_allowed,'max_depth':contract.max_depth if contract.count_limited else None,
+            'billing_policy':'operator_request_quota' if contract.count_limited else 'verified_usd_ceiling',
+            'cost_currency':'CNY' if contract.count_limited else 'USD',
+            'blockers':[] if contract.dispatch_allowed else ['unifuncs_total_charge_contract_and_currency_review_required'],
             'provider_calls_authorized':False,'scope':'research_status_only'}
         published=(await (await conn.execute('SELECT research_published_status() AS value')).fetchone())['value']
         services = await (await conn.execute("SELECT * FROM service_status ORDER BY name")).fetchall()
@@ -161,6 +165,7 @@ def create_app(settings: Settings | None = None, pool=None) -> FastAPI:
     app.state.settings = settings
     app.state.pool = pool
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[settings.dashboard_hostname, "localhost", "127.0.0.1"])
+    app.add_middleware(GZipMiddleware,minimum_size=1024,compresslevel=4)
 
     @app.middleware("http")
     async def access(request: Request, call_next):

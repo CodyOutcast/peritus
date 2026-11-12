@@ -17,7 +17,7 @@ SCOPE='untrusted_hypothesis_card'
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 
 
-async def retrieve(conn,query,limit):
+async def retrieve(conn,query,limit,*,note_id=None):
     query=registry.normalized(query)
     if not query:raise ValueError('Research memory requires a named question')
     # Text remains literal data. Bound both query terms and each result set;
@@ -32,10 +32,12 @@ async def retrieve(conn,query,limit):
     notes=await (await conn.execute('''SELECT n.id AS note_id,n.idea_id,n.variant_id,n.run_id,n.kind,
       left(n.text,1000) AS text,length(n.text)>1000 AS truncated,n.created_at,n.tool_call_id,
       c.result_hash AS original_tool_result_hash FROM research_note n JOIN research_tool_call c ON c.id=n.tool_call_id
-      WHERE (n.idea_id=ANY(%s) OR n.text ILIKE ANY(%s)) AND (n.run_id IS NULL OR EXISTS(
+      WHERE ((%s::uuid IS NULL AND (n.idea_id=ANY(%s) OR n.text ILIKE ANY(%s)))
+        OR (n.id=%s AND n.kind='hypothesis_card')) AND (n.run_id IS NULL OR EXISTS(
         SELECT FROM research_run r WHERE r.id=n.run_id AND r.state='completed'
           AND r.kind IN ('factor_screen','portfolio_replay','replay_study')))
-      ORDER BY n.created_at DESC,n.id LIMIT %s''',(ids,patterns,limit))).fetchall()
+      ORDER BY (n.kind='hypothesis_card') DESC,n.created_at DESC,n.id LIMIT %s''',
+      (note_id,ids,patterns,note_id,limit))).fetchall()
     # Only original public development reports. A result reference is not a
     # claim of net success, repeatability or qualification; retain its outcome.
     runs=await (await conn.execute('''SELECT r.id AS run_id,r.variant_id,v.idea_id,r.batch_id,r.kind,r.state,r.outcome,

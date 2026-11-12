@@ -73,7 +73,8 @@ def extract_round(root,record,decoder,execution_decoder=None):
     actual={row['pool']:row for row in normalized.get('pool_snapshots',[])}
     if len(actual)!=len(normalized.get('pool_snapshots',[])) or set(actual)!=set(expected):
         raise ValueError('Missing or duplicated normalized pools')
-    compact=[];versions=set()
+    compact=[];versions=set();candidates={};compact_by_pool={}
+    for candidate in p['candidates']:candidates.setdefault(candidate['pool'],candidate)
     execution_decoder=execution_decoder or ExecutionDecoder(amm=decoder.amm)
     execution_program=execution_decoder.program_state(p.get('program_state'))
     execution_program.update(raw_artifact=raw['id'],raw_sha256=raw['sha256'])
@@ -108,8 +109,9 @@ def extract_round(root,record,decoder,execution_decoder=None):
             'selected':row['selected'],'graduated_at':graduated[pool],
             'controls_reviewed':review['supported'],'token_review':token_review,
             'execution':execution_decoder.pool_state(state,accounts,execution_program,review['supported'])})
+        compact_by_pool[pool]=compact[-1]
         if v2:
-            candidate=next(c for c in p['candidates'] if c['pool']==pool)
+            candidate=candidates[pool]
             if not candidate['full_fresh'] or candidate['controls_supported']!=review['supported']:
                 raise ValueError('Capture controls differ from authenticated account evidence')
             compact[-1]['activity']=candidate['activity']
@@ -123,7 +125,7 @@ def extract_round(root,record,decoder,execution_decoder=None):
             fields=quantitative_fields(state,marks,graduated[pool])
             if any(actual[pool].get(k)!=v for k,v in fields.items()):
                 raise ValueError('Quantitative fields differ from raw account evidence')
-            next(point for point in compact if point['pool']==pool).update(fields)
+            compact_by_pool[pool].update(fields)
     mark_rows=normalized.get('quote_marks',[])
     if len(mark_rows)!=1 or json.loads(mark_rows[0]['marks_json'])!=marks or stamp(mark_rows[0]['available_at'])!=stamp(p['decided_at']):
         raise ValueError('Reference mark artifact mismatch')

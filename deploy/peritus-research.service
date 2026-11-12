@@ -1,7 +1,7 @@
 [Unit]
 Description=Peritus bounded checkpointed research scheduler turn (disabled by default)
 After=postgresql@18-main.service peritus-research-tools.service peritus-inference.service
-Requires=postgresql@18-main.service
+Requires=postgresql@18-main.service peritus-research-tools.service peritus-inference.service
 OnSuccess=peritus-research-job.service
 ConditionPathExists=/etc/peritus/research-approved
 

@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 import pytest
 
 from peritus.db import make_pool
-from peritus.research import admission,tools,jobs,run
+from peritus.research import admission,tools,jobs,run,graph_spec,job_recovery
 from peritus.research.context import research_context
 from peritus.research.files import canonical,write_json
 from peritus.research.job_fence import singleton
@@ -437,3 +437,44 @@ async def test_source_change_alone_cannot_repeat_an_unchanged_failed_development
         assert blocked['state']=='blocked' and 'failed development' in blocked['reason']
         assert conn.execute('SELECT count(*) AS n FROM strategy_trial').fetchone()['n']==1
         assert conn.execute('SELECT count(*) AS n FROM research_run_job').fetchone()['n']==0
+
+
+@pytest.mark.asyncio
+async def test_reviewed_orchestration_recovery_uses_original_job_packet_and_last_attempt(settings,monkeypatch,tmp_path):
+    import json
+    from peritus.operations.integrity import auditor_hash
+    settings=await admitted(settings);monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
+    end=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
+    await add_native(settings,{'begins_at':end-timedelta(days=14)+timedelta(minutes=1)})
+    async with make_pool(settings.database_dsn) as pool:
+        note,retrieval=await original_card(pool,settings)
+        await tools.call(pool,settings,uuid.uuid4(),request(note,retrieval))
+    async def interrupted(*a,**kw):raise RuntimeError('Labeled orchestration failure before child compute')
+    with monkeypatch.context() as patch:
+        patch.setattr(run,'compute',interrupted)
+        with pytest.raises(RuntimeError):await jobs.work(settings,scheduled=True)
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as c:
+        original=c.execute('SELECT * FROM research_run_job').fetchone()
+        assignment=c.execute('SELECT * FROM research_job_assignment').fetchone()
+        trial_count=c.execute('SELECT count(*) AS n FROM strategy_trial').fetchone()['n']
+    current='9'*64;monkeypatch.setattr(graph_spec,'identity',lambda _:current)
+    # Labeled owner fixture for the newly approved orchestration source. Real
+    # production uses the existing root approval and authenticated enable flow.
+    with psycopg.connect(settings.database_dsn) as c:c.execute('UPDATE control SET research_engineering_hash=%s',(current,))
+    with pytest.raises(ValueError):await jobs.work(settings,scheduled=True)
+    folder=tmp_path/'reviewed-config';(folder/'research').mkdir(parents=True)
+    entry={k:original[k] for k in ('engineering_hash','source_hash','config_hash')}
+    entry.update(job_id=str(original['id']),catalog_hash=assignment['catalog_hash'],auditor_hash=auditor_hash(Path.cwd()),
+        reason='Labeled reviewed orchestration repair. Original kernel, packet, trial and two attempts remain fixed.')
+    (folder/'research/job_recoveries.json').write_text(json.dumps({'version':'reviewed_original_job_recoveries_v1','jobs':[entry]}))
+    reviewed=job_recovery.reviewed
+    monkeypatch.setattr(job_recovery,'reviewed',lambda config,*args:reviewed(config.model_copy(update={'config_file':folder/'application.toml'}),*args))
+    result=await jobs.work(settings,scheduled=True)
+    assert result['state']=='completed' and not result['qualification_eligible']
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as c:
+        after=c.execute('SELECT * FROM research_run_job').fetchone()
+        assert after['id']==original['id'] and after['engineering_hash']==original['engineering_hash']
+        assert after['run_id']==original['run_id'] and after['attempt']==2
+        assert c.execute('SELECT * FROM research_job_assignment').fetchone()==assignment
+        assert c.execute('SELECT count(*) AS n FROM strategy_trial').fetchone()['n']==trial_count
+        assert c.execute('SELECT count(*) AS n FROM research_run_job').fetchone()['n']==1

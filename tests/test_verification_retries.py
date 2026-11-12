@@ -224,3 +224,28 @@ asyncio.run(main())
         assert result.returncode==43,(result.returncode,result.stderr)
         receipt,quotas=await originals(pool)
         assert receipt['verification_attempts']==1 and quotas[0]['details']['calls']==1
+
+
+@pytest.mark.asyncio
+async def test_verification_cannot_spend_reconciliation_share_or_minute_reserve(retry_settings,rpc_module):
+    policy=copy.deepcopy(retry_settings.policy)
+    policy['capture'].update(verification_daily_limit=5,reconciliation_daily_limit=2)
+    settings=retry_settings.model_copy(update={'policy':policy});now=datetime.now(timezone.utc)
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            await conn.execute("INSERT INTO provider_cursor(source,details) VALUES(%s,'{\"calls\":3,\"background_calls\":3}')",(now.strftime('helius_rpc_%Y-%m-%d'),))
+        calls=[]
+        def respond(request):calls.append(request);return httpx.Response(200,json={'result':None})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            verification=rpc_module.ReadOnlyRPC(settings,pool,client)
+            reconciliation=rpc_module.ReadOnlyRPC(settings,pool,client,category='reconciliation')
+            market=rpc_module.ReadOnlyRPC(settings,pool,client,category='market')
+            with pytest.raises(rpc_module.RPCBudgetExceeded) as caught:await verification.call('getTransaction',[])
+            assert caught.value.details['budget_scope']=='verification' and caught.value.details['resumes_at']
+            for _ in range(2):await reconciliation.call('getTransaction',[])
+            with pytest.raises(rpc_module.RPCBudgetExceeded):await reconciliation.call('getTransaction',[])
+            await market.call('getSlot',[])
+        assert len(calls)==3
+        async with pool.connection() as conn:
+            details=(await (await conn.execute('SELECT details FROM provider_cursor')).fetchone())['details']
+        assert details=={'calls':6,'background_calls':5,'reconciliation_calls':2}

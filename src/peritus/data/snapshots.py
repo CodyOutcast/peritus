@@ -175,12 +175,12 @@ def decode_batches(markets,batches,decoder,available_at):
 
 
 def admission_rows(payload,selected,reasons,identity):
-    rows=[]
+    rows=[];selected=set(selected);version=policy_hash(payload['policy'])
     for candidate in payload['candidates']:
         row=dict(candidate)
         if 'activity' in row:row['activity_json']=json.dumps(row.pop('activity'),sort_keys=True)
         rows.append(row|{'selected':row['pool'] in selected,'reason':reasons[row['pool']],
-            'decided_at':payload['decided_at'],'policy_version':policy_hash(payload['policy']),'raw_artifact':identity})
+            'decided_at':payload['decided_at'],'policy_version':version,'raw_artifact':identity})
     return rows
 
 

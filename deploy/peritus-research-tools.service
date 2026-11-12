@@ -4,6 +4,8 @@ After=postgresql@18-main.service
 Requires=postgresql@18-main.service
 PartOf=postgresql@18-main.service
 ConditionPathExists=/etc/peritus/research-tools-approved
+StartLimitIntervalSec=300
+StartLimitBurst=3
 
 [Service]
 Type=simple
@@ -16,8 +18,9 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/peritus/app/.venv/bin/peritus research-tool-broker
 RuntimeDirectory=peritus-tools
 RuntimeDirectoryMode=0750
-UMask=0077
-Restart=no
+UMask=0027
+Restart=on-failure
+RestartSec=10
 TimeoutStopSec=10
 KillMode=control-group
 CPUQuota=25%

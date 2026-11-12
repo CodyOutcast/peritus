@@ -69,3 +69,28 @@ async def test_reconciliation_verifies_actual_mint_and_preserves_unreadable_gaps
         assert cursor['details']['unavailable']==int(missing)
         assert cursor['details']['unproved']==0 and cursor['details']['unproved_receipts']==[]
         assert not segments.recover()
+
+
+@pytest.mark.asyncio
+async def test_mid_batch_budget_refusal_publishes_receipts_before_pausing(settings):
+    from peritus.data.rpc import RPCBudgetExceeded
+    fixture=json.loads(Path('tests/fixtures/migration.json').read_text());decoder=Decoder(Path('config'))
+    authority='39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg'
+    now=datetime.now(timezone.utc)
+    class RPC:
+        async def call(self,method,params):
+            if method=='getAccountInfo':return {'value':global_account(decoder,authority)}
+            if method=='getSignaturesForAddress':return [
+                {'signature':fixture['signature'],'blockTime':int(now.timestamp()),'err':None},
+                {'signature':'not-yet-fetched','blockTime':int(now.timestamp()),'err':None}]
+            if method=='getTransaction' and params[0]==fixture['signature']:return fixture['transaction']
+            raise RPCBudgetExceeded('Fixture quota stop')
+    async with make_pool(settings.database_dsn) as pool:
+        segments=Segments(settings.data_dir,source='helius_reconciliation')
+        with pytest.raises(RPCBudgetExceeded):await reconcile_once(settings,pool,RPC(),segments,decoder)
+        async with pool.connection() as conn:
+            market=await (await conn.execute('SELECT verification_state FROM market')).fetchone()
+            state=(await (await conn.execute('SELECT details FROM provider_cursor WHERE source=%s',(SOURCE,))).fetchone())['details']
+        assert market['verification_state']=='verified'
+        assert [p['signature'] for p in state['pending']]==['not-yet-fetched']
+        assert not segments.recover()

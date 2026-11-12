@@ -47,6 +47,22 @@ def test_independent_health_rejects_fresh_but_paused_stale_or_incomplete_capture
     assert expected in subject.failures(settings,h,services,host,now)
 
 
+@pytest.mark.parametrize('change,severity',[('fresh','warning'),('stale','critical'),('unknown','critical'),('expired','critical')])
+def test_budget_pause_is_distinguished_from_failed_or_stale_supervision(change,severity):
+    from peritus.settings import load_settings
+    now=datetime.now(timezone.utc)
+    services={name:dict(updated_at=now,state=state) for name,(_,state) in subject.SERVICES.items()}
+    services['collection_integrity']=dict(updated_at=now,state='waiting')
+    row=services['chain_verifier'];row.update(state='paused',details=dict(reason='rpc_budget',
+        budget_scope='verification',resumes_at=(now+timedelta(hours=1)).isoformat()))
+    if change=='stale':row['updated_at']=now-timedelta(seconds=91)
+    if change=='unknown':row['details']['reason']='unknown'
+    if change=='expired':row['details']['resumes_at']=(now-timedelta(seconds=1)).isoformat()
+    bad=subject.failures(load_settings(),healthy(now),services,HOST,now)
+    assert bad['monitor_chain_verifier'][0]==severity
+    assert subject.funded_ready({'state':'degraded','updated_at':now,'details':{}},now) is False
+
+
 async def seed_health(pool):
     async with pool.connection() as conn:
         now=(await (await conn.execute('SELECT now() AS now')).fetchone())['now']

@@ -1,62 +1,44 @@
 # Peritus
 
 Peritus is a private Solana research lab for long-only, post-graduation canonical
-PumpSwap strategies. It collects point-in-time evidence, runs bounded deterministic
+PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Current operating profile: collection only.** Research is off; trading is
-disabled with zero capital. The private dashboard is **https://43.156.23.137**.
-The last retained production verification is dated 27 October 2026; see RUNBOOK.
+**Last recorded status, 12 November 2026:** research is manually enabled under an
+explicit historical-data exception. The first full replay completed with
+insufficient evidence; its result and consumed trials remain permanent.
+Execution is disabled and authorized capital is zero. See
+[IMPLEMENTATION.md](IMPLEMENTATION.md) for evidence and limitations.
 
-| Area | Status |
-| --- | --- |
-| Local engineering | Backend and operator-dashboard implementation complete; checks and limitations in IMPLEMENTATION.md |
-| Production | Earlier reviewed collection subset: migrations 001–007, 028–030 and 102 |
-| Research | Requires audited history, capacity/cache/provider acceptance, compatible deployment and deliberate source/manual enablement |
-| Trading | Requires separate actual strategy, runtime, wallet, recovery/protection and capital/envelope acceptance |
-
-The checkout has **107 migrations**. Do not copy the current web/CLI onto the
-older production schema or use the broad installer as a collection repair.
-Enough elapsed days alone do not start research. Collection, archives, backup,
-integrity, retention and monitoring operate without Codex or dashboard visits.
-Whole-host loss makes the same-host dashboard inaccessible; it supplies no
-independent outage notification.
-
-The local dashboard retains Overview, Research and Account (`/performance`):
-daily operational actions, research/strategy inspection, recorded SOL curves,
-positions/trades and deliberate existing owner controls. It is not deployed over
-the collection subset. Completed-goal plans have been removed; acceptance evidence
-is consolidated in IMPLEMENTATION.md.
+The private dashboard is **https://43.156.23.137**: Overview, Research and Account
+(`/performance`). Collection, archives, backups, integrity, retention and health
+checks run under systemd independently of Codex and dashboard visits.
 
 ## Documentation
 
-| Document | Purpose |
+| Read this | For |
 | --- | --- |
-| [framework.md](framework.md) | Product requirements, accounting/risk policy and authority boundaries |
-| [RUNBOOK.md](RUNBOOK.md) | Daily operation, recovery, backup/rollback, delayed startup and development checks |
-| [IMPLEMENTATION.md](IMPLEMENTATION.md) | Current readiness, verified changes and links to retained evidence |
-| [GRAPH.md](GRAPH.md) | Research ownership, admission, memory/queue, provider limits and recovery |
-| [QUALIFICATION.md](QUALIFICATION.md) | Original chronological evidence, selection, release and revalidation contracts |
-| [TRANSACTIONS.md](TRANSACTIONS.md) | Execution journals, wallet/risk, owner controls, signer and recovery contracts |
-| [EXPORTS.md](EXPORTS.md) | Exact supplied-history packet format and import/hydration procedure |
+| [framework.md](framework.md) | Human-readable system workflow, product requirements and authority/risk rules |
+| [RUNBOOK.md](RUNBOOK.md) | Current operation, diagnostics, startup/pause, hydration, backup/rollback and development checks |
+| [IMPLEMENTATION.md](IMPLEMENTATION.md) | Dated readiness, verified changes, known limitations and retained evidence |
+| [CONTRACTS.md](CONTRACTS.md) | Indexed research, qualification, execution/wallet and historical-import contracts |
 
-## Architecture and development
+## Code map
 
-Python, PostgreSQL and systemd supervise one host with serial research. Parquet
-holds bulk data; verified Tencent COS objects preserve archives/backups. One
-bounded LangGraph agent proposes work; deterministic tools and original evidence
-own results and authority. No agent teams, generated-code execution or model
-capital/signing access.
+| Path | Responsibility |
+| --- | --- |
+| `src/peritus/data/` | Discovery, native decoding, snapshots and artifact manifests |
+| `src/peritus/engine/` | Shared feature, portfolio, accounting and replay calculations |
+| `src/peritus/research/` | Serial research, memory, trials, evaluation and releases |
+| `src/peritus/execution/` | Quote/shadow, transaction validation, wallet and funded gates |
+| `src/peritus/operations/` | Supervision, archives, recovery and owner controls |
+| `src/peritus/web/` | FastAPI/Jinja dashboard and local browser assets |
+| `transactions/` | Pinned TypeScript transaction journal, signer and executor |
+| `config/`, `db/migrations/`, `deploy/` | Versioned policy, immutable migrations and service provisioning |
+| `tests/` | Economic, integration and failure/recovery verification |
+| `local_work/` | Ignored local evidence, immutable checkpoints, recovery bytes and disposable scratch |
 
-SOL is the numeraire. Aggregate token allocation is at most 20% across holdings
-and pending buys; strict drawdown below 40%, costs, failed inventory and persistent
-stops remain enforced. One account runs one separately activated champion. Full
-numerical/chronological requirements live in framework and versioned policy.
-Search uses S3-pro only, at most two submissions per Shanghai day, including
-retries/unknown outcomes and reserved before I/O. Shared rounds count at most ten
-configurations; names/restarts/restores cannot reset allowances.
-
-Dependencies are locked in `uv.lock` and `transactions/package-lock.json`. Follow
-[RUNBOOK's development recipe](RUNBOOK.md#development-verification): destructive
+Dependencies are locked in `uv.lock` and `transactions/package-lock.json`.
+Use [RUNBOOK's development recipe](RUNBOOK.md#development-verification): destructive
 tests target `peritus_test` only, hold `/tmp/peritus-test.lock` and use disposable
 workspace scratch. Keep credentials and wallet material out of source/output.

@@ -1,0 +1,11 @@
+{
+  "version": "historical_discovery_exception_v1",
+  "authorized_on": "2026-11-12",
+  "begins_at": "2026-10-28T00:00:00Z",
+  "ends_at": "2026-11-12T00:00:00Z",
+  "gap_source": "pumpportal",
+  "scope": "exploratory_observed_cohort",
+  "qualification_eligible": false,
+  "trading_authorized": false,
+  "operator_decision": "Use the existing fifteen audited snapshot days for preliminary research despite their historical discovery gaps. Preserve the gaps and require normal acceptance for future dates."
+}

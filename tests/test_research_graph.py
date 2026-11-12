@@ -35,6 +35,177 @@ class ModelStub:
         return self.saved[identity]
 
 
+def test_large_memory_projection_retains_original_receipt_for_card_reads():
+    receipt=str(uuid.uuid4())
+    large={'action':'read_research_memory','data':{'memory_call_id':receipt,'notes':['untrusted evidence '*1000]}}
+    bounded=graph.compact(large)
+    assert bounded['omitted_large_projection'] and bounded['action']=='read_research_memory'
+    assert bounded['data']=={'memory_call_id':receipt,'notes':[],'development_evidence':[]} and len(canonical(bounded))<8000
+    assert 'untrusted evidence' not in canonical(bounded).decode()
+
+
+def test_compact_memory_keeps_actual_card_membership_and_published_run_ids():
+    receipt,note,run=map(str,(uuid.uuid4(),uuid.uuid4(),uuid.uuid4()))
+    value={'action':'read_research_memory','data':{'memory_call_id':receipt,
+        'notes':[{'note_id':note,'kind':'hypothesis_card','text':'x'*12000}],
+        'development_evidence':[{'run_id':run,'outcome':'insufficient_evidence'}]}}
+    data=graph.compact(value)['data']
+    assert data['notes']==[{'note_id':note,'kind':'hypothesis_card'}]
+    assert data['development_evidence']==value['data']['development_evidence']
+    assert len(canonical(graph.compact(value,300)))<=300
+
+
+@pytest.mark.asyncio
+async def test_unchanged_rejected_request_stops_without_dispatching_it_again():
+    request={'action':'read_research_memory','query':'momentum','limit':5}
+    runtime=graph.Runtime(None,None,None,None)
+    result=await runtime.validate({'status':'proposed','proposal':{'request':request},
+        'recent':[{'action':'tool_rejected','data':{'request_hash':graph.digest(request)}}]})
+    assert result=={'status':'record','reason':'unchanged_tool_policy_rejection'}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('action',['read_hypothesis_card','propose_experiment'])
+@pytest.mark.parametrize('projection',['memory','card','saved'])
+async def test_card_receipt_binding_uses_exact_current_reply_membership_not_embedded_history(action,projection):
+    from test_experiment_proposals import request as experiment
+    note,current,historical=map(str,(uuid.uuid4(),uuid.uuid4(),uuid.uuid4()))
+    request=({'action':action,'note_id':note,'memory_call_id':historical} if action=='read_hypothesis_card'
+        else experiment(note,historical))
+    reply=({'action':'read_research_memory','data':{'memory_call_id':current,
+        'notes':[{'note_id':note,'kind':'hypothesis_card'}]}} if projection in ('memory','saved') else
+        {'action':'read_hypothesis_card','data':{'note_id':note,'memory_call_id':current,
+            'card':{'memory_call_id':historical}}})
+    runtime=graph.Runtime(None,None,None,None)
+    channel='memory_receipts' if projection=='saved' else 'recent'
+    result=await runtime.validate({'status':'proposed','proposal':{'request':request},channel:[reply]})
+    assert result['request']['memory_call_id']==current
+    assert result['receipt_binding']['proposed_memory_call_id']==historical
+    # An unseen target or untrusted nested body cannot supply a receipt.
+    reply['data'].pop('memory_call_id')
+    result=await runtime.validate({'status':'proposed','proposal':{'request':request},channel:[reply]})
+    assert result['request']['memory_call_id']==historical and 'receipt_binding' not in result
+
+
+def test_card_receipt_binding_does_not_infer_membership_from_other_cards_or_refusals():
+    note,other,receipt=map(str,(uuid.uuid4(),uuid.uuid4(),uuid.uuid4()))
+    replies=[{'action':'read_research_memory','data':{'memory_call_id':receipt,
+        'notes':[{'note_id':other,'kind':'hypothesis_card'},{'note_id':note,'kind':'finding'}]}},
+        {'action':'tool_rejected','data':{'note_id':note,'memory_call_id':receipt}},
+        {'action':'read_hypothesis_card','data':{'note_id':other,'memory_call_id':receipt,
+            'card':{'note_id':note,'memory_call_id':receipt}}}]
+    assert graph.card_memory(replies,note) is None
+
+
+def test_model_schema_excludes_internal_only_projections_but_trusted_tools_retain_them():
+    from peritus.research.tool_contracts import ToolDecision,TOOL_REQUEST
+    mapping=ToolDecision.model_json_schema()['properties']['request']['discriminator']['mapping']
+    for action in ('read_research_context','read_review_packet','retain_web_sources'):
+        assert action not in mapping
+    assert TOOL_REQUEST.validate_python({'action':'read_research_context'}).action=='read_research_context'
+    assert 'read_research_memory' in mapping and 'propose_experiment' in mapping
+    assert 'hypothesis' not in ToolDecision.model_json_schema()['$defs']['ModelNote']['properties']['kind']['enum']
+    original={'action':'record_note','idea_id':str(uuid.uuid4()),'kind':'hypothesis','text':'Historical untrusted operator hypothesis.'}
+    assert TOOL_REQUEST.validate_json(canonical(original)).kind=='hypothesis'
+    with pytest.raises(ValueError):ToolDecision.model_validate_json(canonical({'request':original,'rationale':'A model must use the structured hypothesis card.'}))
+
+
+@pytest.mark.asyncio
+async def test_prompt_pruning_keeps_required_full_card_after_optional_memory_is_removed():
+    class Guard:
+        async def check(self):pass
+    class Inference:
+        messages=None
+        async def complete(self,identity,messages,**kwargs):
+            self.messages=messages;return {'status':'waiting','code':'labeled_local_stub'}
+    inference=Inference();runtime=graph.Runtime(None,inference,Guard(),None)
+    card={'action':'read_hypothesis_card','data':{'card':{'hypothesis':{'mechanism':'x'*3200}},
+        'memory_call_id':str(uuid.uuid4())}}
+    state={'task_id':str(uuid.uuid4()),'step':2,'recent':[card],
+        'context':{'program':{},'backlog':{},'shared_memory':{'large_optional_summary':'x'*30000}}}
+    await runtime.propose(state)
+    prompt=json.loads(inference.messages[0]['content'])
+    assert prompt['recent']==[card] and len(canonical(prompt))<=graph_spec.MAX_CONTEXT
+    assert prompt['shared_memory']['omitted_large_projection']
+
+
+@pytest.mark.asyncio
+async def test_working_card_and_remaining_allowance_survive_intervening_read_and_prompt_pruning():
+    class Guard:
+        async def check(self):pass
+    class Inference:
+        async def complete(self,identity,messages,**kwargs):
+            self.prompt=json.loads(messages[0]['content']);return {'status':'waiting'}
+    inference=Inference();runtime=graph.Runtime(None,inference,Guard(),None)
+    card={'action':'read_hypothesis_card','data':{'note_id':str(uuid.uuid4()),'memory_call_id':str(uuid.uuid4()),
+        'card':{'hypothesis':{'mechanism':'x'*6000}}}}
+    evaluated=await runtime.evaluate({'status':'acted','reply':card,'step':1,'recent':[]})
+    assert evaluated['working_card']==card
+    state={'task_id':str(uuid.uuid4()),'step':3,'working_card':card,
+        'recent':[card,{'action':'read_run','data':{'large_projection':'y'*16000}}],
+        'context':{'program':{},'backlog':{},'shared_memory':{'optional':'z'*30000}}}
+    await runtime.propose(state);prompt=inference.prompt
+    assert prompt['working_card']==card and prompt['progress']=={'decisions_used':3,'decisions_remaining':5}
+    assert all(row.get('action')!='read_hypothesis_card' for row in prompt['recent'])
+    assert len(canonical(prompt))<=graph_spec.MAX_CONTEXT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('action',['read_run','propose_advancement'])
+async def test_unavailable_source_packet_allows_exploration_but_never_advancement(action):
+    class Guard:
+        async def check(self):pass
+    class Unavailable:
+        async def call(self,*a,**kw):return {'status':'failed','code':'original_source_unavailable'}
+    runtime=graph.Runtime(Unavailable(),None,Guard(),None)
+    run_id=str(uuid.uuid4())
+    state={'task_id':str(uuid.uuid4()),'step':1,'recent':[],'reviews':[],'status':'continue',
+        'context':{'source_reviews':[]},'request':{'run_id':run_id},
+        'reply':{'action':action,'data':{'source_hash':'a'*64}}}
+    result=await runtime.review(state)
+    assert result['reason']=='source_review_packet_unavailable'
+    if action=='read_run':
+        assert result['status']=='continue'
+        assert result['recent'][-1]['state']=='unavailable' and not result['recent'][-1]['financial_acceptance']
+    else:assert result['status']=='record'
+
+
+@pytest.mark.asyncio
+async def test_current_experiment_menu_excludes_unsupported_historical_screen_without_removing_it(settings):
+    from peritus.research.context import research_context
+    from test_registry import SPEC,NOW
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            registered=await registry.prepare(conn,settings,SPEC,now=NOW)
+            identity=uuid.uuid4()
+            await conn.execute('''INSERT INTO research_run(id,identity_hash,kind,state,outcome,search_family,config_hash,
+                source_hash,dataset_hash,relative_path,config,summary,variant_id,batch_id)
+                VALUES(%s,%s,'factor_screen','completed','exploratory_only','labeled historical menu fixture',%s,%s,%s,%s,%s,'{}',%s,%s)''',
+                (identity,'a'*64,SPEC.digest,'b'*64,'c'*64,'research/runs/'+str(identity),Jsonb(SPEC.model_dump()),registered['variant_id'],registered['batch_id']))
+            context=await research_context(conn,settings)
+            assert context['backlog']['published_runs']==[]
+            assert (await (await conn.execute('SELECT count(*) AS n FROM research_run WHERE id=%s',(identity,))).fetchone())['n']==1
+
+
+@pytest.mark.asyncio
+async def test_engineering_change_does_not_reprioritize_already_proposed_cards_as_new(settings,monkeypatch):
+    from peritus.research.context import research_context
+    from test_experiment_proposals import original_card,request
+    settings=local_settings(settings)
+    async with make_pool(settings.database_dsn) as pool:
+        prior,receipt=await original_card(pool,settings)
+        await tools.call(pool,settings,uuid.uuid4(),request(prior,receipt))
+        fresh,_=await original_card(pool,settings,title='A distinct unproposed labelled conjecture')
+        monkeypatch.setattr(graph_spec,'identity',lambda project:'c'*64)
+        async with pool.connection() as conn:
+            context=await research_context(conn,settings)
+            assert [row['note_id'] for row in context['backlog']['unproposed_hypothesis_cards']]==[fresh]
+            # Historical cards remain retrievable; priority grants no fresh trial.
+            from peritus.research.memory import retrieve
+            assert prior in {str(row['note_id']) for row in (await retrieve(conn,'momentum',10))['notes']}
+            assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==0
+
+
 async def admitted(settings):
     settings=local_settings(settings);now=datetime.now(timezone.utc);end=now.replace(hour=0,minute=0,second=0,microsecond=0)
     dates=[(end-timedelta(days=n)).date().isoformat() for n in range(14,0,-1)]
@@ -46,6 +217,64 @@ async def admitted(settings):
         for name,state,details in (('snapshot_collector','observing',{}),('collection_monitor','healthy',{}),('collection_integrity','ready',data)):
             conn.execute('INSERT INTO service_status(name,state,summary,details) VALUES(%s,%s,%s,%s)',(name,state,'labeled fixture',Jsonb(details)))
     return settings
+
+
+@pytest.mark.asyncio
+async def test_policy_rejected_card_read_corrects_from_checkpoint_then_proposes_without_new_allowance(settings):
+    from test_experiment_proposals import original_card,request
+    settings=await admitted(settings)
+    class RejectingTools(ToolStub):
+        async def call(self,*args,**kwargs):
+            try:return await super().call(*args,**kwargs)
+            except ValueError:return {'status':'rejected','code':'policy_rejected'}
+    async with make_pool(settings.database_dsn) as pool:
+        oldest,_=await original_card(pool,settings)
+        await original_card(pool,settings,title='A newer labelled hypothesis crowds out the old card')
+        model=ModelStub([{'action':'read_research_memory','query':'momentum','limit':1}])
+        client=RejectingTools(pool,settings)
+        first=await graph.step(settings,tools=client,inference=model);task=uuid.UUID(first['task_id'])
+        wrong=str(uuid.uuid5(task,'tool/0'));exact=str(uuid.uuid5(task,'tool/2'))
+        rejected={'action':'read_hypothesis_card','memory_call_id':wrong,'note_id':oldest}
+        historical=str(uuid.uuid4())
+        model.requests.extend([rejected,
+            {'action':'read_research_memory','query':'old backlog hypothesis','note_id':oldest,'limit':1},
+            {'action':'read_hypothesis_card','memory_call_id':exact,'note_id':oldest},
+            {'action':'search_catalog','query':'first intervening read'},
+            {'action':'search_catalog','query':'second intervening read'},request(oldest,historical)])
+        second=await graph.step(settings,tools=client,inference=model)
+        assert second['state']=='active' and second['decisions']==2 and second['reason']=='tool_rejected'
+        for _ in range(6):outcome=await graph.step(settings,tools=client,inference=model)
+        assert outcome['state']=='completed' and outcome['reason']=='propose_experiment' and len(model.calls)==7
+        corrective_prompt=json.loads(model.calls[2][1][0]['content'])
+        feedback=corrective_prompt['recent'][-1]
+        assert feedback['action']=='tool_rejected' and feedback['data']['request']==rejected
+        assert not feedback['data']['evidence_accepted']
+        async with pool.connection() as conn:
+            assert not await (await conn.execute('SELECT id FROM research_tool_call WHERE id=%s',(uuid.uuid5(task,'tool/1'),))).fetchone()
+            assert (await (await conn.execute("SELECT count(*) AS n FROM research_tool_call WHERE action='propose_experiment'")).fetchone())['n']==1
+            proposed=await (await conn.execute("SELECT request FROM research_tool_call WHERE action='propose_experiment'")).fetchone()
+            assert proposed['request']['memory_call_id']==exact
+            conclusion=await (await conn.execute('SELECT text FROM research_note WHERE id=%s',(outcome['note_id'],))).fetchone()
+            assert json.loads(conclusion['text'])['receipt_binding']['proposed_memory_call_id']==historical
+            for table in ('strategy_trial','research_run_job','research_round_trial'):
+                assert (await (await conn.execute('SELECT count(*) AS n FROM '+table)).fetchone())['n']==0
+
+
+@pytest.mark.asyncio
+async def test_varied_policy_refusals_cannot_extend_the_existing_eight_decision_limit(settings):
+    settings=await admitted(settings)
+    class RefusingTools(ToolStub):
+        async def call(self,identity,payload,**kwargs):
+            if payload['action']=='search_catalog':return {'status':'rejected','code':'policy_rejected'}
+            return await super().call(identity,payload,**kwargs)
+    model=ModelStub([{'action':'search_catalog','query':f'labeled refusal {n}'} for n in range(graph_spec.MAX_DECISIONS)])
+    async with make_pool(settings.database_dsn) as pool:
+        client=RefusingTools(pool,settings)
+        for _ in range(graph_spec.MAX_DECISIONS+2):
+            result=await graph.step(settings,tools=client,inference=model)
+            if result['state']=='completed':break
+    assert result['state']=='completed' and result['reason']=='decision_allowance_exhausted'
+    assert len(model.calls)==8 and result['decisions']==8
 
 
 @pytest.mark.asyncio

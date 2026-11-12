@@ -98,10 +98,12 @@ class ModelRouter:
         # UTF-8 byte count plus protocol allowance conservatively bounds input tokens.
         input_ceiling = len(json.dumps(body).encode()) + 2048
         if web_contract is not None:
-            from peritus.research.search_contract import SearchContract
-            if (not isinstance(web_contract,SearchContract) or not web_contract.reviewed or provider!='unifuncs'
+            from peritus.research.search_contract import SearchContract,QuotaSearchContract
+            if (not isinstance(web_contract,(SearchContract,QuotaSearchContract)) or not web_contract.dispatch_allowed or provider!='unifuncs'
                 or profile!='deep_search' or body.get('model')!='s3-pro' or route_slot is not None):
                 raise LLMError('Unreviewed research search contract')
+            if web_contract.count_limited and (type(body.get('max_depth')) is not int or body['max_depth']!=web_contract.max_depth):
+                raise LLMError('Search depth differs from operator policy')
             reserve=web_contract.reserve
         else:
             if provider not in ('deepinfra','deepseek') or profile in ('search','fetch','deep_search'):
@@ -125,7 +127,7 @@ class ModelRouter:
                 coalesce(sum(coalesce(cost_usd,reserved_usd)) FILTER(WHERE created_at >= date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0) AS daily,
                 coalesce(sum(coalesce(cost_usd,reserved_usd)),0) AS monthly,now() AS observed_at
                 FROM llm_request WHERE created_at >= date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'""")).fetchone()
-            if row["daily"]+reserve > policy["daily_budget_usd"] or row["monthly"]+reserve > policy["monthly_budget_usd"]:
+            if not (web_contract is not None and web_contract.count_limited) and (row["daily"]+reserve > policy["daily_budget_usd"] or row["monthly"]+reserve > policy["monthly_budget_usd"]):
                 now=row['observed_at'];kind='monthly' if row['monthly']+reserve>policy['monthly_budget_usd'] else 'daily'
                 reset=(now.replace(day=1)+timedelta(days=32)).replace(day=1,hour=0,minute=0,second=0,microsecond=0) if kind=='monthly' else (now+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
                 raise BudgetExceeded(reset_at=reset,kind=kind,observed_at=now)

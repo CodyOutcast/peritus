@@ -73,6 +73,42 @@ def test_hypothesis_schema_requires_evidence_falsifier_and_causal_prediction_wit
 
 
 @pytest.mark.asyncio
+async def test_exact_card_retrieval_survives_note_and_card_churn_without_borrowing_receipts(settings):
+    from test_experiment_proposals import original_card
+    from test_private_evaluation import local_settings
+    settings=local_settings(settings)
+    async with make_pool(settings.database_dsn) as pool:
+        oldest,receipt=await original_card(pool,settings)
+        # Legacy normalized requests retain exactly their original shape/hash.
+        async with pool.connection() as conn:
+            original=await (await conn.execute('SELECT request FROM research_tool_call WHERE id=%s',(receipt,))).fetchone()
+        assert original['request']=={'action':'read_research_memory','query':'momentum','limit':5}
+        assert await tools.call(pool,settings,receipt,{'action':'read_research_memory','query':'momentum'})
+        for n in range(11):
+            newest,_=await original_card(pool,settings,title=f'Labeled alternative causal explanation {n}')
+        async with pool.connection() as conn:
+            idea=(await (await conn.execute('SELECT idea_id FROM research_note WHERE id=%s',(oldest,))).fetchone())['idea_id']
+        for n in range(12):
+            await tools.call(pool,settings,uuid.uuid4(),{'action':'record_note','idea_id':str(idea),'kind':'finding',
+                'text':f'Labeled recent finding {n}; no empirical acceptance or authority.'})
+        broad=uuid.uuid4();value=await tools.call(pool,settings,broad,{'action':'read_research_memory','query':'momentum','limit':10})
+        assert len(value['data']['notes'])==10 and all(row['kind']=='hypothesis_card' for row in value['data']['notes'])
+        assert str(oldest) not in {row['note_id'] for row in value['data']['notes']}
+        with pytest.raises(ValueError,match='must be retrieved'):
+            await tools.call(pool,settings,uuid.uuid4(),{'action':'read_hypothesis_card','memory_call_id':str(broad),'note_id':oldest})
+        exact=uuid.uuid4();value=await tools.call(pool,settings,exact,
+            {'action':'read_research_memory','query':'older backlog card','note_id':oldest,'limit':1})
+        assert [row['note_id'] for row in value['data']['notes']]==[oldest]
+        full=await tools.call(pool,settings,uuid.uuid4(),{'action':'read_hypothesis_card','memory_call_id':str(exact),'note_id':oldest})
+        assert full['data']['note_id']==oldest and not full['qualification_eligible']
+        with pytest.raises(ValueError,match='must be retrieved'):
+            await tools.call(pool,settings,uuid.uuid4(),{'action':'read_hypothesis_card','memory_call_id':str(exact),'note_id':newest})
+        missing=await tools.call(pool,settings,uuid.uuid4(),
+            {'action':'read_research_memory','query':'missing backlog card','note_id':str(uuid.uuid4())})
+        assert missing['data']['notes']==[]
+
+
+@pytest.mark.asyncio
 async def test_graph_requires_structured_grounded_hypothesis_instead_of_old_free_text_proposal():
     from peritus.research.graph import Runtime
     idea=str(uuid.uuid4());runtime=Runtime(None,None,None,None)

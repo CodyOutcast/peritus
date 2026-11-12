@@ -1,87 +1,59 @@
 # Peritus operations
 
-Updated 30 October 2026 for the scoped dashboard deployment and documentation cleanup. The 27 October
-production/review observations below retain their original dates.
-Product requirements are in [framework.md](framework.md); current evidence and
-acceptance are in [IMPLEMENTATION.md](IMPLEMENTATION.md). Current research and funded
-subsystem contracts are in GRAPH.md, QUALIFICATION.md and TRANSACTIONS.md. Immutable
-source checkpoints preserve historical recipes; they are not deployment instructions.
+Updated **12 November 2026**. Product rules/workflow:
+[framework.md](framework.md). Dated readiness and original verification:
+[IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
+[CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
+review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
 
-Production was rechecked and the dashboard UI deployed at **14:54 Asia/Shanghai
-on 30 October 2026**, following the operator's deployment request. The
-collection deployment serves **https://43.156.23.137** and runs from `/opt/peritus/app`,
-not the working checkout `/home/ubuntu/peritus`. Its database is `peritus`.
-It has migrations **001–007, 028–030 and 102** only. The source tree now contains
-107 migrations. Do not copy the current web/CLI wholesale onto this older schema
-or run the broad installer as a collection repair.
+The last recorded production deployment has the reviewed research runtime and
+all **109 additive migrations**. Research is source-approved and manually enabled
+under the exact historical exception. The first full-window replay completed with
+insufficient evidence; original results/trials remain. Model/tool brokers and
+serial scheduler/job timers run under systemd. Trading is disabled, capital zero,
+and funded services/delegate are absent. Checkout defaults remain collection-only.
 
-The new UI uses a collection-only display adapter over the installed application's
-existing reads and authentication. Its payload, source manifest, verified restore,
-browser checks and rollout receipt are in `local_work/dashboard-deploy-20261030/`.
-Only the dashboard service was restarted; collector PID **3007876** remained
-unchanged. No migrations, backend services, dependencies or units were deployed.
+Production serves **https://43.156.23.137** from `/opt/peritus/app`, separately from
+this checkout `/home/ubuntu/peritus`; its database is `peritus`. Use fresh checks
+for present health. The broad installer carries unrelated funded preparation and
+is not a scoped collection/research repair procedure.
 
 | Component | Expected state |
 | --- | --- |
-| Collector, dashboard, HTTPS proxy | Running; enabled on boot |
-| Archive, backup, monitor, integrity, maintenance timers | Enabled; their oneshots normally return to inactive after success |
-| Optional factor screen timer | Disabled |
-| Research scheduler, job worker, model/tool brokers | Unprovisioned/off; deliberate research startup required |
+| Collector, dashboard, HTTPS proxy | Running, enabled on boot |
+| Archive, backup, monitor, integrity, maintenance timers | Enabled; successful oneshots normally return inactive |
+| Optional baseline factor-screen timer | Disabled |
+| Research scheduler/job timers and model/tool brokers | Supervised after deliberate enablement; each admission still needs fresh source/data/health/resources/budget evidence |
 | Signer, executor, funded dashboard delegate | Unprovisioned/off |
-| Database control | `research_running=false`, `execution_mode=disabled`, capital `0` |
+| Control | Research enabled at the recorded handoff; execution disabled, authorized capital 0 |
 
-A successful service exit is distinct from accepted data. The monitor can complete
-successfully while reporting degraded historical coverage or receipt backlog.
-The source contains a tested disabled execution path; the production status saying
-no signer exists describes installed capability.
+A service success is not data acceptance. Historical discovery gaps and unproved
+receipts remain visible even when current collection works. Missing/stale checks
+mean unavailable. Same-host dashboard loss provides no independent outage alert.
 
 ## Daily inspection
 
-The dashboard retains three routes: Overview (`/`), Research (`/research`)
-and Account (`/performance`). Account contains recorded SOL NAV/drawdown, exact
-observations, inventory and recent execution activity. Simulation/shadow evidence
-is separately expandable. Research pins the activated champion before recent
-configurations and provides published statistics, filters and frozen parameters.
-Account/research management links open their contextual controls; mutation requires
-an exact-request review. Uncertain account commands survive a same-tab reload for
-the original retry. Review the retained receipt before any new approval.
+Open Overview daily. Check current minute capture/latest success, today/yesterday
+Shanghai coverage, free disk/RAM/CPU, archive/backup/native integrity, prioritized
+incidents and next action. Expand technical evidence for original gaps, retries,
+quota resets, resource sample coverage and persisted full-day observations.
+`observed` does not mean accepted. Research acceptance uses UTC days, separately
+from Shanghai daily summaries.
 
-The new layout is deployed for collection-only operation. Current collection
-status, daily summaries, three configurations and nine original development
-reports remain inspectable. Research controls/discovery and actual wallet history
-are unavailable because their services/schema are not installed. The display
-adapter refuses enabled research or active/nonzero execution authority; it must
-be replaced in a separately reviewed future research rollout.
+Research shows actual source-bound readiness, chronological stages, shared
+allowances, frozen configurations and original reports. Account (`/performance`)
+shows at most 240 original risk observations and 25 recent intents; gaps remain
+unavailable and historical/shadow simulations stay separate. Recorded charts are
+neither complete account history nor current executable wallet value. Reads do
+not replay ledgers, call models or change authority.
 
-The full local dashboard's migration **107** adds a restricted display
-reader and indexes, with at most 240 original risk observations and 25 recent
-intents. It adds no activation, provider or raw private-table access. Older or
-absent observations remain unavailable; the chart is not a full account-history
-return series or a current executable quote. That full application still requires
-matching schema through 107 and lab grants. It remains local; do not replace the
-collection adapter with it as a source-only repair. Existing rollback and
-verified-backup requirements govern any separately reviewed rollout.
+Owner mutations require current source/revision, exact-request review and retained
+receipts. An uncertain account command keeps its original identity through same-tab
+reload. Inspect that receipt before a new approval; do not manufacture a retry ID.
 
-Open Overview daily. Check current minute capture and last success, today/yesterday
-Shanghai coverage, disk/RAM/CPU, archives/backups, native integrity and prioritized
-actions. Expand technical evidence for exact observations, sampling gaps, incident
-recoveries, quotas and the first full supervised day. Missing/stale checks or a
-failed refresh must show UNAVAILABLE. The previous displayed green snapshot cannot
-certify current health.
-
-The first scheduled full Shanghai observation was **28 October 00:00 to 29 October
-00:00**; inspect its persisted result rather than treating the elapsed date as
-acceptance. The monitor records it without Codex/browser polling. Review missing
-minutes and resource sampling; `observed` does not mean accepted. Research uses
-accepted complete **UTC days**, a different calendar.
-
-External webhook/heartbeat receivers are optional for collection. Same-host loss
-makes this page inaccessible and supplies no independent notification. Future
-funded activation still requires its separate protection/monitoring acceptance.
-
-Useful read-only checks (no credential files):
+Useful fixed read-only checks, without reading credentials:
 
 ```sh
 systemctl list-units 'peritus*' --all --no-pager
@@ -96,46 +68,40 @@ df -h /
 free -m
 ```
 
-Do not print `.env`, `/etc/peritus/*.env`, authenticated provider URLs or wallet
-material while diagnosing a service. Use fixed status properties and sanitized
-application errors. A stopped oneshot with `Result=success` is normal.
+Never print `.env`, `/etc/peritus/*.env`, authenticated provider URLs or wallet
+material. A stopped oneshot with `Result=success` is normal. Optional webhook/
+heartbeat destinations are not collection prerequisites; funded protection has
+separate requirements.
 
 ## Collection recovery and storage
 
-The approved 26 October scope permits reviewed collection/dashboard fixes,
-necessary additive grants/migrations and controlled related restarts. Retain a
-verified backup and exact rollback bytes first. Preserve capture and concurrent
-changes; prefer a source-only dashboard/monitor change when sufficient.
+Scoped approved collection/dashboard repairs require a verified backup and exact
+rollback bytes before changes. Preserve capture and concurrent work, applied
+migrations, original receipts/results and restore compatibility. Avoid restarting
+a healthy collector for a source-only dashboard/monitor repair.
 
-Quiet-clock decoding and quota-safe receipt reservation are deployed. A local RPC
-budget refusal does not consume a verification attempt. Actual or uncertain
-submissions remain counted. Do not reset exhausted receipts, erase gaps, raise
-quotas or infer reconstructed minute states. Inspect exact receipt/decoder evidence
-before any targeted repair. Unsupported/unproved graduations remain excluded.
+An unverified finalized receipt retains its original artifact and decoder identity.
+Review exact bytes after a demonstrated decoder repair; do not refetch the same
+unsupported receipt, reset exhausted attempts or clear gaps. Actual/uncertain
+provider submissions count; local quota refusals do not consume receipt attempts.
+Current-state RPC cannot reconstruct missed historical account states. Fresh
+budget waits may be warnings; missing/stale/unknown pauses remain critical.
 
-Verified archives and bounded cache eviction run independently of research.
-Normal market retention is 28 days, reduced under pressure to a protected
-**eight days**; free disk must retain **10 GiB**. Only old checksum-verified remote
-copies can be evicted. Open, unverified, corrupt, recently hydrated and unfinished
-original evidence stays pinned. Permanent records and COS evidence have no TTL.
+Archive and cache eviction run independently of research. Normal market retention
+is 28 days, with a protected **eight-day minimum** under pressure and **10 GiB
+free-disk floor**. Only verified remote copies can be evicted with both reader
+fences. Open, corrupt, unarchived, unfinished or recently hydrated evidence stays
+pinned. Permanent records and COS evidence have no TTL.
 
-Measured successful capture generated about **2.75 GiB/day** of artifacts. The
-original eight-day projection left only about **1.65 GiB above the 10 GiB floor**
-before further database/backup growth. That is not multiweek capacity acceptance.
-Use fresh disk samples and monitor daily growth; stop optional compute first.
-No purchase, resize or quota increase is authorized by these instructions.
+The deployed research cache target is 40 GiB; checkout default is 20 GiB. Targets
+do not cap PostgreSQL/WAL, backups or all filesystem allocations. For each research
+window, inventory original local/restorable artifacts and budget frozen copies,
+compression/output/scratch plus ongoing capture reserve. The recorded fifteen-day
+original set was about 35.5 GB. Old 49-GiB-host projections are historical, not
+current capacity acceptance. Use fresh samples; do not lower floors or purchase
+capacity implicitly.
 
-The protected eight-day cache is shorter than the required 14 development days.
-The evaluator needs original source files locally to freeze its dataset; archive
-presence alone does not automatically hydrate them. Before research startup,
-inventory all artifacts for the chosen window, estimate restored originals plus
-frozen inputs/output/scratch and the capture reserve, then arrange enough capacity
-and restore the exact verified bytes. At the measured rate, 14 days of originals
-alone would be about 38.5 GiB: the current 49 GiB host has not demonstrated room
-for that operation. Do not lower acceptance gates or the disk floor to force it.
-This is a required operator capacity decision, not an automatic readiness promise.
-
-After an authorized compatible research rollout, exact cache restoration uses:
+Exact root-only hydration uses registered object/size/hash and scoped COS settings:
 
 ```sh
 sudo /opt/peritus/app/.venv/bin/peritus hydrate-artifact ARTIFACT_UUID
@@ -148,157 +114,141 @@ sudo /opt/peritus/app/.venv/bin/peritus hydrate-evaluation RUN_UUID --name round
 sudo /opt/peritus/app/.venv/bin/peritus hydrate-evaluation RUN_UUID --name rounds.jsonl.gz --private
 ```
 
-These root-only commands use the original recorded object/size/hash and existing
-private COS configuration. Restored copies are pinned for 24 hours; they preserve
-original observation times. Repeat for each missing registered file name using
-its original run/job identity. Existing corruption, wrong hashes and unsafe paths
-must refuse restoration. Recover completed results from their archived bytes;
-never recompute them to replace missing evidence or create another trial. The
-current deployment may lack newer commands.
+Repeat only for missing original registered names. Restored copies get a 24-hour
+local pin without changing observation clocks. Corruption, wrong hashes and unsafe
+paths refuse restoration. Recover completed results from original bytes rather
+than recomputing acceptance or consuming another trial. Supplied-export packet
+acceptance/hydration is in
+[CONTRACTS.md](CONTRACTS.md#manual-operation-after-approved-rollout).
 
 ## Backup, restore and rollback
 
-The nightly backup creates a custom PostgreSQL dump, verifies its catalog and
-SHA-256, then verifies the off-host COS dump and manifest. Its latest actual
-isolated restore was verified on 30 October for the dashboard deployment; see
-`local_work/dashboard-deploy-20261030/backup-restore.json` alongside the scheduled
-`backup` and `backup_restore` status timestamps. Collection-stage nightly backups
-are not a funded RPO claim.
+Nightly custom PostgreSQL dumps receive catalog/SHA-256 checks and off-host COS
+dump/manifest verification. Actual checksum-verified isolated restores are recorded
+in `backup_restore` and the dated IMPLEMENTATION receipts. A verified dump alone
+is not an actual restore or a funded recovery-point claim.
 
-Restore rehearsals target **`peritus_test` only** under `/tmp/peritus-test.lock`;
-never restore over `peritus`. The prepared `deploy/restore-check.sh` is root-only,
-acquires the lock as ubuntu and checks the latest verified dump. It must be
-reviewed for the actual installed schema/source before use. Restoring a dump does
-not restore roles, grants, service configuration, provider entitlements or missing
-artifact files; those require their original provisioning/verified archives.
-No restored services or funded processes should be started as part of a rehearsal.
+Destructive rehearsals target **peritus_test only**, under
+**flock /tmp/peritus-test.lock**; never restore over `peritus`. The root-only
+`deploy/restore-check.sh` must be reviewed against installed source/schema; it
+acquires the shared lock as ubuntu. Dump restore does not restore roles/grants,
+service configuration, entitlements or missing artifact files. Recover those from
+original provisioning/verified archives. Start no restored funded services.
 
-Preserved production rollback sets:
-
-| Rollout | Exact rollback/evidence |
+| Rollout | Retained exact rollback |
 | --- | --- |
-| Supervision/integrity/daily summary | `/opt/peritus/recovery/supervision-20261027T022729Z-3200271`; reviewed script in `local_work/collection-recovery-20261026/supervision/rollback.py` |
-| Concise five-file dashboard | `/opt/peritus/recovery/concise-dashboard-20261027T040137Z-3239300/rollback-dashboard.py` |
-| 30 October dashboard UI | `/opt/peritus/recovery/dashboard-ui-20261030/rollback-dashboard.py`; exact prior bytes, deployed hashes and verified backup receipt beside it |
-| Prior implementation source/checkpoint | `local_work/final-audit/handoff.json` and its source archive |
-| This review | `local_work/post-completion-review/`; current checklist in IMPLEMENTATION.md |
+| 12 November research memory/rejection repair | `/opt/peritus/recovery/research-retrieval-20261112/` |
+| 12 November search-depth policy | `/opt/peritus/recovery/search-depth-20261112/` |
+| 12 November research startup and reviewed source repairs | `/opt/peritus/recovery/research-launch-20261112/` |
+| 12 November historical exception | `/opt/peritus/recovery/history-exception-20261112/` |
+| 12 November integrity supervisor | `/opt/peritus/recovery/integrity-repair-20261112/` |
+| 3 November collection/dashboard repair | `/opt/peritus/recovery/server-repair-20261103/rollback.py` |
+| 30 October dashboard UI | `/opt/peritus/recovery/dashboard-ui-20261030/rollback-dashboard.py` |
+| 27 October concise dashboard | `/opt/peritus/recovery/concise-dashboard-20261027T040137Z-3239300/rollback-dashboard.py` |
+| 27 October supervision/daily summary | `/opt/peritus/recovery/supervision-20261027T022729Z-3200271`; reviewed script `local_work/collection-recovery-20261026/supervision/rollback.py` |
+| Prior implementation/review | `local_work/final-audit/handoff.json`, `local_work/post-completion-review/` |
+| This local cleanup | `local_work/codebase-cleanup-20261112/before/` and its SHA-256 manifests |
 
-For a demonstrated regression of the current dashboard, its source-only rollback is:
-
-```sh
-sudo /opt/peritus/app/.venv/bin/python /opt/peritus/recovery/dashboard-ui-20261030/rollback-dashboard.py
-curl --fail --max-time 10 http://127.0.0.1:8000/healthz
-```
-
-Rollback scripts refuse unexpected current hashes. Review later changes rather
-than bypassing the refusal. Preserve additive migrations, original capture,
-receipts, journals, consumed trial/date allowances and risk stops. A dashboard
-rollback needs no collector restart or production database restore.
+Select a rollback for the demonstrated regression and matching deployed hashes.
+An old dashboard script is not a generic rollback for the current research app.
+Scripts refuse unexpected bytes; review later changes instead of bypassing that
+refusal. Retain additive migrations, original capture, spend/trial/date allowances,
+journals, unresolved signatures, inventory and stops. Restore-compatible source
+for unfinished original jobs is permanent recovery material.
 
 ## Delayed manual research startup
 
-Collecting enough data does **not** start research. Manual enablement and separately
-reviewed deployment/operational/provider readiness are required first. Once those
-are accepted and the timers are deliberately enabled, the serial scheduler and
-original-job worker run automatically within their bounds.
+Enough elapsed data never starts research. For a fresh/repaired deployment, or
+later reapproval, follow the sequence below. The recorded 12 November startup
+already completed it; do not run these as an unrequested restart/re-enable.
 
-1. Accept collection's full-day observation, original provenance/archives and
-   capacity. Establish 14 complete consecutive usable UTC development days under
-   the current native auditor; elapsed uptime and fixtures do not count.
-2. Prepare an exact compatible research rollout from the reviewed source. Review
-   pending additive migrations through **107** (including the dashboard-only
-   reader), grants, locked dependencies,
-   filesystem identities and all required private services. Keep funded services,
-   delegate and capital off. The old broad installer also carries funded changes
-   and is not a narrow research rollout. Retain rollback/source/backup evidence.
-3. Set the intended operating profile before computing its source identity. Run
-   `check-data-boundary`, native data/integrity and isolated restore preflights;
-   verify the complete original cache and compute headroom. Configure only the
-   existing role-scoped brokers and their explicit review markers after approval.
-4. Complete provider entitlement/terms, exact response/total-charge and conservative
-   FX review for `config/research/deep_search_contract.json`. Its current blocker
-   intentionally denies paid S3-pro search. Only the model broker receives the key;
-   never put it in agent/evaluator/dashboard context. No paid acceptance request
-   was made in this review. Inference routing is unchanged.
-5. Read the installed source hash and current research-control revision, retain
-   one request UUID and approve that exact source:
+1. Establish fourteen complete usable audited UTC development days, original
+   provenance/archives, one capture policy and sufficient restored-input capacity.
+   Only the exact 28 October–11 November historical exception permits exploration
+   despite discovery gaps; ordinary `accepted_dates`, untouched periods, native
+   minutes/audits and financial qualification remain unchanged. Future dates have
+   no waiver.
+2. Prepare the exact compatible reviewed runtime, schema, grants, locked dependencies,
+   private filesystem identities and services. Keep funded services/delegate/capital
+   off. Preserve verified backup, source and rollback bytes; use a scoped rollout.
+3. Set the intended profile before hashing source. Pass `check-data-boundary`,
+   original-cache/native-integrity, isolated-restore and compute-headroom preflights.
+   Matching integrity/job-fence/retention paths must ship together. Auditor changes
+   require re-auditing original bytes, retaining old audits/dates.
+4. Accept provider entitlement and unchanged inference budgets. S3-pro search uses
+   the operator-authorized two-submission Shanghai-day quota, maximum depth three
+   and original 10,000-token budget. A search billing/FX ceiling is no longer a
+   prerequisite; retain reported CNY usage and unknown USD cost. Only the model
+   broker receives keys. Local work can use retained evidence/labelled conjectures.
+5. Read installed source hash/current control revision, retain one request UUID and
+   approve the exact source:
 
    ```sh
    /opt/peritus/app/.venv/bin/peritus research-source-hash
    sudo /opt/peritus/app/.venv/bin/peritus approve-research-source REVIEWED_SHA256 --revision CURRENT_REVISION --request-id REQUEST_UUID
    ```
 
-   Approval pauses research; it does not start it. Use **Enable reviewed research**
-   in the authenticated Research page only after its source/data/health gates pass.
-   The button does not install or start a service.
-6. Start and inspect one admitted research turn with the reviewed brokers, then
-   deliberately enable the research and job timers. Resume original jobs before
-   admitting new work. Verify collection remains protected under actual load.
+   Approval pauses research; it never starts it. Use **Enable reviewed research**
+   in the authenticated Research page after source/data/health gates pass. The
+   control does not install or start a service.
+6. Inspect one admitted turn with reviewed brokers, then deliberately enable the
+   research/job timers. Resume original jobs first. Verify collection remains
+   protected under actual load.
 
-Source migration 106 distinguishes research operational health from the two
-nonfatal monitor warnings for historical gaps/provisional verification backlog.
-Those warnings remain visible in original status/incidents; accepted periods still
-require their own complete audited data. Missing/stale/unknown checks and any
-current operational failure still deny admission. Quote shadow uses the same
-projection. Funded monitoring remains strict and unchanged. 106 is local only.
+The original-input worker has a two-hour service wall limit and 30-second SQL
+limit. An independent read session watches the actual advisory-lock owner and
+current admission; a busy catalog write cannot queue its heartbeat. Hardened
+private/published parents inherit reviewed groups; do not remove service hardening
+to repair modes. Native integrity owns its separate audit/cache fence and eviction
+requires both fences in fixed nonblocking order.
 
-Native integrity now has a separate bounded audit/cache fence from serial research.
-Market eviction must hold both fences, in fixed nonblocking order. This prevents
-long jobs from starving their own required fresh audits while still preventing
-file removal during replay. Retention rolls back failed SQL before releasing its
-session locks and discards a backend whose unlock is uncertain. Deploy the matching
-integrity, maintenance and job-fence source together in a reviewed future rollout;
-the currently running collection subset is unchanged. The auditor source identity
-changes, so re-audit original retained/restored bytes before source approval.
-Preserve prior audit records and original capture dates. Original-source comparison
-now streams verified archive member hashes instead of extracting files on each
-admission; actual compute workers retain durable private source restoration. The
-same path/decompression/dependency and original native/feature checks still apply.
+A fresh conjecture needs a labelled hypothesis and an original memory-retrieval
+receipt. Older sparse outcomes do not make newly admitted observations unusable.
+Unchanged exhausted work receives no fresh attempt: inspect original catalog,
+source, journal and recent-job failure context. An orchestration-only repair may
+use `config/research/job_recoveries.json` for at most eight explicitly reviewed
+original jobs, bound to exact engineering/kernel/configuration/catalog/native
+hashes. Defaults are empty; source approval, authenticated enablement, original
+inputs and the two-attempt/trial caps still apply. Each use records a receipt.
 
-Search is **Unifuncs S3-pro only**, at most **two provider submissions per Shanghai
-calendar day**, retries/unknown outcomes included and reserved before I/O, plus
-existing USD spend limits. Shared permanent memory/deduplication and the bounded
-2:1 exploration/improvement queue share at most ten counted configurations per
-valid round. Names, source changes, retries and restore cannot reset allowances.
+Only two named historical-gap/provisional-backlog warnings may be nonfatal in
+research's monitor projection. Original issues and complete-period/financial gates
+remain; missing/stale/unknown checks and current operational failures deny work.
+Funded monitoring remains strict. Shared permanent memory, conservative deduplication,
+one bounded queue and ten counted configurations per valid round remain mandatory.
+See [research contracts](CONTRACTS.md#research-runtime) for exact identities/recovery.
 
-Freeze development's selected configuration/source before seven actual future
-untouched validation days. Calibration uses those 14 development plus seven
-actual validation days, excluding any gap. Freeze the finalist before three full
-future UTC quote-shadow days. All SOL/SQN/cost/trial/drawdown gates remain. No
-research result activates live trading.
-
-Pause research through its authenticated control, then disable its timers and
-join/stop its workers/brokers for a planned shutdown. Collection and protection of
-existing held inventory do not depend on the research flag. Preserve original
-jobs/checkpoints/receipts for restart. See [GRAPH.md](GRAPH.md) for research admission and recovery contracts.
-Historical recipes in immutable checkpoints require current-source review.
+For planned shutdown, pause research through authenticated control, disable its
+timers, then join/stop workers/brokers. Preserve original jobs/checkpoints/receipts.
+Collection and any held-position protection do not depend on research enablement.
+For source-only repairs, first let original admitted work finish. After pausing
+and stopping timers, let short readiness turns exit successfully before stopping
+brokers; terminating an active oneshot can create a misleading unit-failure check.
 
 ## Future live activation
 
-The source implements disabled signer/executor, exact transaction journals,
-wallet accounting, risk latches, reconciliation, source/envelope controls and
-qualification/releases/revalidation. Current production has no funded roles,
-Node runtime/service/delegate acceptance or capital authority. Local public/stub
-fixtures are not actual wallet/provider/strategy acceptance.
+Local signer/executor, journals, wallet accounting, risk, owner controls and
+qualification/release/revalidation paths are tested but remain disabled.
+Public/stub/synthetic fixtures are not actual wallet/provider/strategy acceptance.
 
-Before funding, provision nightly base backups and continuous PostgreSQL WAL
-archival to COS with a complete seven-day recovery chain, then measure the required
-five-minute off-host recovery point and two-hour restore. The current nightly
-dump schedule does not supply that infrastructure. Funded external heartbeat and
-incident receivers also remain unprovisioned; collection's optional-receiver rule
-does not satisfy funded protection.
+Before funding, provision nightly base backups and continuous WAL archival with
+a complete seven-day chain; measure the five-minute off-host recovery point and
+two-hour restore. Current nightly dumps do not supply those guarantees. Funded
+external heartbeat/incident receivers, independent protection and the seven-day
+maximum-load soak also need actual acceptance.
 
-The operator must separately accept prospective strategy evidence, runtime and
-program/quote reviews, original wallet/reconciliation state, independent position
-protection/monitoring, funded backup/recovery and an exact capital/envelope before
-manual activation. Keep the current disabled/zero defaults. Detailed contracts
-are in [TRANSACTIONS.md](TRANSACTIONS.md) and [QUALIFICATION.md](QUALIFICATION.md).
+The operator must separately accept prospective strategy evidence, exact runtime/
+program/quote reviews, actual wallet/reconciliation, protection/recovery and
+capital/rotation envelope before exact activation. Envelope approval, release
+publication and login grant no capital. Keep disabled/zero defaults. Detailed
+[qualification](CONTRACTS.md#qualification-and-releases) and
+[execution](CONTRACTS.md#execution-and-wallet) contracts apply.
 
 ## Development verification
 
-Use the locked managed Python environment and pinned Node 24.22.1. Do not print
-credentials, run paid model/search requests, sign or submit real transactions for
-tests. Destructive fixtures reject any database other than `peritus_test`.
+Use the locked managed Python environment and pinned Node 24.22.1. Never print
+credentials, run paid provider tests or sign/submit real transactions for checks.
+Destructive fixtures reject databases other than `peritus_test`.
 
 ```sh
 UV_PYTHON_INSTALL_DIR=/opt/peritus/python uv sync --locked
@@ -307,8 +257,10 @@ flock /tmp/peritus-test.lock .venv/bin/pytest -q --basetemp=local_work/verificat
 ```
 
 Pytest deletes the exact supplied temporary directory: use only disposable
-workspace disk, never preserved evidence or shared `/tmp` tmpfs. Hold the lock for
-the whole suite, including subprocess/restore tests. Do not reset the DB in another
-window while it runs. The Python suite includes the TypeScript journal/store/
-crypto checks under that same lock. Source-only TypeScript and shell syntax checks
-need no database. Calendar-gated skips must be reported as skips, not passes.
+workspace disk, never preserved evidence or shared `/tmp` tmpfs. Hold the shared
+lock for the entire suite, including subprocess/restore tests; never reset the DB
+in another window concurrently. The Python suite drives TypeScript journal/store/
+crypto integration under the same lock. Standalone TypeScript checks use
+`npm run check --prefix transactions`; `npm test --prefix transactions` skips DB
+integration without test-only configuration. Use the pinned Node on PATH.
+Calendar-gated skips remain skips. Run checks relevant to the actual change.

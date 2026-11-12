@@ -1,122 +1,169 @@
 # Implementation status and verification
 
-Updated **30 October 2026**. The bounded backend implementation and the separate
-operator-dashboard UI/UX goal are complete locally. There is no active implementation
-goal. Future deployment, market-data, provider/capacity and funded acceptance are
-separate operator decisions; they do not require continued Codex polling.
+Last recorded handoff: **12 November 2026**. This is dated evidence, not a live
+health check. [RUNBOOK.md](RUNBOOK.md) owns current inspection/recovery procedures;
+[framework.md](framework.md) owns product rules and
+[CONTRACTS.md](CONTRACTS.md) owns implementation contracts.
 
-Product authority is [framework.md](framework.md); operational procedures and
-rollback locations are in [RUNBOOK.md](RUNBOOK.md). Research, qualification and
-execution contracts are in [GRAPH.md](GRAPH.md), [QUALIFICATION.md](QUALIFICATION.md)
-and [TRANSACTIONS.md](TRANSACTIONS.md).
+The bounded backend goal (27 October) and separate dashboard UI/UX goal
+(30 October) are complete locally. No implementation goal is active. Subsequent
+operator-requested repairs/startup do not reopen those goals.
 
 ## Readiness and operating boundary
 
-| Area | Verified scope and remaining acceptance |
+| Area | Last recorded result and practical limit |
 | --- | --- |
 | Local engineering | Collection, deterministic research, bounded discovery, private evaluation, shadow/qualification/release/revalidation and disabled execution/control paths are implemented and tested |
-| Deployed collection | Rechecked 30 October during the scoped dashboard rollout: collector uninterrupted, daily summary fresh/degraded, existing collection/backend source and units unchanged |
-| Research startup | Off; requires compatible deployment, exact source/manual enablement, fourteen usable audited UTC days, provider acceptance and sufficient restored-input/compute capacity |
-| Storage | Eight-day protected cache and 10 GiB floor do not establish a fourteen-day research workspace; the measured 2.75 GiB/day sample and ~38.5 GiB original-input estimate require an operator capacity decision |
-| Search provider | S3-pro mechanics/quota verified locally; accepted total-charge/FX/response/account contract remains absent, so paid dispatch stays blocked |
-| Funded operation | Disabled, zero capital; actual strategy/runtime/program/quote/wallet, independent protection, funded recovery and exact capital/envelope acceptance remain required |
-| Dashboard | New three-page UI deployed 30 October with a collection-only adapter; full research/account schema107 and its controls remain local |
+| Deployment | Reviewed research runtime and all 109 additive migrations deployed; full authenticated Overview/Research/Account application present |
+| Native data | All 21,600 original rounds across 15 UTC dates, 28 October–11 November, passed the current native auditor; every date retains discovery gaps, and complete-history development acceptance remains zero |
+| Research | Exact source approved and authenticated enablement recorded under the explicit historical exception; systemd brokers and serial scheduler/job timers supervise work |
+| First full replay | Completed on its first attempt with `insufficient_evidence`; published result and three counted configurations remain permanent |
+| Storage | Fifteen-day originals total 35,523,432,506 bytes; deployed cache target 40 GiB, protected minimum eight days, free-disk floor 10 GiB; every job still checks input/copy/output headroom |
+| Search | S3-pro only, two submissions per Shanghai day, maximum depth three; count/depth authorization replaces the search billing-ceiling prerequisite; reported CNY usage and unknown USD cost remain explicit |
+| Funded operation | Disabled, capital zero, funded services/delegate absent; actual strategy, source/runtime/provider/wallet, independent protection and funded recovery/envelope acceptance remain required |
 
-Enough elapsed days, an engineering pass or a dashboard visit cannot enable
-research or trading. Collection, integrity, archives, backup and monitoring remain
-independent. Same-host dashboard loss provides no independent outage notification.
+The historical exception admits exploration on the exact approved dates. It
+neither repairs gaps/unproved receipts nor establishes financial qualification.
+A successful service, audit, fixture or elapsed calendar interval cannot supply
+missing market evidence. Collection/backup/monitoring do not depend on Codex or
+browser visits; the same-host dashboard supplies no independent host-loss alert.
 
-## Post-completion runtime review — 27 October
+## Research startup and search policy — 12 November
 
-The review corrected these concrete issues without relaxing financial gates:
+The initial startup handoff observed eleven actual agent cycles: nine completed
+and two received explicit terminal operator dispositions for reviewed repairs.
+Thirty-four inference requests were valid/completed; conservative accounting
+including retained reservations was USD 0.98235276936. No S3-pro request had been
+dispatched at that handoff. These are original observations, not current totals.
+The then-pending full-window replay subsequently completed as recorded above.
 
-- **Historical-warning research deadlock:** migration106 and quote shadow share a
-  research-only operational projection. Only the named historical-gap and
-  provisional-verification-backlog warnings can be nonfatal there. Original
-  issues, accepted-period/archive/provenance gates, freshness and strict funded
-  monitoring remain unchanged.
-- **Self-starving integrity and retention locks:** native integrity has a separate
-  audit/cache fence; eviction acquires both fences in fixed nonblocking order.
-  Failed retention transactions roll back before releasing session locks and
-  discard uncertain backends. Original dates and audit records remain intact.
-- **Repeated source extraction:** hash-only inspection streams the same bounded,
-  checksum/path/decompression/dependency-verified archive. Workers still restore
-  actual original source when required. Inspection took 0.02–0.08s versus the
-  observed 0.18–0.31s extraction, without an acceptance cache or weaker checks.
-- **Capacity clarity:** collection cache retention and full research input/scratch
-  acceptance are separate. No purchase, quota increase or lower safety floor was
-  used to hide the current host's unaccepted research capacity.
+The first admitted job exhausted its two technical attempts before a prediction
+result: its 52.6 MB catalog exceeded the former short SQL limit, and its watchdog
+shared the occupied connection. Its original catalog, attempts and consumed trial
+remain. It was not granted a replacement trial. The later original full-window
+job preserved its catalog/kernel/configuration and remaining attempt through the
+reviewed orchestration recovery, then completed without resetting allowances.
 
-These source refinements remain local. Re-audit original bytes under the matching
-native-auditor identity before a future compatible research rollout. No source
-change resets capture history, consumed trials/windows, original evidence or risk.
+Concrete startup repairs preserved original inputs and financial gates:
 
-## Operator dashboard — 30 October
-
-The existing FastAPI/Jinja/vanilla JS/CSS stack retains three routes:
-
-- **Overview:** persisted daily verdict/actions plus compact account/protection and
-  research-stage summaries; detailed service/collection logs stay expandable.
-- **Research:** chronological pipeline and allowances, searchable/filterable
-  configurations, champion pinned before recent variants, frozen parameters,
-  published statistics/costs and original reports. Private/reference-book results
-  cannot be borrowed as candidate statistics.
-- **Account (`/performance`):** exact recorded SOL NAV/P&L/drawdown, fees/flows,
-  inventory and recent original effects. Charts have bounded ranges, keyboard
-  inspection and exact tables; incomplete evidence breaks the curve and invalid
-  chronology makes it unavailable. Historical simulation/shadow remain separate.
-
-Existing owner controls use relevant fields, exact-request review/cancel, current
-source/revision and stale-state checks, receipts and identical-request recovery
-across a same-tab reload. No control bypasses the existing owner worker or clears
-a stop implicitly. Unprovisioned controls explain their prerequisites.
-
-Migration107 adds indexed, lab-only original observations: at most 240 risk points,
-25 recent intents and the activated published release summary. `web/workspace.py`
-adapts display units/statistics; page reads never replay journals, revalue holdings,
-run models/audits or change authority. Recorded wallet changes include fees/rent/
-wrapping and are not trade profit. Failed, reverted and unknown effects stay
-visible. The chart is a bounded observation history, not a full continuous return
-series or current executable wallet value.
-
-The original UI goal left production unchanged. On a subsequent operator request,
-the UI was deployed at **14:54 Asia/Shanghai on 30 October** using
-`web/collection.py` over the installed authenticated application's existing reads.
-The exact payload and checks are in `local_work/dashboard-deploy-20261030/`.
-No migration was applied: production retains its eleven collection migrations.
-Research/account controls, provider allowances and wallet observations remain
-unavailable; three configurations and nine original development reports remain
-inspectable. The adapter refuses expanded authority rather than hiding it.
-
-The complete local application still needs matching schema107 and lab grants;
-copying it wholesale over collection would be incompatible. The backend agent,
-financial engine, accounting, provider routing and activation gates were unchanged.
-Rollback bytes and a hash-fenced script are retained at
-`/opt/peritus/recovery/dashboard-ui-20261030/`. The collector PID stayed **3007876**.
-The current scheduled backup passed checksum/catalog and actual isolated restore
-under the test lock; authenticated restored-schema checks covered all pages and
-nine original runs. Six focused regressions passed, plus six browser cases at
-1440/390 pixels with filtering, refresh failure/recovery, zero JS errors and no
-overflow. Public HTTPS/TLS, authentication boundaries and all five deployed asset
-hashes passed. Production daily status remains honestly degraded; web health is
-OK and does not imply acceptance of all collection evidence.
-
-## Verification and retained evidence
-
-| Evidence | Result and location |
+| Repair | Evidence and result |
 | --- | --- |
-| Original implementation/lifecycle | Exact original checklist, source and labelled lifecycle evidence: `local_work/final-audit/handoff.json`, `local_work/lifecycle/` |
-| Broad 27 October review | 2,294 passed, 9 failed, 9 calendar skips; original failures are retained, not reported as passes |
-| Final 27 October affected run | 92 passed, zero failures, 860.43s; includes all nine earlier failures, actual isolated restore and the complete calculated lifecycle. The nine real-calendar cases remain explicit skips |
-| Review source/checks | `local_work/post-completion-review/handoff.json`, `source-checkpoint.json`, `stream-tests.txt` and `documentation-cleanup.json` |
-| Final 30 October dashboard run | **122 passed, zero failures, 84.45s**: `local_work/dashboard-ui/final-affected-checks.txt` |
-| Dashboard browser review | **18 cases**: three fixture states × three routes × 1440px/390px; filtering, keyboard chart inspection, confirmation/cancel/Escape, exact retry after reload, receipts, API loss/recovery, source mismatch and escaping passed with no JavaScript exceptions/page overflow |
-| Dashboard source/visuals | `local_work/dashboard-ui/handoff.json`, `browser-results.json` and explicitly synthetic screenshots/QA helpers |
-| Documentation cleanup | Current technical references replace milestone diaries; completed goal files were removed. Hashes, scope/link checks and before bytes: `local_work/documentation-cleanup-20261030/` |
+| Integrity catalog runner | Read-only catalog/readiness transactions bounded to 30 seconds, with independent short ownership checks; 13 focused checks and an actual restored-schema CPU/memory-limited probe audited 34 originals, then reused all audits |
+| Native replay cost | Hoisted invariant policy hashing and indexed candidate lookup; identical outputs on 32 actual rounds, 7.00→4.68 seconds; auditor changed, so all 21,600 originals were re-audited without changing dates |
+| Archive/cache scheduling | Remote-only originals await exact hydration; locally available rounds cannot be starved by eviction-only failures; 33 integrity/history checks passed |
+| Full-window metadata | 128-row server-cursor batches reduced peak for the same 52,627,928-byte catalog from 762.1 to 392.9 MiB; 45 catalog/recovery/chronology checks passed |
+| Model/transport context | Retained memory receipt IDs/cards, usable action choices and correct hardened directory inheritance; 70 transport/job/graph checks and an actual service-mode probe passed |
+| Ownership and job SQL | Independent lock-owner watchdog and 30-second job SQL; original full-size isolated catalog probe and 109 relevant checks passed, plus the failed-job projection check |
+| Manifest reader bound | Three readers now honor the existing 64 MB bound for the actual 120,960-proof manifest; 75 checks covered original recovery on the last attempt and changed-binding refusal |
+| Historical exception | 136 affected history/integrity/control/discovery/monitor/dashboard checks; actual verified-backup restore and narrow collection-schema candidate preserved financial and native acceptance boundaries |
 
-Destructive verification targeted `peritus_test` only, held
-`flock /tmp/peritus-test.lock` and used disposable workspace disk. Source/template/
-JavaScript/shell/whitespace checks passed for the dashboard work. No paid provider
-request, production migration/restart, research enablement, real signing/submission
-or funded activation occurred. Immutable checkpoints and earlier receipts describe
-their original sources; later documentation edits do not alter those records.
+Source, environments, units and ownership/mode metadata are retained in
+`local_work/research-launch-20261112/`, with exact production rollback bytes in
+`/opt/peritus/recovery/research-launch-20261112/`. The controlled source-service
+window was 3.666 seconds; its discovery interruption remains recorded. The
+historical-exception and integrity receipts are respectively in
+`local_work/history-exception-20261112/` and
+`local_work/research-startup-20261112/`.
+
+The startup backup was checksum/remote verified and actually restored into
+`peritus_test` under the shared lock, then upgraded with owner roles/grants.
+Original-column hashes/counts across twelve evidence/control tables matched.
+Deployed-identity filesystem/data-boundary probes confirmed assigned read-only
+inputs, isolated network and no credentials/database socket/unassigned data.
+
+The later search-policy rollout added migration109 for the explicit request-quota
+policy: `max_depth=3`, research token budget 10,000, zero USD reservation without
+claiming zero cost, and unchanged global two-request quota. Original monetary
+records/readers remain. Old unsubmitted refusals do not block newly authorized
+work; actual paid/unknown attempts retain their original identity and recovery.
+Inference routing and USD budgets are unchanged. No paid request was made merely
+to test engineering.
+
+Search verification passed 62 search/workflow and 87 inference checks, plus four
+concurrent-quota/dump-restore cases across both policies. A verified production
+backup restored into `peritus_test` and upgraded to109 preserved hashes/counts
+over 22 original evidence/control tables. The native auditor was unchanged.
+Receipts: `local_work/search-depth-20261112/`; rollback:
+`/opt/peritus/recovery/search-depth-20261112/`.
+
+## Research memory repair — 12 November
+
+The operator-requested live review found a terminal card-read rejection followed
+by unchanged-backlog waiting. Ordinary recent notes had displaced an older card
+from the bounded receipt. The scoped five-file repair adds exact-card retrieval,
+prioritizes cards, retains receipt membership through compaction and returns
+bounded local-rejection feedback within the unchanged eight-decision allowance.
+An unchanged rejected request stops; uncertain operations keep their original IDs.
+Live observation then exposed historical/current receipt confusion and repeated
+card reads. The graph now binds only verified current-task card membership,
+retains two retrieval receipts and one bounded working card across other reads,
+and exposes remaining decisions. The context no longer reprioritizes previously
+proposed cards after an engineering change. Original model proposals and any
+receipt correction remain auditable; the broker rechecks all original evidence.
+
+The final production-based candidate passed **131 tests**. A fresh off-host verified
+backup restored into `peritus_test` under the shared lock in 27.9 seconds; hashes
+and counts of 22 original tables remained unchanged and the full restore guards
+passed. Read-only checks reproduced the actual missing-card rejection, retrieved
+that original card with the repair and preserved all 15 original memory-request
+hashes. No engineering provider calls were made. The deployed native auditor and
+109 migrations are unchanged; collector PID 1065979 was preserved. Source
+`0176438492299bb91aa57feb0a5d0feaf738c773fdbed03cbb5a90f0f06c2a11`
+was approved and authenticated enablement recorded at revision 39. The final live
+cycle proposed a distinct 120-minute/top-five configuration in three decisions,
+without a policy rejection. The worker admitted original job
+`68c94334-8f3f-55aa-8c65-30b7ebf21c91` on attempt one; its frozen input grew from
+24.7 MB to 66.0 MB across observations, with no OOM or missing completed capture
+minutes. Four of ten shared configurations are now used. The new replay is still
+in progress; this observation supplies no predictive or financial acceptance.
+Exact receipts
+and live observations are in `local_work/research-retrieval-20261112/`; rollback
+bytes are at `/opt/peritus/recovery/research-retrieval-20261112/`.
+
+## Earlier completed reviews and rollouts
+
+These rows describe their original dates. Their old deployment state and pending
+statements are not current instructions. Exact checkpoints retain full chronology.
+
+| Date and scope | Verified outcome | Retained evidence |
+| --- | --- | --- |
+| 26–27 October collection recovery | Quiet-clock capture/retry repairs, quota-safe receipts, independent integrity/resources/daily supervision and persistent daily summary | `local_work/collection-recovery-20261026/`, `local_work/collection-review-20261026/` |
+| 27 October backend review | Broad run: 2,294 passed, 9 failed, 9 calendar skips. Final affected run: 92 passed, zero failures, including all nine earlier failures, actual isolated restore and calculated lifecycle; nine real-calendar cases remain skips | `local_work/post-completion-review/handoff.json`, `source-checkpoint.json`, `stream-tests.txt`; original checklist `local_work/final-audit/handoff.json`, lifecycle `local_work/lifecycle/` |
+| 27 October runtime fixes | Research-specific historical-warning projection, independent audit/cache fence, fixed lock release and bounded streaming source inspection; deployed with matching source at the later research rollout | `local_work/post-completion-review/` |
+| 30 October dashboard UI | 122 affected checks passed; 18 labelled desktop/mobile browser cases covered three states/routes, filters, keyboard charts, exact controls/recovery, unavailable APIs and escaping without JS errors/overflow | `local_work/dashboard-ui/handoff.json`, `final-affected-checks.txt`, `browser-results.json` |
+| 30 October dashboard deployment | Five assets over the previous collection adapter; no migration; collector PID unchanged; actual backup restore, six focused regressions, six browser cases, HTTPS/auth and deployed hashes passed | `local_work/dashboard-deploy-20261030/` |
+| 3 November collection/dashboard repair | Eight files; no migrations/dependencies/configuration/units/quotas/auditor changes; 104 focused checks plus 51 narrow-candidate checks, actual restore and 12 normal/throttled desktop/mobile browser cases passed | `local_work/server-repair-20261103/` |
+| 30 October documentation consolidation | Original before bytes, source/link checks and hashes retained | `local_work/documentation-cleanup-20261030/` |
+
+The 3 November repair retained actual receipt bytes/decoder identity while leaving
+unsupported outcomes unverified, reserved reconciliation's existing 800-request
+share within the unchanged 2,500 background ceiling, and distinguished fresh
+budget waits from unknown/stale failures. It removed duplicate dashboard-history
+polling and enabled compression/immediate status loading. Server-local fast
+readiness improved from 5.5 seconds to 0.12–0.17 seconds; 30 KiB/s emulation improved
+from timeout to 2.4–2.5 seconds. These are local/emulated observations, not remote
+latency guarantees. The one restart preserved minute snapshots and retained its
+discovery gap; historical missingness was never retroactively accepted.
+
+## Verification interpretation
+
+Destructive tests and actual restore rehearsals target only `peritus_test`, hold
+`flock /tmp/peritus-test.lock` and use disposable workspace disk. Original failures
+and calendar skips remain recorded. Positive synthetic/public/stub evidence proves
+mechanics, not actual profitable/executable returns or funded deployment acceptance.
+
+Exact rollback locations and safe operational commands are centralized in RUNBOOK.
+Immutable source checkpoints/results describe their original bytes; later cleanup
+does not rewrite them. Maintenance receipts are in
+`local_work/codebase-cleanup-20261112/`. This cleanup changes local documentation
+and unused imports only; it does not deploy source, change controls, call paid
+providers, sign/submit or activate funded operation.
+
+The local cleanup consolidated eight main documents into five and removed fourteen
+unused imports from thirteen modules. Native-auditor dependencies, configuration,
+applied migrations, deployment files, transaction code and immutable evidence
+remain byte-for-byte unchanged. Focused verification: **169 passed, two failed**
+(171 cases). Both shadow-runtime failures reproduce with the exact pre-cleanup
+source as `entry_outside_verified_universe`; they are pre-existing fixture failures,
+not passing acceptance. The original and baseline logs are retained in the cleanup
+receipt. Local Markdown links and actual Mermaid rendering also passed.

@@ -13,7 +13,7 @@ import math
 import numpy as np
 
 from peritus.research.files import canonical
-from peritus.engine.money import money, units as micros, accounting, currency
+from peritus.engine.money import money, units as micros, accounting
 
 VERSION='book_attribution_time_blocks_v1'
 POLICY={

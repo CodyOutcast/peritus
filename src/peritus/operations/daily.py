@@ -11,7 +11,8 @@ VERSION='collection_daily_v1'
 DAYS=7
 UNITS=('collector.service','archive.timer','archive.service','backup.timer','backup.service',
     'monitor.timer','monitor.service','integrity.timer','integrity.service','screen.timer',
-    'research.timer','research-job.timer','inference.service','executor.service','signer.service')
+    'research.timer','research.service','research-job.timer','research-job.service',
+    'inference.service','research-tools.service','executor.service','signer.service')
 REQUIRED_ACTIVE=('collector.service','archive.timer','backup.timer','monitor.timer','integrity.timer')
 REQUIRED_JOBS=('archive.service','backup.service','monitor.service','integrity.service')
 

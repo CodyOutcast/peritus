@@ -25,6 +25,8 @@ class ReadMemory(Request):
     action:Literal['read_research_memory']
     query:str=Field(min_length=3,max_length=120)
     limit:int=Field(default=5,strict=True,ge=1,le=10)
+    note_id:UUID|None=Field(default=None,exclude_if=lambda value:value is None,
+        description='Retrieve this exact hypothesis card before reading it; omitted for ordinary shared-memory search.')
 
 
 class ReadMemoryEvidence(Request):
@@ -200,6 +202,12 @@ class Note(Request):
     run_id:UUID|None=None
 
 
+class ModelNote(Note):
+    # Models declare hypotheses through the structured, receipt-bound card.
+    # Retain Note's historical/manual shape for original tool-call readers.
+    kind:Literal['finding','falsifier','limitation','source_review']
+
+
 class ReadNotes(Request):
     action:Literal['read_notes']
     idea_id:UUID
@@ -231,10 +239,11 @@ class ReadSource(Request):
     limit:int=Field(default=4000,ge=256,le=4000)
 
 
-ModelToolRequest=Annotated[Union[Catalog,ReadCandidate,ReadJob,ReadRun,
-    Note,ReadNotes,Advance,ReadSource,ResearchContext,ReviewPacket,PrepareDeepSearch,DeepSearch,RetainWeb,
-    ReadMemory,ReadMemoryEvidence,ReadSignalSimilarity,ReadHypothesisCard,ProposeHypothesis,ProposeExperiment],Field(discriminator='action')]
-ToolRequest=Annotated[Union[ModelToolRequest,RegisterCandidate,SubmitRun],Field(discriminator='action')]
+SharedResearchRequest=Union[Catalog,ReadCandidate,ReadJob,ReadRun,
+    ReadNotes,Advance,ReadSource,PrepareDeepSearch,DeepSearch,
+    ReadMemory,ReadMemoryEvidence,ReadSignalSimilarity,ReadHypothesisCard,ProposeHypothesis,ProposeExperiment]
+ModelToolRequest=Annotated[Union[SharedResearchRequest,ModelNote],Field(discriminator='action')]
+ToolRequest=Annotated[Union[SharedResearchRequest,Note,RegisterCandidate,SubmitRun,ResearchContext,ReviewPacket,RetainWeb],Field(discriminator='action')]
 TOOL_REQUEST=TypeAdapter(ToolRequest)
 
 

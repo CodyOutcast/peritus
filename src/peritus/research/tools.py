@@ -151,7 +151,7 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
         return await prepare(conn,settings,call_id,request,graph_task_id)
     if action=='read_research_memory':
         from peritus.research.memory import retrieve
-        return await retrieve(conn,request.query,request.limit)|{'memory_call_id':str(call_id)}
+        return await retrieve(conn,request.query,request.limit,note_id=request.note_id)|{'memory_call_id':str(call_id)}
     if action=='propose_hypothesis':
         from peritus.research.memory import propose
         return await propose(conn,settings,call_id,request,idea_scope,graph_task_id)

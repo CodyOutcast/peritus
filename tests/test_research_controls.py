@@ -221,7 +221,7 @@ def test_control_polling_keeps_original_form_revision_and_disables_stale_or_disc
           window:{setTimeout:f=>{refresh=f;}},Date,AbortSignal,location:{assign:()=>{}},
           fetch:async()=>{if(fail)throw Error('fixture unavailable');return {ok:true,status:200,json:async()=>({
             research_control:control,counts:{},spend:{},services:[],issues:[],research_runs:[],strategy_library:{},as_of:'2026-10-24T00:00:00Z'})};}};
-        vm.runInNewContext(script,ctx);await refresh();return {buttons,form};
+        vm.runInNewContext(script,ctx);await new Promise(setImmediate);await refresh();return {buttons,form};
       }
       const control={enabled:false,revision:1,blockers:[],approved_source_hash:'a',runtime_source_hash:'a',can_enable:true,can_pause:false};
       const ready=await scenario(control);assert.equal(ready.buttons[0].disabled,false);assert.equal(ready.buttons[1].disabled,true);
@@ -266,7 +266,7 @@ def test_root_wrapper_binds_exact_installed_identity_and_prepares_only_fixed_key
     result=research_control.approve_source('a'*64,7,rid)
     assert result=={'enabled':False,'trading_authorized':False}
     argv,options=calls[0]
-    assert argv[:5]==['runuser','-u','postgres','--','psql'] and '--dbname' in argv and 'peritus' in argv
+    assert argv[:5]==['/usr/sbin/runuser','-u','postgres','--','/usr/bin/psql'] and '--dbname' in argv and 'peritus' in argv
     query=argv[-1];assert 'SET ROLE peritus_owner' in query and str(rid) in query and ',7)' in query
     assert options['env']=={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'} and options['timeout']==15
     with pytest.raises(ValueError,match='differs'):research_control.approve_source('c'*64,7,rid)

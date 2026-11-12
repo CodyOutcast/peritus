@@ -24,11 +24,11 @@ def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 def text_bytes(value,limit):return value.encode()[:limit].decode('utf-8',errors='ignore')
 
 
-def response_evidence(response,usage=None,*,observed_at=None):
+def response_evidence(response,usage=None,*,observed_at=None,billing=None):
     return {'version':'unifuncs_response_evidence_v1','http_status':response.status_code,
         'response_base64':base64.b64encode(response.raw).decode(),'response_sha256':response.sha256,
         'response_body_retained':response.status_code==200,'reported_usage':usage or {},
-        'observed_at':observed_at or datetime.now(timezone.utc).isoformat()}
+        'observed_at':observed_at or datetime.now(timezone.utc).isoformat(),**({'billing':billing} if billing is not None else {})}
 
 
 def payload(prepared,contract):
@@ -38,7 +38,8 @@ def payload(prepared,contract):
             'Cite original sources and dates when known. Distinguish external claims from observations. '
             'Do not fabricate evidence, accept profitability or publish/share the report.'}
     return {'model':'s3-pro','messages':[{'role':'user','content':canonical(question).decode()}],
-        'stream':False,'research_token_budget':contract.research_token_budget,'push_to_share':False,'set_public':False}
+        'stream':False,'research_token_budget':contract.research_token_budget,'push_to_share':False,'set_public':False,
+        **({'max_depth':contract.max_depth} if contract.count_limited else {})}
 
 
 def projected(request,response,at,contract,*,body=None):
@@ -59,14 +60,22 @@ def projected(request,response,at,contract,*,body=None):
         raise ValueError('unifuncs_bounded_report_required')
     # Reasoning text, when present, is neither accepted evidence nor model context.
     usage=body.get('usage');cost=None;billing={'status':'unknown','total_tokens':None,'cost_usd_ceiling':None}
+    if contract.count_limited:
+        billing.update(authorization='operator_request_quota',cost_currency='CNY',estimated_cost_cny=None,
+            max_depth=contract.max_depth,usd_cost_status='unknown')
     if usage is not None:
         if not isinstance(usage,dict):raise ValueError('unifuncs_usage_shape')
         counts=[usage.get(k) for k in ('prompt_tokens','completion_tokens','total_tokens')]
         if (any(type(n) is not int or not 0<=n<=10**12 for n in counts) or counts[0]+counts[1]!=counts[2]):
             raise ValueError('unifuncs_usage_inconsistent')
-        cost=contract.cost(counts[2]);billing={'status':'reported_token_cost_ceiling','total_tokens':counts[2],
-            'cost_usd_ceiling':str(cost),'within_reviewed_bound':counts[2]<=contract.maximum_total_billable_tokens,
-            'cny_usd_ceiling':contract.cny_usd_ceiling,'price_cny_per_thousand_tokens':contract.price_cny_per_thousand_tokens}
+        cost=contract.cost(counts[2])
+        if contract.count_limited:
+            billing.update(status='reported_token_cost_cny_estimate',total_tokens=counts[2],
+                estimated_cost_cny=str(contract.cost_cny(counts[2])),price_cny_per_thousand_tokens=contract.price_cny_per_thousand_tokens)
+        else:
+            billing={'status':'reported_token_cost_ceiling','total_tokens':counts[2],
+                'cost_usd_ceiling':str(cost),'within_reviewed_bound':counts[2]<=contract.maximum_total_billable_tokens,
+                'cny_usd_ceiling':contract.cny_usd_ceiling,'price_cny_per_thousand_tokens':contract.price_cny_per_thousand_tokens}
     citations=[]
     for url in re.findall(r'https://[^\s<>\]"\)]+',content):
         if url in citations:continue
@@ -100,8 +109,8 @@ class WebRouter:
         if identity!=uuid.uuid5(envelope.cycle_id,'web/'+str(decision)):raise ValueError('Web logical identity rejected')
         async with singleton(self.settings.database_dsn,key=71933532) as guard:
             if guard is None:return {'status':'busy','code':'model_busy'}
-            async def admitted():
-                row=await (await guard.connection.execute('SELECT research_graph_admitted(%s) AS admitted',(task,))).fetchone()
+            async def admitted(connection):
+                row=await (await connection.execute('SELECT research_graph_admitted(%s) AS admitted',(task,))).fetchone()
                 if not row['admitted']:raise llm.ModelFenceLost('Graph admission lost')
             guard.scope_check=admitted;await guard.check();conn=guard.connection
             prepared=(await (await guard.execute('SELECT research_prepared_search(%s,%s) AS value',
@@ -124,8 +133,10 @@ class WebRouter:
                 row={'attempts':0}
                 # Retained reports do not expire into permission to spend. Only
                 # an original new knowledge gap/development scope can refresh.
-                cached=await (await guard.execute('''SELECT * FROM research_web_operation WHERE request->>'topic_hash'=%s
-                    AND request->>'action'='deep_search' AND id<>%s ORDER BY created_at,id LIMIT 1''',
+                cached=await (await guard.execute('''SELECT * FROM research_web_operation w WHERE request->>'topic_hash'=%s
+                    AND request->>'action'='deep_search' AND id<>%s
+                    AND (state='completed' OR EXISTS(SELECT FROM llm_request r WHERE r.task_id=w.id))
+                    ORDER BY created_at,id LIMIT 1''',
                     (prepared['topic_hash'],identity))).fetchone()
                 if cached:
                     if cached['state']!='completed':
@@ -136,7 +147,7 @@ class WebRouter:
                         response=%s,response_hash=%s,cached_from=%s WHERE id=%s''',
                         (Jsonb(result),cached['result_hash'],cached['response'],cached['response_hash'],cached['id'],identity))
                     return {'status':'completed','result':result}
-            if not contract.reviewed:
+            if not contract.dispatch_allowed:
                 return {'status':'unavailable','code':'unifuncs_reviewed_charge_contract_missing'}
             # A response may have committed to the permanent attempt before its
             # web projection/reply was lost. Recover original bytes and clock,
@@ -153,7 +164,7 @@ class WebRouter:
                     response=%s,response_hash=%s WHERE id=%s''',
                     (Jsonb(result),digest(result),raw,completed['response_sha256'],identity))
                 return {'status':'completed','result':result}
-            breached=(await (await guard.execute("""SELECT EXISTS(SELECT FROM llm_request r JOIN research_web_operation w ON w.id=r.task_id
+            breached=not contract.count_limited and (await (await guard.execute("""SELECT EXISTS(SELECT FROM llm_request r JOIN research_web_operation w ON w.id=r.task_id
                 WHERE r.provider='unifuncs' AND w.request->>'contract_hash'=%s
                   AND (r.usage->'reported_usage'->>'total_tokens')::numeric>
                       (w.request->'contract'->>'maximum_total_billable_tokens')::numeric) AS breached""",
@@ -196,7 +207,7 @@ class WebRouter:
                             response=None
                             raise protocol.ProtocolError('Provider credential echo refused')
                         result,cost,usage=projected(value,response,datetime.now(timezone.utc),contract,body=decoded)
-                        await router.finish(charge,'completed',usage=response_evidence(response,usage,observed_at=result['retrieved_at']),cost=cost,response_hash=response.sha256)
+                        await router.finish(charge,'completed',usage=response_evidence(response,usage,observed_at=result['retrieved_at'],billing=result['billing']),cost=cost,response_hash=response.sha256)
                         await guard.execute('''UPDATE research_web_operation SET state='completed',result=%s,result_hash=%s,
                             response=%s,response_hash=%s WHERE id=%s''',(Jsonb(result),digest(result),response.raw,response.sha256,identity))
                         return {'status':'completed','result':result}

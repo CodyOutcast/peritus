@@ -19,7 +19,8 @@ from peritus.operations.boundary import check as check_boundary
 from peritus.operations.records import issue,resolve,status
 from peritus.operations.job_archive import register as archive_register
 from peritus.research import run
-from peritus.research.dataset import catalog,freeze,stamp
+from peritus.research.dataset import freeze,stamp
+from peritus.research.catalog import catalog
 from peritus.research.evaluate import audit_compatible,durable,file_map,verify_files,fsync_dir
 from peritus.research.files import canonical,checksum,write_json
 from peritus.research.job_fence import singleton,RETRYABLE
@@ -30,6 +31,7 @@ from peritus.research.calendar import batch_windows,windows
 from peritus.research.revalidation_spec import RevalidationSpec
 
 CATALOG_LIMIT=128*1024**2
+MANIFEST_LIMIT=64*1024**2  # Same bound as the existing original-input file map.
 PACKET_HEADROOM=768*1024**2  # bounded source/manifest/output copies and DB/filesystem overhead
 INVALID=(ValueError,KeyError,psycopg.errors.CheckViolation,psycopg.errors.RaiseException,psycopg.errors.ForeignKeyViolation)
 
@@ -105,6 +107,15 @@ def read_json(file,limit=16*1024**2):
     return value
 
 
+def published_directory(value):
+    value.mkdir(mode=0o750,exist_ok=True)
+    # Production inherits setgid from its reviewed parent. Requesting it again
+    # is forbidden by RestrictSUIDSGID; historical local layouts may need it.
+    if value.stat().st_mode&0o7777!=0o2750:value.chmod(0o2750)
+    fsync_dir(value.parent)
+    return value
+
+
 async def threaded(function,pool,guard,settings,stopped,*args):
     task=asyncio.create_task(asyncio.to_thread(function,*args))
     try:return await run.wait_task(task,pool,guard,'Auditing the original queued research packet.',{'stage':'job_input'},settings)
@@ -152,6 +163,7 @@ async def original_assignment(pool,guard,settings,job):
         value=json_value({'version':'queued_revalidation_catalog_v1' if job['period']=='revalidation' else 'queued_development_catalog_v2' if actual else 'queued_development_catalog_v1','job_id':job['id'],'period':job['period'],
             'begins_at':job['begins_at'],'ends_at':job['ends_at'],'source_hash':job['source_hash'],
             'config_hash':job['config_hash'],'records':records,'gaps':gaps,**actual})
+        del records,gaps
         if len(canonical(value))>CATALOG_LIMIT:raise ValueError('Original job catalog exceeds bound')
         # Atomic rename is the assignment point even if the later DB insert
         # crashes. A surviving packet is verified/adopted, never refreshed.
@@ -163,6 +175,9 @@ async def original_assignment(pool,guard,settings,job):
         await conn.execute('''INSERT INTO research_job_assignment(job_id,catalog,catalog_hash,catalog_byte_size)
             VALUES(%s,%s,%s,%s)''',(job['id'],Jsonb(value),digest(value),len(canonical(value))))
         await archive_register(conn,settings,job['id'],'assignment',('catalog.json',))
+    # Reload the durable assignment without retaining a second full catalog in
+    # this recovery frame. A real two-week catalog is about 50 MiB of JSON.
+    del value
     return await original_assignment(pool,guard,settings,job)
 
 
@@ -213,7 +228,7 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped):
             else:
                 for name in missing:os.replace(staging/name,original/name)
                 durable(original);fsync_dir(base)
-    metadata=file_map(original,run.INPUTS);manifest=read_json(original/'manifest.json')
+    metadata=file_map(original,run.INPUTS);manifest=read_json(original/'manifest.json',MANIFEST_LIMIT)
     if checksum(original/'source.tar.gz')!=job['source_hash'] or read_json(original/'spec.json')!=spec.model_dump(mode='json'):
         raise ValueError('Original input source/configuration differs')
     unsigned=manifest.copy();identity=unsigned.pop('dataset_hash')
@@ -314,22 +329,22 @@ async def publish(guard,settings,job,assignment,result):
     verify_files(original,assignment['inputs']);verify_files(output,result['outputs'])
     report=read_json(output/'report.json')
     if report!=result['report'] or digest(report)!=result['report_hash']:raise ValueError('Sealed report changed')
-    manifest=read_json(original/'manifest.json')
+    manifest=read_json(original/'manifest.json',MANIFEST_LIMIT)
     spec=job_spec(job)
     validate_output(report,spec,manifest,job['source_hash'])
     destination=path(settings,'research/runs/'+str(result['run_id']))
     # The service uses a private umask. Published development evidence needs
     # the existing peritus_data group traversal/read boundary explicitly.
-    directory(settings,'research/runs').chmod(0o2750)
+    published_directory(path(settings,'research/runs'))
     if not destination.exists():
         run.check_resources(settings)
         needed=sum(item['byte_size'] for item in [*assignment['inputs'].values(),*result['outputs'].values()])
         if shutil.disk_usage(settings.data_dir).free<needed+settings.policy['collection']['local_disk_floor_bytes']:
             raise RuntimeError('Publication waits for disk headroom')
         with tempfile.TemporaryDirectory(prefix='.job-publish-',dir=destination.parent) as scratch:
-            staged=Path(scratch)/'run';staged.mkdir(mode=0o750);staged.chmod(0o2750)
+            staged=published_directory(Path(scratch)/'run')
             for folder,names,source in (('input',run.INPUTS,original),('output',run.OUTPUTS,output)):
-                target=staged/folder;target.mkdir(mode=0o750);target.chmod(0o2750)
+                target=published_directory(staged/folder)
                 for name in names:shutil.copyfile(source/name,target/name);(target/name).chmod(0o440)
             verify_files(staged/'input',assignment['inputs']);verify_files(staged/'output',result['outputs'])
             durable(staged);await guard.check();os.replace(staged,destination);fsync_dir(destination.parent)
@@ -402,7 +417,7 @@ async def work(settings,identity=None,*,scheduled=False):
     if identity is not None and not isinstance(identity,uuid.UUID):raise ValueError('Research job ID must be a UUID')
     boundary=await asyncio.to_thread(check_boundary,settings)
     if boundary['state']!='passed':raise RuntimeError('Queued research requires passing capture boundary preflight')
-    async with make_pool(settings.database_dsn) as pool,singleton(settings.database_dsn) as guard:
+    async with make_pool(settings.database_dsn) as pool,singleton(settings.database_dsn,statement_timeout=30000) as guard:
         if guard is None:return {'state':'waiting','reason':'research_or_retention_active'}
         if scheduled:
             from peritus.research import graph_spec
@@ -428,14 +443,23 @@ async def work(settings,identity=None,*,scheduled=False):
         if job['engineering_hash'] is not None or scheduled:
             from peritus.research import graph_spec
             from peritus.operations.integrity import auditor_hash
-            if job['engineering_hash'] is not None and graph_spec.identity(settings.config_file.parent.parent)!=job['engineering_hash']:
-                raise RuntimeError('Queued graph job requires its original approved engineering source')
             expected_auditor=auditor_hash(settings.config_file.parent.parent)
-            async def graph_scope():
+            engineering=graph_spec.identity(settings.config_file.parent.parent)
+            recovery=None
+            if job['engineering_hash'] is not None and engineering!=job['engineering_hash']:
+                from peritus.research.job_recovery import reviewed
+                assignment=await (await guard.execute('SELECT catalog_hash FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+                recovery=reviewed(settings,job,assignment,expected_auditor)
+            async def graph_scope(conn):
                 from peritus.research.admission import enforce
-                await enforce(guard.connection,settings,job['engineering_hash'] or current_source,expected_auditor)
+                await enforce(conn,settings,engineering,expected_auditor)
             guard.scope_check=graph_scope
             await guard.check()
+            if recovery:
+                from peritus.operations.records import activity
+                await activity(guard.connection,'activity','research_job','Reviewed orchestration recovery of original job.',
+                    recovery|{'approved_engineering_hash':engineering,'attempt':job['attempt'],
+                        'new_trial':False,'attempts_reset':False,'native_auditor_changed':False})
         if job['state']=='cancelled':return {'job_id':str(job['id']),'state':'cancelled','run_id':str(job['run_id']) if job['run_id'] else None}
         if job['state']=='completed':
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
@@ -456,7 +480,7 @@ async def work(settings,identity=None,*,scheduled=False):
                 previous=path(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
                 if assignment and assignment['inputs'] and job['run_id'] and all((previous/name).exists() for name in run.OUTPUTS):
                     spec=job_spec(job)
-                    manifest=read_json(path(settings,'research/jobs/'+str(job['id'])+'/input/manifest.json'))
+                    manifest=read_json(path(settings,'research/jobs/'+str(job['id'])+'/input/manifest.json'),MANIFEST_LIMIT)
                     await seal(guard,settings,job,spec,manifest,previous)
                     result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
                     return await publish(guard,settings,job,assignment,result)

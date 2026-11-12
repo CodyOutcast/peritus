@@ -7,7 +7,7 @@ from psycopg.rows import dict_row
 import pytest
 
 from peritus.db import make_pool
-from peritus.operations import integrity
+from peritus.operations import integrity,integrity_task
 from peritus.research.job_fence import singleton,CAPTURE_CACHE_LOCK
 from test_capture_boundary import ROLE,install_grants
 from test_private_evaluation import add_native
@@ -24,12 +24,12 @@ async def test_real_native_replay_is_bounded_private_deduplicated_and_recoverabl
     settings=audit_settings
     now=datetime.now(timezone.utc).replace(hour=12,minute=0,second=0,microsecond=0)-timedelta(days=1)
     await add_native(settings,{'begins_at':now})
-    first=await integrity.inspect(settings)
+    first=await integrity_task.inspect(settings)
     assert first['checked_this_run']==1 and not first['development_data_ready']
     day=next(d for d in first['days'] if d['date']==now.date().isoformat())
     assert day['audited']==day['passed']==1 and day['missing_minutes']==1439
     assert not day['archive_verified'] and not day['accepted']
-    assert (await integrity.inspect(settings))['checked_this_run']==0
+    assert (await integrity_task.inspect(settings))['checked_this_run']==0
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         assert conn.execute('SELECT count(*) AS n FROM research_disclosure').fetchone()['n']==0
         assert conn.execute('SELECT count(*) AS n FROM research_run').fetchone()['n']==0
@@ -40,7 +40,7 @@ async def test_real_native_replay_is_bounded_private_deduplicated_and_recoverabl
         conn.execute("SET LOCAL timezone='Asia/Shanghai'")
         assert conn.execute('SELECT collection_round_identity(round_id) AS hash FROM collection_audit').fetchone()['hash']==utc_hash
         audit=conn.execute('SELECT * FROM collection_audit').fetchone()
-        for change in ({'input_hash':'c'*64},{'selected_observations':0}):
+        for change in ({'input_hash':'c'*64},{'selected_observations':audit['selected_observations']+1}):
             candidate=audit|change
             with pytest.raises(psycopg.errors.RaiseException):
                 with conn.transaction():
@@ -59,7 +59,7 @@ async def test_real_native_replay_is_bounded_private_deduplicated_and_recoverabl
     subprocess.run(['pg_restore','--exit-on-error','--no-owner','--no-privileges','--dbname',settings.database_dsn,str(dump)],
         check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=20)
     (settings.data_dir/original).unlink()
-    assert (await integrity.inspect(settings))['checked_this_run']==0
+    assert (await integrity_task.inspect(settings))['checked_this_run']==0
     # Initial audit + verified archive permits later exact hydration. Consumption
     # still rechecks every byte; audit does not invent a replacement cache.
     with psycopg.connect(settings.database_dsn) as conn:
@@ -77,20 +77,20 @@ async def test_corrupt_or_changed_provenance_is_never_usable_and_restore_retries
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         artifact=conn.execute("SELECT * FROM artifact WHERE kind='raw_snapshot'").fetchone()
     path=settings.data_dir/artifact['relative_path'];original=path.read_bytes();path.write_bytes(b'corrupt fixture')
-    first=await integrity.inspect(settings)
+    first=await integrity_task.inspect(settings)
     row=next(d for d in first['days'] if d['date']==now.date().isoformat())
     assert row['integrity_failures']==1 and row['passed']==0 and not row['accepted']
     path.write_bytes(original)
     # Original retry time is respected; changed metadata causes a fresh audit
     # identity rather than rewriting the failed immutable diagnostic.
-    assert (await integrity.inspect(settings))['checked_this_run']==0
+    assert (await integrity_task.inspect(settings))['checked_this_run']==0
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute("UPDATE artifact SET row_count=row_count+1 WHERE kind='raw_snapshot'")
-    assert (await integrity.inspect(settings))['checked_this_run']==1
+    assert (await integrity_task.inspect(settings))['checked_this_run']==1
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         assert conn.execute('SELECT count(*) AS n FROM collection_audit').fetchone()['n']==2
         conn.execute("UPDATE artifact SET row_count=row_count-1 WHERE kind='raw_snapshot'")
-    recovered=await integrity.inspect(settings)
+    recovered=await integrity_task.inspect(settings)
     assert recovered['checked_this_run']==1
     assert next(d for d in recovered['days'] if d['date']==now.date().isoformat())['passed']==1
     # Corrupt derived bytes cannot be admitted even when their metadata hash is
@@ -102,7 +102,7 @@ async def test_corrupt_or_changed_provenance_is_never_usable_and_restore_retries
         (settings.data_dir/derived['relative_path']).write_bytes(bad)
         conn.execute('UPDATE artifact SET sha256=%s,byte_size=%s WHERE id=%s',
             (hashlib.sha256(bad).hexdigest(),len(bad),derived['id']))
-    damaged=await integrity.inspect(settings)
+    damaged=await integrity_task.inspect(settings)
     assert damaged['checked_this_run']==1 and damaged['integrity_failure_rounds']==1
 
 
@@ -110,10 +110,10 @@ async def test_corrupt_or_changed_provenance_is_never_usable_and_restore_retries
 async def test_resource_refusal_and_busy_worker_cannot_publish_false_readiness(audit_settings,monkeypatch):
     settings=audit_settings
     async with singleton(settings.database_dsn,key=CAPTURE_CACHE_LOCK):
-        assert (await integrity.inspect(settings))['state']=='busy'
+        assert (await integrity_task.inspect(settings))['state']=='busy'
     def refused(*args):raise RuntimeError('Labeled resource pressure')
-    monkeypatch.setattr(integrity,'check_resources',refused)
-    with pytest.raises(RuntimeError):await integrity.inspect(settings)
+    monkeypatch.setattr(integrity_task,'check_resources',refused)
+    with pytest.raises(RuntimeError):await integrity_task.inspect(settings)
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         row=conn.execute("SELECT state,details FROM service_status WHERE name='collection_integrity'").fetchone()
         assert row['state']=='unavailable' and row['details']['development_data_ready'] is False
@@ -127,13 +127,70 @@ async def test_native_audit_refreshes_while_research_owns_its_serial_fence(audit
         conn.execute("INSERT INTO service_status(name,state,summary,updated_at) VALUES('collection_integrity','waiting','labeled stale audit',now()-interval '301 seconds')")
     async with singleton(settings.database_dsn) as research:
         assert research is not None
-        report=await integrity.inspect(settings)
+        report=await integrity_task.inspect(settings)
         assert report['checked_this_run']==1
         await research.check()
         # Existing research admission remains exclusive, independent of audit.
         async with singleton(settings.database_dsn) as other:assert other is None
     with psycopg.connect(settings.database_dsn) as conn:
         assert conn.execute("SELECT updated_at>now()-interval '5 seconds' FROM service_status WHERE name='collection_integrity'").fetchone()==(True,)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('pruned_kind',['raw_snapshot','pool_snapshots'])
+async def test_archived_cache_does_not_starve_local_audits_or_create_corruption_verdicts(audit_settings,monkeypatch,pruned_kind):
+    settings=audit_settings
+    old=datetime.now(timezone.utc).replace(hour=12,minute=0,second=0,microsecond=0)-timedelta(days=2)
+    await add_native(settings,{'begins_at':old})
+    await add_native(settings,{'begins_at':old+timedelta(days=1)})
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        artifact=conn.execute('SELECT * FROM artifact WHERE kind=%s ORDER BY first_received LIMIT 1',(pruned_kind,)).fetchone()
+        conn.execute("UPDATE artifact SET remote_key='peritus/'||relative_path,verified_remote_at=now(),local_pruned_at=now() WHERE id=%s",(artifact['id'],))
+    path=settings.data_dir/artifact['relative_path'];original=path.read_bytes();path.unlink()
+    monkeypatch.setattr(integrity,'BATCH',1)
+    first=await integrity_task.inspect(settings)
+    assert first['checked_this_run']==1 and first['integrity_failure_rounds']==0
+    assert next(d for d in first['days'] if d['date']==old.date().isoformat())['audited']==0
+    assert (await integrity_task.inspect(settings))['checked_this_run']==0
+    path.write_bytes(original)
+    with psycopg.connect(settings.database_dsn) as conn:
+        conn.execute('UPDATE artifact SET local_pruned_at=NULL WHERE id=%s',(artifact['id'],))
+    restored=await integrity_task.inspect(settings)
+    assert restored['checked_this_run']==1 and restored['integrity_failure_rounds']==0
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute("SELECT count(*),bool_and(outcome='passed') FROM collection_audit").fetchone()==(2,True)
+
+
+@pytest.mark.asyncio
+async def test_slow_catalog_read_keeps_fence_responsive_and_timeout_scoped(audit_settings,monkeypatch):
+    """A whole-window read may outlast a fence probe without cancelling it."""
+    real_records=integrity_task.records
+    async def slow_records(conn,version):
+        assert (await (await conn.execute('SHOW statement_timeout')).fetchone())['statement_timeout']=='30s'
+        assert (await (await conn.execute('SHOW transaction_read_only')).fetchone())['transaction_read_only']=='on'
+        await conn.execute('SELECT pg_sleep(2.5)')
+        return await real_records(conn,version)
+    monkeypatch.setattr(integrity_task,'records',slow_records)
+    report=await integrity_task.inspect(audit_settings)
+    assert report['checked_this_run']==0 and not report['development_data_ready']
+    async with make_pool(audit_settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            assert (await (await conn.execute('SHOW statement_timeout')).fetchone())['statement_timeout']=='5s'
+            assert (await (await conn.execute('SHOW transaction_read_only')).fetchone())['transaction_read_only']=='off'
+
+
+@pytest.mark.asyncio
+async def test_catalog_query_failure_publishes_unavailable_without_new_audits(audit_settings,monkeypatch):
+    async def failed(conn,version):
+        await conn.execute("SET LOCAL statement_timeout='10ms'")
+        await conn.execute('SELECT pg_sleep(0.1)')
+    monkeypatch.setattr(integrity_task,'records',failed)
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        await integrity_task.inspect(audit_settings)
+    with psycopg.connect(audit_settings.database_dsn,row_factory=dict_row) as conn:
+        row=conn.execute("SELECT state,details FROM service_status WHERE name='collection_integrity'").fetchone()
+        assert row['state']=='unavailable' and not row['details']['development_data_ready']
+        assert conn.execute('SELECT count(*) AS n FROM collection_audit').fetchone()['n']==0
 
 
 @pytest.mark.asyncio
@@ -148,7 +205,7 @@ async def test_actual_evaluator_grants_only_and_stale_column_grants_are_removed(
         await connection.execute(f'SET ROLE {ROLE}');await connection.commit()
         return connection
     monkeypatch.setattr(psycopg.AsyncConnection,'connect',restricted)
-    assert not (await integrity.inspect(settings))['development_data_ready']
+    assert not (await integrity_task.inspect(settings))['development_data_ready']
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute(f'GRANT SELECT(input_hash),INSERT(round_id),UPDATE(outcome) ON collection_audit TO {ROLE}')
         install_grants(conn,'peritus_agent');conn.execute(f'SET LOCAL ROLE {ROLE}')
@@ -218,6 +275,7 @@ def test_readiness_ui_uses_stored_evidence_and_cannot_promote_stale_data(client,
     from test_auth import login
     def forbidden(*args,**kwargs):raise AssertionError('Page loads cannot audit native data')
     monkeypatch.setattr(integrity,'inspect',forbidden)
+    monkeypatch.setattr(integrity_task,'inspect',forbidden)
     assert client.get('/api/status').status_code==401
     assert login(client).status_code==303
     assert client.get('/api/status').json()['data_readiness']['state']=='unavailable'

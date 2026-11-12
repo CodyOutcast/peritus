@@ -6,7 +6,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from peritus.execution import shadow_publication,simulation,shadow,acceptance,accounts
+from peritus.execution import shadow_publication, simulation, shadow, acceptance
 from peritus.research.files import canonical
 
 AUTH=('program_binaries_verified','cpi_accounts_verified','effects_verified','simulation_verified',

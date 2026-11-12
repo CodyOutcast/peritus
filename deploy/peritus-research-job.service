@@ -13,13 +13,17 @@ WorkingDirectory=/opt/peritus/app
 EnvironmentFile=/etc/peritus/evaluate.env
 Environment=PYTHONDONTWRITEBYTECODE=1 POLARS_MAX_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 ExecStart=/opt/peritus/app/.venv/bin/peritus research-job
-UMask=0077
+# Private job/request roots are 0700; published/transport directories inherit
+# their reviewed setgid group without a forbidden setgid chmod.
+UMask=0027
 Nice=10
 IOSchedulingClass=idle
 CPUQuota=100%
 MemoryMax=768M
 TasksMax=32
-TimeoutStartSec=1200
+# Native replay of a complete 14-day original window is streaming but may take
+# about an hour on this host. Keep the original job finite without truncating it.
+TimeoutStartSec=7200
 TimeoutStopSec=20
 KillMode=control-group
 NoNewPrivileges=true

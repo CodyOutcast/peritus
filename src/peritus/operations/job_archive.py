@@ -28,7 +28,11 @@ def transfer_root(settings):
         or any(key in ('system.posix_acl_access','system.posix_acl_default') for key in os.listxattr(root))):
         raise ValueError('Private job transport layout rejected')
     objects=root/'objects'
-    if not objects.exists():objects.mkdir(mode=0o700);objects.chmod(0o2750)
+    if not objects.exists():
+        objects.mkdir(mode=0o750)
+        # The deployed setgid parent and 0027 service umask supply 2750.
+        # Avoid requesting an already inherited setgid bit under hardening.
+        if stat.S_IMODE(objects.stat().st_mode)!=0o2750:objects.chmod(0o2750)
     child=objects.lstat()
     if (not stat.S_ISDIR(child.st_mode) or child.st_uid!=info.st_uid or child.st_gid!=info.st_gid
         or stat.S_IMODE(child.st_mode)!=0o2750 or os.geteuid()!=info.st_uid

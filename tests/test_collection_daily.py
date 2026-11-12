@@ -163,8 +163,8 @@ def test_daily_api_is_authenticated_read_only_and_missing_checks_unavailable(cli
 def test_browser_refresh_failure_and_local_expiry_clear_healthy_state(tmp_path):
     script=tmp_path/'daily-browser.cjs'
     script.write_text('''const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const nodes={};class Node{constructor(){this.children=[];this.textContent='';this.dataset={};}querySelectorAll(){return []}append(...x){this.children.push(...x)}replaceChildren(){this.children=[]}set innerHTML(x){throw Error('Unsafe HTML')}}
-for(const id of ['#collection-daily','#collection-daily-state','#collection-daily-freshness','#collection-daily-days','#collection-daily-verdict','#collection-daily-actions','#collection-daily-metrics','#collection-daily-comparison','#collection-daily-context'])nodes[id]=new Node();
+const nodes={};class Node{constructor(){this.children=[];this.textContent='';this.dataset={};}querySelectorAll(){return []}append(...x){this.children.push(...x)}replaceChildren(){this.children=[]}addEventListener(event,fn){this[event]=fn}set innerHTML(x){throw Error('Unsafe HTML')}}
+for(const id of ['#collection-daily','#collection-daily-state','#collection-daily-freshness','#collection-daily-days','#collection-daily-verdict','#collection-daily-actions','#collection-daily-metrics','#collection-daily-comparison','#collection-daily-context','#collection-daily-details'])nodes[id]=new Node();
 let now=0,fail=false,timeout,interval;
 const data=JSON.parse(fs.readFileSync('tests/fixtures/collection_summary.json','utf8'));
 const context={document:{querySelector:k=>nodes[k],createElement:()=>new Node()},Date,Number,performance:{now:()=>now},AbortSignal:{timeout:()=>null},
@@ -173,6 +173,9 @@ window:{setTimeout:f=>{timeout=f},setInterval:f=>{interval=f}}};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),context);
 async function settle(){for(let i=0;i<8;i++)await Promise.resolve()}
 (async()=>{await settle();assert.equal(nodes['#collection-daily-state'].textContent,'WORKING');
+assert.equal(nodes['#collection-daily-days'].children.length,0);
+nodes['#collection-daily-details'].open=true;nodes['#collection-daily-details'].toggle();assert(nodes['#collection-daily-days'].children.length>0);
+nodes['#collection-daily-details'].open=false;
 now=150001;interval();assert.equal(nodes['#collection-daily-state'].textContent,'UNAVAILABLE');
 now=0;await timeout();await settle();assert.equal(nodes['#collection-daily-state'].textContent,'WORKING');
 fail=true;await timeout();await settle();assert.equal(nodes['#collection-daily-state'].textContent,'UNAVAILABLE');
@@ -202,7 +205,8 @@ d=copy();d.days[0].resources.last_at='2026-10-27T00:00:00Z';m=summarize(d);asser
 d=copy();d.days[0].last_actual_success='2026-10-27T02:00:00Z';m=summarize(d);assert.equal(m.title,'Collection needs attention');assert.equal(m.label,'CHECK NOW');assert.equal(m.actions[0].group,'capture');
 d=copy();d.days[0].last_observation.checks_failed=['monitor_disk','monitor_clock','monitor_memory','monitor_backup'];
 m=summarize(d);assert.equal(m.title,'Collection timing needs attention');assert.equal(m.actions.length,3);assert.equal(m.actions[0].group,'clock');
-d=copy();d.capacity={headroom_above_floor_before_further_db_backups:1.65*1073741824};m=summarize(d);assert.equal(m.actions[0].group,'capacity');assert.equal(m.label,'NEEDS REVIEW');
+d=copy();d.capacity={recorded_at:base.as_of,headroom_above_floor_before_further_db_backups:1.65*1073741824};m=summarize(d);assert.equal(m.actions[0].group,'capacity');assert.equal(m.label,'NEEDS REVIEW');
+d.capacity.recorded_at='2026-10-20T00:00:00Z';m=summarize(d);assert.equal(m.actions.length,0);
 d=copy();d.as_of=d.expires_at;m=summarize(d);assert.equal(m.label,'UNAVAILABLE');assert.equal(m.collecting,false);
 d=copy();d.available=false;assert.equal(summarize(d).label,'UNAVAILABLE');
 d=copy();d.days[0].last_observation.observed_at='2026-10-27T00:00:00Z';assert.equal(summarize(d).label,'UNAVAILABLE');

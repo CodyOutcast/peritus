@@ -87,7 +87,7 @@ def database_session():
         child.stdout.close()
 
 
-def restore_file(settings,row,allowed,owner=None,*,private=False,private_root=None):
+def restore_file(settings,row,allowed,owner=None,*,private=False,private_root=None,store=None):
     root=settings.data_dir.resolve();path=root/row['relative_path']
     group='peritus_evaluator' if private else 'peritus_capture' if owner=='peritus_collector' else 'peritus_data'
     directory_mode=0o700 if private else 0o2750
@@ -127,7 +127,7 @@ def restore_file(settings,row,allowed,owner=None,*,private=False,private_root=No
     temporary=path.parent/('.hydrate-'+uuid.uuid4().hex)
     stream=None
     try:
-        store=client(settings)
+        store=store or client(settings)
         stream=store.get_object(Bucket=settings.cos_bucket,Key=row['remote_key'])['Body'].get_raw_stream()
         digest=hashlib.sha256();size=0
         descriptor=os.open(temporary,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o640)

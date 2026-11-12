@@ -37,3 +37,13 @@ def test_collection_profile_preserves_freshness_and_unavailable_financials(age, 
         assert account[field] is None
     assert account['equity'] == account['trades'] == []
     assert account['risk_available'] is False
+
+
+def test_status_does_not_duplicate_daily_history_or_native_audit():
+    data=stored_collection();now=datetime.now(timezone.utc)
+    data['services'][0]['details']['days']=[{'date':'2026-11-01','accepted':False}]
+    data['services']+=[dict(name='collection_daily',updated_at=now,state='degraded',details={'days':['original-history']}),
+        dict(name='collection_monitor',updated_at=now,state='degraded',details={'headroom':{'disk_free_bytes':123},'host':{'large':'sample'}})]
+    result=collection_snapshot(data)
+    assert result['data_readiness']['days']==[{'date':'2026-11-01','accepted':False}]
+    assert [s['details'] for s in result['services']]==[{},{},{'headroom':{'disk_free_bytes':123}}]

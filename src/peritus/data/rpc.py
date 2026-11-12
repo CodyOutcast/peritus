@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from datetime import timedelta
 
 import httpx
 from psycopg.types.json import Jsonb
@@ -11,7 +12,10 @@ class RPCError(RuntimeError):
 
 
 class RPCBudgetExceeded(RPCError):
-    pass
+    def __init__(self,message,*,scope=None,resumes_at=None):
+        super().__init__(message)
+        self.details={'reason':'rpc_budget','budget_scope':scope,
+            'resumes_at':resumes_at.isoformat() if resumes_at else None}
 
 
 class RPCReservationDeclined(RPCError):
@@ -57,14 +61,25 @@ class ReadOnlyRPC:
                     coalesce(sum((details->>'execution_calls')::integer) FILTER(WHERE source=%s),0) AS execution,
                     coalesce(sum((details->>'calls')::integer),0) AS monthly
                     FROM provider_cursor WHERE source LIKE %s""",(day,day,day,day,month+"%"))).fetchone()
-                if row["daily"]>=policy["rpc_daily_limit"] or row["monthly"]>=policy["rpc_monthly_limit"]:
-                    raise RPCBudgetExceeded("Read-only RPC request allowance exhausted")
+                midnight=now.replace(hour=0,minute=0,second=0,microsecond=0)
+                resets=midnight+timedelta(days=1)
+                if row["monthly"]>=policy["rpc_monthly_limit"]:
+                    resets=(midnight.replace(day=28)+timedelta(days=4)).replace(day=1)
+                    raise RPCBudgetExceeded('Monthly RPC allowance exhausted',scope='monthly',resumes_at=resets)
+                if row["daily"]>=policy["rpc_daily_limit"]:
+                    raise RPCBudgetExceeded('Daily RPC allowance exhausted',scope='daily',resumes_at=resets)
                 if self.category!='market' and row['background']>=policy['verification_daily_limit']:
-                    raise RPCBudgetExceeded('Background allowance exhausted; preserve minute sampling')
+                    raise RPCBudgetExceeded('Background allowance exhausted; preserve minute sampling',scope='background',resumes_at=resets)
+                # Reserve reconciliation's existing share inside the same total.
+                # Verification must not spend the allowance needed to close gaps.
+                reserved=min(policy['reconciliation_daily_limit'],max(0,policy['verification_daily_limit']-1))
+                if (self.category=='background' and row['background']-row['reconciliation']
+                    >=policy['verification_daily_limit']-reserved):
+                    raise RPCBudgetExceeded('Verification share exhausted; preserve reconciliation',scope='verification',resumes_at=resets)
                 if self.category=='reconciliation' and row['reconciliation']>=policy['reconciliation_daily_limit']:
-                    raise RPCBudgetExceeded('Reconciliation allowance exhausted; preserve verification')
+                    raise RPCBudgetExceeded('Reconciliation allowance exhausted; preserve verification',scope='reconciliation',resumes_at=resets)
                 if self.category=='execution' and row['execution']>=policy['execution_daily_limit']:
-                    raise RPCBudgetExceeded('Execution observation allowance exhausted; preserve native collection')
+                    raise RPCBudgetExceeded('Execution observation allowance exhausted; preserve native collection',scope='execution',resumes_at=resets)
                 # Work and quota commit together before any possible submission.
                 # A local allowance refusal never consumes the caller's attempt.
                 # The callback must use only this transaction, without I/O.

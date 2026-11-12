@@ -16,7 +16,6 @@ from peritus.execution import entry_limits
 from peritus.execution import shadow,shadow_accounting as accounting,shadow_forward as forward,shadow_operations as ops,quote_operations
 from peritus.execution.jupiter import BuildOrder,BuildError
 from peritus.operations.jupiter_requests import JupiterDeferred
-from peritus.data.rpc import RPCError
 from peritus.operations.boundary import check as check_boundary
 from peritus.operations.records import issue,resolve,status
 from peritus.research.calendar import entry_cutoff

@@ -3,7 +3,6 @@ import asyncio
 from datetime import datetime, timezone
 import hashlib
 import os
-from pathlib import Path
 import shutil
 import uuid
 
@@ -27,10 +26,14 @@ async def project_chain(conn, root, manifest, rows, decoder):
                 raise DecodeError("Receipt signature mismatch")
             evidence = decoder.graduation(transaction, mint)
         except (DecodeError, ValueError, KeyError, IndexError, TypeError) as exc:
-            # Unknown versions/missing logs remain unverified; no invented rejection.
+            # A finalized receipt will not improve by downloading the same bytes.
+            # Retain its provenance for offline decoder review, without accepting
+            # the graduation or spending another provider attempt on it.
             await conn.execute("""UPDATE market SET verification_checked_at=%s,
-                verification_error=%s WHERE mint=%s AND verification_state='unverified'""",
-                (row["received_at"], type(exc).__name__+': '+str(exc)[:140], mint))
+                verification_error=%s,verification_artifact=%s,decoder_version=%s
+                WHERE mint=%s AND migration_signature=%s AND verification_state='unverified'""",
+                (row["received_at"], type(exc).__name__+': '+str(exc)[:140],
+                 manifest['id'],decoder.version,mint,signature))
             continue
         await conn.execute("""UPDATE market SET verification_state='verified',
             verified_graduation_at=%s,verified_slot=%s,pool=%s,quote_mint=%s,creator=%s,
@@ -76,6 +79,7 @@ async def fetch_receipt(rpc, row):
         return await (await conn.execute("""UPDATE market
             SET verification_attempts=verification_attempts+1,verification_checked_at=clock_timestamp()
             WHERE mint=%s AND migration_signature=%s AND verification_state='unverified'
+            AND verification_artifact IS NULL
             AND verification_attempts<8 AND (verification_checked_at IS NULL OR
                 verification_checked_at<clock_timestamp()-least(1800,30*power(2,verification_attempts-1))*interval '1 second')
             RETURNING mint""",(row['mint'],row['migration_signature']))).fetchone() is not None
@@ -102,6 +106,7 @@ async def verify_migrations(settings, pool):
                 async with pool.connection() as conn:
                     rows = await (await conn.execute("""SELECT mint,migration_signature FROM market
                         WHERE verification_state='unverified' AND migration_signature IS NOT NULL
+                        AND verification_artifact IS NULL
                         AND verification_attempts<8 AND (verification_checked_at IS NULL OR
                             verification_checked_at<now()-least(1800,30*power(2,verification_attempts-1))*interval '1 second')
                         ORDER BY verification_checked_at NULLS FIRST,first_seen
@@ -137,10 +142,15 @@ async def verify_migrations(settings, pool):
                 else:
                     await resolve(pool,"chain_receipts_exhausted")
                 await asyncio.sleep(settings.policy["capture"]["verification_poll_seconds"])
-            except RPCBudgetExceeded:
+            except RPCBudgetExceeded as exc:
+                # Publish receipts already obtained earlier in this batch before
+                # waiting; quota exhaustion must not strand original evidence.
+                manifest = await asyncio.to_thread(segments.seal)
+                if manifest:
+                    await register(pool,settings.data_dir,manifest,decoder)
                 await issue(pool,"rpc_allowance","Read-only RPC allowance reached",
                     "Verification waits for the UTC allowance reset. Review provider plan/costs before changing capture limits.")
-                await status(pool,"chain_verifier","paused","RPC allowance reached; evidence retained and verification paused.")
+                await status(pool,"chain_verifier","paused","RPC allowance reached; evidence retained and verification paused.",exc.details)
                 await asyncio.sleep(60)
             except (DatabaseError, PoolTimeout, asyncio.CancelledError):
                 raise

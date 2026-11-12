@@ -14,7 +14,7 @@ from test_capture_boundary import install_grants,ROLE
 def node_runtime():
     candidate=Path('local_work/runtime/node24/node-v24.22.1-linux-x64/bin/node').resolve()
     node=str(candidate) if candidate.exists() else shutil.which('node')
-    if node is None:pytest.skip('Install pinned Node 24.22.1 and npm ci in transactions; see TRANSACTIONS.md')
+    if node is None:pytest.skip('Install pinned Node 24.22.1 and npm ci in transactions; see CONTRACTS.md#execution-and-wallet')
     version=subprocess.check_output([node,'--version'],text=True).strip()
     assert version=='v24.22.1','Transaction checks require the reviewed pinned runtime'
     assert Path('transactions/node_modules/pg/package.json').exists(),'Run npm ci --ignore-scripts in transactions'

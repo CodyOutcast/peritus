@@ -47,7 +47,7 @@ function collectionSummary(data) {
     if (Number.isFinite(metrics.disk_free?.current) && Number.isFinite(floor) && metrics.disk_free.current < floor)
       add('disk',1,'Disk reserve is low','Free space is below the protected floor.','Stop optional work and review verified-cache retention.');
     const capacity = data.capacity;
-    if (capacity && Number.isFinite(capacity.headroom_above_floor_before_further_db_backups) && capacity.headroom_above_floor_before_further_db_backups < 2*1073741824)
+    if (capacity && fresh(capacity.recorded_at,86400) && Number.isFinite(capacity.headroom_above_floor_before_further_db_backups) && capacity.headroom_above_floor_before_further_db_backups < 2*1073741824)
       add('capacity',5,'Multiweek storage needs review','The measured eight-day cache projection leaves limited reserve for database and backups.','Review growth and retention before enabling optional work.');
     for (const incident of today?.incidents || []) {
       if (incident.resolved_at || background.has(incident.code) || historical.has(incident.code) || incident.code.startsWith('monitor_')) continue;
@@ -140,9 +140,10 @@ function collectionSummary(data) {
     freshness.textContent=`Last success ${friendlyTime(model.lastSuccess)} · checked ${friendlyTime(data.generated_at)} · Shanghai time`;
     return model;
   }
-  function render(data) {
+  const details = document.querySelector('#collection-daily-details');
+  let latest = null;
+  function renderDetails(data) {
     const expanded = new Set([...days.querySelectorAll('details[open]')].map(item => item.dataset.date));
-    const model = primary(data);
     days.replaceChildren();
     if (data.capacity) {
       const c=data.capacity;
@@ -192,6 +193,12 @@ function collectionSummary(data) {
       if (day.incidents_truncated) article.append(node('p', 'Incident history is bounded: first 50 incidents and 20 events per incident shown.', 'muted'));
       days.append(article);
     }
+  }
+  details.addEventListener('toggle', () => { if (details.open && latest) renderDetails(latest); });
+  function render(data) {
+    latest = data;
+    const model = primary(data);
+    if (details.open) renderDetails(data);
     if (!model.available) { unavailable('Current monitor or daily checks are missing, stale or failed.'); return; }
     const remaining = Date.parse(data.expires_at) - Date.parse(data.as_of);
     if (!Number.isFinite(remaining) || remaining <= 0) { unavailable('Checks have expired.'); return; }

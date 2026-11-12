@@ -82,3 +82,34 @@ async def test_chain_replay_provenance_and_available_time(database,tmp_path,rece
     assert normalized[0]['available_at']==observed.isoformat()
     assert normalized[0]['raw_sha256']==manifest['sha256']
     assert not chain.recover()  # do not rescan already committed history on restart
+
+
+@pytest.mark.asyncio
+async def test_finalized_unproved_receipt_is_retained_without_refetch_or_acceptance(settings,receipt):
+    import httpx
+    from pydantic import SecretStr
+    from peritus.data.rpc import ReadOnlyRPC,RPCReservationDeclined
+    from peritus.data.verification import fetch_receipt
+    observed=datetime.now(timezone.utc);decoder=Decoder(Path('config'))
+    noop=copy.deepcopy(receipt);noop['transaction']['meta']['logMessages']=[]
+    noop['transaction']['meta']['innerInstructions']=[]
+    chain=Segments(settings.data_dir,source='helius');chain.append(noop,observed);manifest=chain.seal()
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            await conn.execute("INSERT INTO market(mint,source,first_seen,last_seen,migration_signature,verification_attempts) VALUES(%s,'fixture',%s,%s,%s,1)",
+                (receipt['mint'],observed,observed,receipt['signature']))
+        await register(pool,settings.data_dir,manifest,decoder)
+        async with pool.connection() as conn:
+            row=await (await conn.execute('SELECT * FROM market')).fetchone()
+            await conn.execute("UPDATE market SET verification_checked_at=now()-interval '1 day'")
+        assert row['verification_state']=='unverified' and row['verified_available_at'] is None
+        assert str(row['verification_artifact'])==manifest['id'] and row['decoder_version']==decoder.version
+        assert row['verification_attempts']==1 and row['verification_error'].startswith('DecodeError:')
+        def forbidden(request):raise AssertionError('Finalized receipt must be reviewed offline')
+        cfg=settings.model_copy(update={'helius_api_key':SecretStr('fixture-only')})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(forbidden)) as client:
+            with pytest.raises(RPCReservationDeclined):
+                await fetch_receipt(ReadOnlyRPC(cfg,pool,client),row)
+        async with pool.connection() as conn:
+            assert (await (await conn.execute('SELECT verification_attempts FROM market')).fetchone())['verification_attempts']==1
+            assert not await (await conn.execute('SELECT FROM provider_cursor')).fetchall()

@@ -9,6 +9,18 @@ from peritus.research.policy import load_policy
 from peritus.operations.integrity import auditor_hash
 
 
+def capabilities(config):
+    from peritus.research.search_contract import load
+    contract=load(config)
+    return {'local_development_tools':True,'external_search':{
+        'provider':'unifuncs','model':'s3-pro','dispatch_allowed':contract.dispatch_allowed,
+        'max_depth':contract.max_depth if contract.count_limited else None,
+        'billing_policy':'operator_request_quota' if contract.count_limited else 'verified_usd_ceiling',
+        'reason':None if contract.dispatch_allowed else 'unifuncs_reviewed_charge_contract_missing'},
+        'hypothesis_rule':'Use retained evidence or explicitly labelled model conjectures when external search is unavailable. '
+            'Defer claims requiring unavailable external facts; never invent citations or retry an unchanged blocked search.'}
+
+
 async def research_context(conn,settings):
     project=settings.config_file.parent.parent
     health=(await (await conn.execute('SELECT research_graph_health() AS value')).fetchone())['value']
@@ -27,7 +39,14 @@ async def research_context(conn,settings):
         ORDER BY b.starts_at DESC LIMIT 2''',(identity,))).fetchall()
     evidence=await (await conn.execute('''SELECT r.id AS run_id,r.variant_id,r.batch_id,r.kind,r.outcome,r.source_hash,r.dataset_hash
         FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id WHERE v.idea_id=%s AND r.state='completed'
+        AND NOT v.legacy AND r.kind IN ('portfolio_replay','replay_study')
+        AND v.config->>'cost_model'='native_sol_rank_budget_v2' AND v.config->>'account_currency'='SOL'
         ORDER BY r.finished_at DESC,r.id LIMIT 10''',(identity,))).fetchall()
+    jobs=await (await conn.execute('''SELECT j.id AS job_id,j.state,j.attempt,j.error_code,j.run_id,
+        j.begins_at,j.ends_at,v.config->>'feature' AS feature,v.config->>'lookback_minutes' AS lookback_minutes,
+        v.config->>'horizon_minutes' AS horizon_minutes,research_calculation_hash_v1(v.config) AS calculation_hash
+        FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id
+        WHERE v.idea_id=%s AND j.period='development' ORDER BY j.created_at DESC,j.id LIMIT 6''',(identity,))).fetchall()
     notes=await (await conn.execute('''SELECT id AS note_id,kind,left(text,800) AS text FROM research_note
         WHERE idea_id=%s AND kind<>'source_review' ORDER BY created_at DESC,id LIMIT 4''',(identity,))).fetchall()
     reviewed=[]
@@ -64,12 +83,15 @@ async def research_context(conn,settings):
         if window and window['advances_round']:
             clear=(await (await conn.execute('SELECT research_round_scope_clear(%s,%s) AS clear',
                 (window['begins_at'],window['ends_at']))).fetchone())['clear']
-            if clear:next_data=json_value(window|{'accepted_dates':health['data']['development_dates'],
-                'auditor_hash':health['data']['auditor_hash']})
+            if clear:
+                data=health['data'];exception=data.get('history_exception')
+                next_data=json_value(window|{'accepted_dates':data.get('accepted_dates',[]) if exception else data['development_dates'],
+                    'development_dates':data['development_dates'],'history_exception':exception,
+                    'auditor_hash':data['auditor_hash']})
     # Ordinary notes/clock movement do not create paid work. Original grounded
     # untested cards and approved weekly audited data can, without a fresh cap.
     backlog=json_value({'source_hash':source_hash,'policy_hash':load_policy(settings.config_file.parent).digest,
-        'idea_id':identity,'variants':variants,'batches':batches,'published_runs':evidence,'opportunities':opportunities,
+        'idea_id':identity,'variants':variants,'batches':batches,'published_runs':evidence,'recent_development_jobs':jobs,'opportunities':opportunities,
         'admissible_next_development':next_data,'unproposed_hypothesis_cards':hypothesis_cards})
     return {'source_hash':source_hash,'idea_id':identity,'program':idea.model_dump()|{
             'role':'initial_baseline_reference_and_legacy_registry_anchor',
@@ -79,7 +101,7 @@ async def research_context(conn,settings):
         'notes':notes,'source_reviews':reviewed,'shared_memory':json_value(shared),
         'search_quota':(await (await conn.execute('SELECT research_search_quota() AS value')).fetchone())['value'],
         'round_allowance':(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value'],
-        'queue_order':await progress(conn),
+        'queue_order':await progress(conn),'capabilities':capabilities(settings.config_file.parent),
         'scope':'scoped_untrusted_research_context'}
 
 

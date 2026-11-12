@@ -87,10 +87,14 @@ async def reconcile_once(settings,pool,rpc,segments,decoder):
         state['pending']=[s for s in signatures if s.get('err') is None and
             (s.get('blockTime') is None or s['blockTime']>=floor.timestamp())]
         if signatures:state['before']=signatures[-1]['signature']
-    transactions=[]
+    transactions=[];budget_error=None
     for entry in state.get('pending',[])[:p['reconciliation_transactions_per_poll']]:
-        tx=await rpc.call('getTransaction',[entry['signature'],{'encoding':'json',
-            'commitment':'finalized','maxSupportedTransactionVersion':1}])
+        try:
+            tx=await rpc.call('getTransaction',[entry['signature'],{'encoding':'json',
+                'commitment':'finalized','maxSupportedTransactionVersion':1}])
+        except RPCBudgetExceeded as exc:
+            if not transactions:raise
+            budget_error=exc;break
         transactions.append({'signature':entry['signature'],'transaction':tx})
         if tx is None:state['unavailable']=state.get('unavailable',0)+1
     state['pending']=state.get('pending',[])[len(transactions):]
@@ -115,6 +119,7 @@ async def reconcile_once(settings,pool,rpc,segments,decoder):
         'Bounded finalized migration history is being reconciled. Missed minute states are not reconstructed.',
         {'pending_receipts':len(state['pending']),'history_page_complete':completed,
          'unavailable':progress.get('unavailable',0),'unproved':progress.get('unproved',0)})
+    if budget_error:raise budget_error
 
 
 async def reconciliation_loop(settings,pool):
@@ -127,8 +132,8 @@ async def reconciliation_loop(settings,pool):
                 if shutil.disk_usage(settings.data_dir).free>=settings.policy['collection']['local_disk_floor_bytes']:
                     await reconcile_once(settings,pool,rpc,segments,decoder)
                     await resolve(pool,'discovery_reconciliation')
-            except RPCBudgetExceeded:
-                await status(pool,'discovery_reconciliation','paused','Background allowance reached; minute sampling has priority.')
+            except RPCBudgetExceeded as exc:
+                await status(pool,'discovery_reconciliation','paused','Background allowance reached; minute sampling has priority.',exc.details)
             except (DatabaseError,PoolTimeout,asyncio.CancelledError):raise
             except Exception as exc:
                 if any(segments.directory.glob('*.open')):raise RuntimeError('Retained reconciliation evidence requires crash recovery') from None

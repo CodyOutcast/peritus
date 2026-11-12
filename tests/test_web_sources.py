@@ -55,11 +55,18 @@ def request(task,prepared,n=0):
         'operation_id':str(uuid.uuid5(task,'web/'+str(n))),'request':{'action':'deep_search','prepared_call_id':str(prepared)}}),strict=True)
 
 
+def legacy_contract(**changes):
+    return search_contract.SearchContract.model_validate_json(canonical({
+        'version':'unifuncs_s3_pro_contract_v1','model':'s3-pro','price_cny_per_thousand_tokens':'0.004',
+        'pricing_source':'https://unifuncs.com/pricing','api_source':'https://www.unifuncs.com/api/deepsearch',
+        'research_token_budget':10000,'maximum_total_billable_tokens':None,'cny_usd_ceiling':None,
+        'reviewed_contract_sha256':None,'response_format':'openai_chat_completion_v1',
+        'dispatch_blocker':'Labeled original unreviewed total-charge contract.',**changes}))
+
+
 def reviewed(monkeypatch):
     # Explicitly hypothetical total-charge/response contract solely for stubs.
-    original=search_contract.load(Path('config'))
-    value=search_contract.SearchContract.model_validate_json(canonical(original.model_dump(mode='json')|{
-        'maximum_total_billable_tokens':20000,'cny_usd_ceiling':'0.2','reviewed_contract_sha256':'a'*64,'dispatch_blocker':''}))
+    value=legacy_contract(maximum_total_billable_tokens=20000,cny_usd_ceiling='0.2',reviewed_contract_sha256='a'*64,dispatch_blocker='')
     monkeypatch.setattr(search_contract,'load',lambda _:value)
     return value
 
@@ -68,6 +75,7 @@ def response(http,*,usage=True):
     assert str(http.url)==web_sources.ENDPOINT and http.headers['authorization']=='Bearer fixture-key'
     body=json.loads(http.content);assert body['model']=='s3-pro' and body['stream'] is False
     assert body['research_token_budget']==10000 and not body['set_public'] and not body['push_to_share']
+    if 'max_depth' in body:assert body['max_depth']==3
     result={'model':'s3-pro','choices':[{'finish_reason':'stop','message':{'role':'assistant',
         'content':'Provider-generated unverified report. Primary citation [Solana](https://solana.com/docs/). Evidence against transfer remains important.'}}]}
     if usage:result['usage']={'prompt_tokens':1000,'completion_tokens':500,'total_tokens':1500}
@@ -78,10 +86,14 @@ async def configured(settings):return (await admitted(settings)).model_copy(upda
 
 
 def test_contract_defaults_and_model_requests_cannot_invent_paid_authority():
-    original=search_contract.load(Path('config'));assert not original.reviewed
+    original=legacy_contract();assert not original.dispatch_allowed
     with pytest.raises(ValueError,match='verified_total_charge'):original.cost(100)
+    current=search_contract.load(Path('config'))
+    assert current.dispatch_allowed and current.max_depth==3 and current.count_limited
+    assert not current.reviewed and current.reserve==0 and current.cost(100) is None
     for payload in ({'action':'search_web','query':'facts'},{'action':'fetch_web','url':'https://example.org/'},
         {'action':'deep_search','prepared_call_id':str(uuid.uuid4()),'model':'s3'},
+        {'action':'deep_search','prepared_call_id':str(uuid.uuid4()),'max_depth':25},
         {'action':'prepare_deep_search','memory_call_id':str(uuid.uuid4()),'idea_id':str(uuid.uuid4()),'gap':'made_up','question':'x'*40}):
         with pytest.raises(ValueError):TOOL_REQUEST.validate_json(canonical(payload))
 
@@ -121,7 +133,8 @@ async def test_actual_socket_cached_report_original_provenance_and_paraphrased_q
 
 
 @pytest.mark.asyncio
-async def test_default_unverified_price_contract_blocks_before_credentials_spend_and_io(settings):
+async def test_original_unverified_price_contract_blocks_before_credentials_spend_and_io(settings,monkeypatch):
+    monkeypatch.setattr(search_contract,'load',lambda _:legacy_contract())
     settings=await configured(settings)
     async with make_pool(settings.database_dsn) as pool,singleton(settings.database_dsn) as guard:
         task=await start_task(guard,settings);identity,_=await prepare(pool,settings,task)
@@ -326,8 +339,10 @@ async def stage(pool,settings,guard,task,n,contract):
 
 
 @pytest.mark.asyncio
-async def test_concurrent_shared_reservations_allow_only_two_and_sql_backstop_refuses_bypass(settings,monkeypatch):
-    contract=reviewed(monkeypatch);settings=await configured(settings)
+@pytest.mark.parametrize('quota_policy',[False,True])
+async def test_concurrent_shared_reservations_allow_only_two_and_sql_backstop_refuses_bypass(settings,monkeypatch,quota_policy):
+    contract=search_contract.load(Path('config')) if quota_policy else reviewed(monkeypatch)
+    settings=await configured(settings)
     async with make_pool(settings.database_dsn) as pool,singleton(settings.database_dsn) as guard:
         task=await start_task(guard,settings);staged=[await stage(pool,settings,guard,task,n,contract) for n in range(3)]
         async def reserve(req,body):
@@ -372,8 +387,10 @@ async def test_shanghai_midnight_and_server_time_cannot_be_reset_by_backdating(s
 
 
 @pytest.mark.asyncio
-async def test_dump_restore_keeps_completed_report_and_quota_without_another_request(settings,monkeypatch,tmp_path):
-    reviewed(monkeypatch);settings=await configured(settings)
+@pytest.mark.parametrize('quota_policy',[False,True])
+async def test_dump_restore_keeps_completed_report_and_quota_without_another_request(settings,monkeypatch,tmp_path,quota_policy):
+    if not quota_policy:reviewed(monkeypatch)
+    settings=await configured(settings)
     async with make_pool(settings.database_dsn) as pool,singleton(settings.database_dsn) as guard:
         task=await start_task(guard,settings);prepared,_=await prepare(pool,settings,task);req=request(task,prepared)
         async with httpx.AsyncClient(transport=httpx.MockTransport(response)) as http:
@@ -386,6 +403,8 @@ async def test_dump_restore_keeps_completed_report_and_quota_without_another_req
     recipe=Path('deploy/restore-check.sh').read_text();start=recipe.index('  -- unifuncs_research_search_restore_v1_begin');end=recipe.index('  -- unifuncs_research_search_restore_v1_end',start)
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute('DO $$ BEGIN\n'+recipe[start:end]+'END $$;')
+        depth_start=recipe.index('  -- operator_search_depth_restore_v1_begin');depth_end=recipe.index('  -- operator_search_depth_restore_v1_end',depth_start)
+        conn.execute('DO $$ BEGIN\n'+recipe[depth_start:depth_end]+'END $$;')
         conn.execute('ALTER TABLE llm_request DISABLE TRIGGER research_search_attempt_guard')
         with pytest.raises(psycopg.errors.RaiseException,match='S3-pro quota'):
             with conn.transaction():conn.execute('DO $$ BEGIN\n'+recipe[start:end]+'END $$;')
@@ -447,15 +466,18 @@ def test_usage_inconsistency_or_different_model_cannot_turn_into_free_accepted_r
         with pytest.raises(ValueError):projected(body|{field:changed})
 
 
-def test_authenticated_status_exposes_aggregate_search_quota_and_charge_blocker_without_private_requests(client):
+def test_authenticated_status_exposes_operator_search_quota_depth_without_private_requests(client):
     from test_auth import login
     login(client)
     data=client.get('/api/status').json()['research_search']
     assert data['quota']['provider']=='unifuncs' and data['quota']['model']=='s3-pro'
     assert data['quota']['used']==0 and data['quota']['remaining']==2
-    assert data['blockers']==['unifuncs_total_charge_contract_and_currency_review_required']
+    assert data['blockers']==[] and data['dispatch_allowed'] and data['max_depth']==3
+    assert data['billing_policy']=='operator_request_quota' and data['cost_currency']=='CNY'
+    assert not data['charge_contract_reviewed']
     assert 'fixture-key' not in json.dumps(data) and not data['provider_calls_authorized']
-    page=client.get('/research');assert page.status_code==200 and 'S3-pro research search' in page.text
+    page=client.get('/research');assert page.status_code==200
+    assert 'id="research-search-status"' in page.text and 'S3-pro:' in page.text
 
 
 @pytest.mark.asyncio

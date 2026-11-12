@@ -1102,6 +1102,24 @@ BEGIN
   END IF;
   -- unifuncs_research_search_restore_v1_end
 
+  -- operator_search_depth_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='109_operator_search_depth.sql') THEN
+    IF position('operator_request_quota' IN pg_get_functiondef('guard_research_search_attempt()'::regprocedure))=0
+      OR position('max_depth' IN pg_get_functiondef('guard_research_search_attempt()'::regprocedure))=0
+      OR EXISTS(SELECT FROM llm_request r JOIN research_web_operation w ON w.id=r.task_id
+        WHERE w.request->'contract'->>'version'='unifuncs_s3_pro_request_quota_v2' AND (
+          r.provider<>'unifuncs' OR r.model<>'s3-pro' OR r.profile<>'deep_search'
+          OR r.reserved_usd<>0 OR r.cost_usd IS NOT NULL
+          OR w.request->'contract'->>'authorization' IS DISTINCT FROM 'operator_request_quota'
+          OR w.request->'contract'->'daily_submission_limit' IS DISTINCT FROM '2'::jsonb
+          OR w.request->'contract'->>'timezone' IS DISTINCT FROM 'Asia/Shanghai'
+          OR w.request->'contract'->'max_depth' IS NULL
+          OR w.request->'contract'->'max_depth' NOT IN ('1'::jsonb,'2'::jsonb,'3'::jsonb))) THEN
+      RAISE EXCEPTION 'Operator search quota, depth or original currency accounting mismatch';END IF;
+  END IF;
+  -- operator_search_depth_restore_v1_end
+
+
   -- shared_research_rounds_restore_v1_begin
   IF EXISTS(SELECT FROM schema_migration WHERE name='082_shared_research_rounds.sql') THEN
     IF NOT research_round_guards_intact() THEN RAISE EXCEPTION 'Shared research round guards missing';END IF;

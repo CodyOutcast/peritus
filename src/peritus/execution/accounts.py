@@ -13,7 +13,7 @@ from solders.pubkey import Pubkey
 from peritus.data.execution import ExecutionDecoder
 from peritus.data.solana import AMM,PUMP,SOL,TOKEN,TOKEN_2022,GLOBAL_CONFIG,FEE_CONFIG,FEE_PROGRAM,token_account,token_mint
 from peritus.data.token_extensions import review_account,review_pool
-from peritus.execution.instructions import (JUPITER,SYSTEM,ASSOCIATED,COMPUTE,Limits,analyze,pda,associated)
+from peritus.execution.instructions import JUPITER, SYSTEM, ASSOCIATED, COMPUTE, analyze, pda, associated
 from peritus.execution.jupiter import BuildOrder,BuildEvidence,public_key,canonical_pool
 from peritus.research.files import canonical
 

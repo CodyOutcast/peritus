@@ -175,7 +175,7 @@ def main():
             from peritus.research.inference_broker import serve
             asyncio.run(serve(settings))
         elif args.command=='audit-collection':
-            from peritus.operations.integrity import inspect
+            from peritus.operations.integrity_task import inspect
             print(json.dumps(asyncio.run(inspect(settings)),sort_keys=True))
         elif args.command=='monitor-collection':
             from peritus.operations.monitor import monitor

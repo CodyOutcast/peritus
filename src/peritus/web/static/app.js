@@ -184,7 +184,10 @@ async function refresh() {
     const searchStatus = document.querySelector('#research-search-status');
     if (searchStatus && data.research_search) {
       const search = data.research_search;
-      searchStatus.textContent = `S3-pro research search: ${search.quota.used} of 2 provider requests used for ${search.quota.day} (Asia/Shanghai), including retries and uncertain submissions. Resets ${search.quota.resets_at}. ${search.charge_contract_reviewed ? 'Reviewed charge contract available.' : 'Search waits for owner review of the total charge contract and currency ceiling.'} Saved reports can be reused without another request.`;
+      const searchPolicy = search.billing_policy === 'operator_request_quota'
+        ? `Maximum depth ${search.max_depth}. Operator authorized the request quota without a billing ceiling. Reported token costs are recorded in CNY; USD costs remain unknown.`
+        : search.charge_contract_reviewed ? 'Reviewed charge contract available.' : 'Search is unavailable under the current deployment or billing policy.';
+      searchStatus.textContent = `S3-pro research search: ${search.quota.used} of 2 provider requests used for ${search.quota.day} (Asia/Shanghai), including retries and uncertain submissions. Resets ${search.quota.resets_at}. ${searchPolicy} Saved reports can be reused without another request.`;
     }
     const researchState = document.querySelector("#research-control-state");
     if (researchState && controls) {
@@ -209,6 +212,10 @@ async function refresh() {
       readinessState.textContent = readiness.stale ? "STALE" : readiness.state.toUpperCase();
       document.querySelector("#accepted-dates").textContent = "Accepted full UTC dates: " + (readiness.accepted_dates.join(", ") || "None verified yet") + ".";
       document.querySelector("#development-dates").textContent = `14-day development data gate: ${readiness.development_data_ready ? "ready" : "waiting"}. Research requires passing engineering and operational gates plus deliberate operator enablement.`;
+      const historyException = document.querySelector("#history-exception");
+      if (historyException) historyException.textContent = readiness.history_exception
+        ? `Exploratory history exception: ${readiness.history_exception.first_date} through ${readiness.history_exception.last_date} UTC. Discovery gaps remain unresolved; complete-history acceptance and strategy qualification are unchanged. Future dates require normal coverage.`
+        : "";
       document.querySelector("#audit-identity").textContent = "Audit " + (readiness.auditor_hash || "unavailable");
       const coverage = document.querySelector("#coverage-days");
       coverage.replaceChildren();
@@ -310,4 +317,4 @@ async function refresh() {
     window.setTimeout(refresh, 5000);
   }
 }
-window.setTimeout(refresh, 5000);
+refresh();

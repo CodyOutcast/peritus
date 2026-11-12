@@ -116,3 +116,17 @@ def test_database_failure_preserves_auth_boundary(client):
     assert response.status_code == 503
     assert "unavailable" in response.text
     assert TEST_PASSWORD not in response.text
+
+
+def test_compressed_status_preserves_auth_and_uncached_current_state(client):
+    assert client.get('/api/status',headers={'Accept-Encoding':'gzip'}).status_code==401
+    assert login(client).status_code==303
+    compressed=client.get('/api/status',headers={'Accept-Encoding':'gzip'})
+    plain=client.get('/api/status',headers={'Accept-Encoding':'identity'})
+    assert compressed.status_code==plain.status_code==200
+    assert compressed.headers['Content-Encoding']=='gzip'
+    assert 'Accept-Encoding' in compressed.headers['Vary']
+    assert compressed.headers['Cache-Control']==plain.headers['Cache-Control']=='no-store'
+    assert int(compressed.headers['Content-Length'])<len(compressed.content)/2
+    assert compressed.json()['control']==plain.json()['control']
+    assert compressed.json()['counts']==plain.json()['counts']

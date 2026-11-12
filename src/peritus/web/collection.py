@@ -20,7 +20,7 @@ def collection_snapshot(data):
         auditor_hash='unavailable', blockers=['research_services_not_deployed'])
     data['research_round'] = dict(used='—', maximum_trials=10, families=[], round_id=None)
     data['research_search'] = dict(quota=dict(used='—', day='unavailable', resets_at='unavailable'),
-        charge_contract_reviewed=False, provider_calls_authorized=False)
+        charge_contract_reviewed=False, dispatch_allowed=False,max_depth=None,billing_policy=None,provider_calls_authorized=False)
     data['research_discovery'] = None
     data['published'] = dict(qualified=0, release_eligible=0, sessions=[],
         records={kind: [] for kind in ('development', 'qualification', 'release')})
@@ -64,4 +64,10 @@ def collection_snapshot(data):
     for run in data['research_runs']:
         run['summary_available'] = run['state'] == 'completed'
     data['evaluations'] = []
+    # Daily history has its own authenticated endpoint. Do not download it again
+    # on every status poll, or duplicate the native audit already exposed above.
+    for service in data['services']:
+        details=service.get('details') or {}
+        service['details']=({'headroom':details['headroom']}
+            if service['name']=='collection_monitor' and 'headroom' in details else {})
     return data

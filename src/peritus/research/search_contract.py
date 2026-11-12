@@ -1,11 +1,11 @@
-"""Public documented S3-pro contract; paid dispatch needs reviewed cost bounds."""
+"""Versioned S3-pro authorization and original billing-accounting readers."""
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field,model_validator
+from pydantic import Field,model_validator,TypeAdapter
+from typing import Annotated,Union
 from peritus.execution.jupiter import Record,Identity
-from peritus.research.files import canonical
 
 
 class SearchContract(Record):
@@ -32,6 +32,12 @@ class SearchContract(Record):
     def reviewed(self):
         return bool(self.maximum_total_billable_tokens and self.cny_usd_ceiling and self.reviewed_contract_sha256 and not self.dispatch_blocker)
 
+    @property
+    def dispatch_allowed(self):return self.reviewed
+
+    @property
+    def count_limited(self):return False
+
     def cost(self,tokens):
         if not self.reviewed:raise ValueError('unifuncs_verified_total_charge_contract_required')
         if type(tokens) is not int or not 0<=tokens<=10**12:raise ValueError('unifuncs_usage_bound')
@@ -41,8 +47,45 @@ class SearchContract(Record):
     def reserve(self):return self.cost(self.maximum_total_billable_tokens)
 
 
+class QuotaSearchContract(Record):
+    version:Literal['unifuncs_s3_pro_request_quota_v2']
+    model:Literal['s3-pro']
+    authorization:Literal['operator_request_quota']
+    daily_submission_limit:Literal[2]
+    timezone:Literal['Asia/Shanghai']
+    max_depth:int=Field(strict=True,ge=1,le=3)
+    research_token_budget:int=Field(strict=True,ge=10000,le=100000000)
+    price_cny_per_thousand_tokens:Literal['0.004']
+    pricing_source:Literal['https://unifuncs.com/pricing']
+    api_source:Literal['https://www.unifuncs.com/api/deepsearch']
+    response_format:Literal['openai_chat_completion_v1']
+
+    @property
+    def reviewed(self):return False  # No verified USD billing ceiling is claimed.
+
+    @property
+    def dispatch_allowed(self):return True
+
+    @property
+    def count_limited(self):return True
+
+    @property
+    def reserve(self):return Decimal(0)  # Slot reservation; USD cost stays unknown.
+
+    def cost(self,tokens):
+        self.cost_cny(tokens)
+        return None
+
+    def cost_cny(self,tokens):
+        if type(tokens) is not int or not 0<=tokens<=10**12:raise ValueError('unifuncs_usage_bound')
+        return Decimal(tokens)*Decimal(self.price_cny_per_thousand_tokens)/1000
+
+
+SEARCH_CONTRACT=TypeAdapter(Annotated[Union[SearchContract,QuotaSearchContract],Field(discriminator='version')])
+
+
 def load(config):
-    return SearchContract.model_validate_json((Path(config)/'research/deep_search_contract.json').read_bytes())
+    return SEARCH_CONTRACT.validate_json((Path(config)/'research/deep_search_contract.json').read_bytes())
 
 
 async def prepare(conn,settings,call_id,request,graph_task_id):
@@ -67,9 +110,11 @@ async def prepare(conn,settings,call_id,request,graph_task_id):
         value=prior['result']['data'];question=value['question'];origin=value['original_preparation_id']
     else:question=request.question.strip();origin=str(call_id)
     if not registry.normalized(question):raise ValueError('Named research gap required')
+    contract=load(settings.config_file.parent)
     return {'version':'prepared_deep_search_v1','prepared_call_id':str(call_id),'original_preparation_id':origin,
         'topic_hash':topic,'idea_id':str(request.idea_id),'gap':request.gap,'question':question,
         'mechanism':idea['mechanism'][:2000],'falsifier':idea['falsifier'][:1000],
         'evidence_hash':digest(json_value(facts)),'memory_call_id':str(request.memory_call_id),'memory_result_hash':original['result_hash'],
         'equivalent_question_reused':bool(prior),'scope':'untrusted_named_knowledge_gap','provider_called':False,
-        'reviewed_charge_contract_available':load(settings.config_file.parent).reviewed}
+        'reviewed_charge_contract_available':contract.reviewed,'dispatch_allowed':contract.dispatch_allowed,
+        'max_depth':contract.max_depth if contract.count_limited else None}
