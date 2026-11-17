@@ -62,6 +62,8 @@ async def research_context(conn,settings):
     from peritus.research.tools import json_value
     from peritus.research.memory import retrieve
     shared=await retrieve(conn,'price demand liquidity market',5)
+    from peritus.research.ideation import agenda
+    generation=await agenda(conn)
     primitive_review=json.loads((settings.config_file.parent/'research/feature_review.json').read_text())
     from peritus.research.admission import pending,progress,development_window
     hypothesis_cards=await (await conn.execute('''SELECT n.id AS note_id,n.created_at,c.result_hash AS original_tool_result_hash
@@ -99,6 +101,7 @@ async def research_context(conn,settings):
         'backlog':backlog,'backlog_hash':hashlib.sha256(canonical(backlog)).hexdigest(),
         'revision':(await (await conn.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision'],
         'notes':notes,'source_reviews':reviewed,'shared_memory':json_value(shared),
+        'idea_generation':json_value(generation),
         'search_quota':(await (await conn.execute('SELECT research_search_quota() AS value')).fetchone())['value'],
         'round_allowance':(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value'],
         'queue_order':await progress(conn),'capabilities':capabilities(settings.config_file.parent),

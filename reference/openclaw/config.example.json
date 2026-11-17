@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "tiro-tools": {
+      "command": "node",
+      "args": ["openclaw/plugins/tiro-tools/server.mjs"],
+      "env": {
+        "TIRO_WORKSPACE_ROOT": "C:/Users/Administrator/Desktop/Tiro"
+      }
+    }
+  },
+  "models": {
+    "reasoning": "deepseek-v4-pro",
+    "routine": "deepseek-v4.1-flash"
+  }
+}

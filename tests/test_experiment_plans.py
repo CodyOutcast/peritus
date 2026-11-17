@@ -32,6 +32,7 @@ async def test_original_actual_plan_is_committed_before_any_child_compute(job_se
     settings=job_settings;identity,_,_=await queued(settings,study=study)
     create=asyncio.create_subprocess_exec;observed=[]
     async def checked(*args,**kwargs):
+        if 'peritus.research.packet' in args:return await create(*args,**kwargs)
         stored=receipts(settings);assert len(stored)==1
         value=stored[0]['result']['data'];observed.append(stored[0]['id'])
         assert value['counted_configurations']==(5 if study else 1)
@@ -59,7 +60,10 @@ async def test_original_actual_plan_is_committed_before_any_child_compute(job_se
 @pytest.mark.asyncio
 async def test_interrupted_child_start_reuses_the_original_plan_and_catalog(job_settings,monkeypatch):
     settings=job_settings;identity,_,batch=await queued(settings)
-    async def interrupted(*args,**kwargs):raise RuntimeError('Labeled crash after durable plan, before child start')
+    create=asyncio.create_subprocess_exec
+    async def interrupted(*args,**kwargs):
+        if 'peritus.research.packet' in args:return await create(*args,**kwargs)
+        raise RuntimeError('Labeled crash after durable plan, before child start')
     with monkeypatch.context() as patch:
         patch.setattr(asyncio,'create_subprocess_exec',interrupted)
         with pytest.raises(RuntimeError,match='Labeled crash'):await jobs.work(settings,identity)
@@ -170,6 +174,10 @@ async def test_missing_original_coarse_neighbor_refuses_compute(job_settings,mon
             await guard.connection.execute('ALTER TABLE research_run_reference ENABLE TRIGGER research_reference_permanent')
         return result
     monkeypatch.setattr(jobs,'bind_run',incomplete)
-    monkeypatch.setattr(asyncio,'create_subprocess_exec',forbidden)
+    create=asyncio.create_subprocess_exec
+    async def only_verification(*args,**kwargs):
+        if 'peritus.research.packet' in args:return await create(*args,**kwargs)
+        return forbidden(*args,**kwargs)
+    monkeypatch.setattr(asyncio,'create_subprocess_exec',only_verification)
     with pytest.raises(ValueError,match='mandatory reference or coarse neighbor'):await jobs.work(settings,identity)
     assert not receipts(settings)

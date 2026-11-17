@@ -1,0 +1,26 @@
+{
+  "tester_section": "Tester",
+  "key_map": {
+    "login": "Login",
+    "password": "Password",
+    "server": "Server",
+    "expert": "Expert",
+    "symbol": "Symbol",
+    "period": "Period",
+    "model": "Model",
+    "from_date": "FromDate",
+    "to_date": "ToDate",
+    "optimization": "Optimization",
+    "deposit": "Deposit",
+    "currency": "Currency",
+    "leverage": "Leverage",
+    "report": "Report",
+    "replace_report": "ReplaceReport",
+    "shutdown_terminal": "ShutdownTerminal",
+    "visual": "Visual",
+    "use_local": "UseLocal",
+    "use_remote": "UseRemote",
+    "use_cloud": "UseCloud"
+  },
+  "notes": "Verify these keys against the installed MT5 build during bootstrap smoke tests."
+}

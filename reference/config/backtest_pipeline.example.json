@@ -1,0 +1,56 @@
+{
+  "strategy_id": "STRAT-template-example",
+  "variant_id": "V001",
+  "strategy_name": "Template Example Strategy",
+  "strategy_family": "momentum",
+  "intended_asset": "EURUSD",
+  "intended_timeframe": "M15",
+  "rule_summary": "Template strategy used to verify the MT5 backtest pipeline before replacing it with a real candidate.",
+  "backbone_name": "Template completed-bar direction",
+  "backbone_narrative": "Use the direction of the latest completed candle relative to the previous completed candle as a minimal pipeline example.",
+  "backbone_rules": {
+    "buy": "Buy when the latest completed close is above the previous completed close.",
+    "sell": "Sell when the latest completed close is below the previous completed close."
+  },
+  "filters": [],
+  "filter_rationale": "No filter is used in the pipeline example.",
+  "parameter_manifest": {
+    "thesis_inputs": [
+      "EntryStartHour",
+      "EntryStartMinute",
+      "EntryEndHour",
+      "EntryEndMinute",
+      "ExitHour",
+      "ExitMinute",
+      "BackboneLookbackBars",
+      "BackboneThreshold"
+    ],
+    "risk_execution_inputs": [
+      "RiskPercent",
+      "StopLossPercent"
+    ],
+    "fixed_standard_parameters": [
+      "UseFilterOne",
+      "FilterOnePeriod",
+      "PRICE_CLOSE"
+    ]
+  },
+  "source_path": "templates/mql5/tiro_strategy_template.mq5",
+  "apply_metadata_to_template": true,
+  "run_id": "pipeline_template_example",
+  "symbol": "EURUSD",
+  "timeframe": "M15",
+  "from_date": "2020.01.01",
+  "to_date": "2025.01.01",
+  "model": "ohlc",
+  "run_type": "broad_characterization",
+  "terminal_profile_id": "mt5-portable-01",
+  "deposit": 10000,
+  "test_standard_version": "10k_v1",
+  "currency": "USD",
+  "leverage": 100,
+  "upload_to_cos": false,
+  "store_canonical_source": false,
+  "allow_rule_violations": false,
+  "summary": "Pipeline example using the repository template. Replace this spec before running real candidates."
+}

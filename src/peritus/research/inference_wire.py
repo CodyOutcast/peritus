@@ -9,13 +9,14 @@ from pydantic import Field,model_validator
 from peritus.research.files import canonical
 from peritus.research.tool_contracts import Request,ToolDecision,DeepSearch
 from peritus.research.inference_contracts import ResearchReview
+from peritus.research.ideation import StrategyDrafts
 
 VERSION='research_inference_v1'
 SOCKET_PATH=Path('/run/peritus-inference/model.sock')
 REQUEST_LIMIT=65536
 REPLY_LIMIT=65536
 CALL_TIMEOUT=900
-CONTRACTS={'tool_decision':ToolDecision,'research_review':ResearchReview}
+CONTRACTS={'tool_decision':ToolDecision,'research_review':ResearchReview,'strategy_drafts':StrategyDrafts}
 
 
 class WebEnvelope(Request):
@@ -51,7 +52,7 @@ class Message(Request):
 class Envelope(Request):
     version:Literal['research_inference_v1']=VERSION
     operation_id:UUID
-    contract:Literal['tool_decision','research_review']
+    contract:Literal['tool_decision','research_review','strategy_drafts']
     profile:Literal['routine','research','review']
     messages:list[Message]=Field(min_length=1,max_length=30)
     max_tokens:int|None=Field(default=None,ge=1,le=16384)
@@ -64,6 +65,8 @@ class Envelope(Request):
         if self.decision is not None and (self.decision>=8)!=(self.contract=='research_review'):
             raise ValueError('Graph proposal/review allowance mismatch')
         if (self.contract=='research_review')!=(self.profile=='review'):raise ValueError('Reviewed profile/contract pair required')
+        if self.contract=='strategy_drafts' and (self.profile!='research' or self.decision not in (None,0)):
+            raise ValueError('Independent invention uses the original first research decision')
         if len(canonical([message.model_dump() for message in self.messages]))>44*1024:raise ValueError('Inference context exceeds byte bound')
         return self
 
@@ -80,7 +83,7 @@ class Provenance(Request):
 class Reply(Request):
     version:Literal['research_inference_v1']=VERSION
     operation_id:UUID
-    contract:Literal['tool_decision','research_review']
+    contract:Literal['tool_decision','research_review','strategy_drafts']
     status:Literal['completed','busy','waiting','failed','unavailable']
     result:dict|None=None
     provenance:Provenance|None=None

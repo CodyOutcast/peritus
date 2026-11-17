@@ -92,7 +92,8 @@ async def test_exact_card_retrieval_survives_note_and_card_churn_without_borrowi
             await tools.call(pool,settings,uuid.uuid4(),{'action':'record_note','idea_id':str(idea),'kind':'finding',
                 'text':f'Labeled recent finding {n}; no empirical acceptance or authority.'})
         broad=uuid.uuid4();value=await tools.call(pool,settings,broad,{'action':'read_research_memory','query':'momentum','limit':10})
-        assert len(value['data']['notes'])==10 and all(row['kind']=='hypothesis_card' for row in value['data']['notes'])
+        assert len(value['data']['notes'])==10
+        assert {row['kind'] for row in value['data']['notes']}=={'finding','hypothesis_card'}
         assert str(oldest) not in {row['note_id'] for row in value['data']['notes']}
         with pytest.raises(ValueError,match='must be retrieved'):
             await tools.call(pool,settings,uuid.uuid4(),{'action':'read_hypothesis_card','memory_call_id':str(broad),'note_id':oldest})
@@ -185,7 +186,7 @@ async def test_actual_evaluator_permission_recipe_and_local_socket_can_retrieve_
 
 
 @pytest.mark.asyncio
-async def test_graph_uses_original_cross_family_memory_then_records_only_a_grounded_proposal(settings):
+async def test_graph_uses_original_cross_family_memory_and_continues_with_the_new_grounded_card(settings):
     from test_research_graph import admitted,ToolStub
     from peritus.research import graph
     facts,flow,source,path=await originals(settings);settings=await admitted(settings)
@@ -196,13 +197,16 @@ async def test_graph_uses_original_cross_family_memory_then_records_only_a_groun
             original=next((r['data'] for r in prompt['recent'] if r.get('action')=='read_research_memory'),None)
             payload=({'action':'propose_hypothesis','memory_call_id':original['memory_call_id'],'card':card(flow)} if original
                 else {'action':'read_research_memory','query':'demand'})
+            if prompt.get('working_card'):
+                payload={'action':'record_note','idea_id':prompt['backlog']['idea_id'],'kind':'limitation',
+                    'text':'The new original card is available in this cycle; this fixture chooses no experiment.'}
             return {'status':'completed','result':{'request':payload,'rationale':'Retrieve actual related memory before a labeled, untested alternative explanation.'}}
     async with make_pool(settings.database_dsn) as pool:
         client=ToolStub(pool,settings);model=DiscoveryModel()
         for _ in range(4):
             result=await graph.step(settings,tools=client,inference=model)
             if result['state']=='completed':break
-        assert result['state']=='completed' and result['decisions']==2
+        assert result['state']=='completed' and result['decisions']==3
         async with pool.connection() as conn:
             assert (await (await conn.execute("SELECT count(*) AS n FROM research_note WHERE kind='hypothesis_card'")).fetchone())['n']==1
             assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==1

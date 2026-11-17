@@ -140,6 +140,116 @@ async def test_two_technical_attempts_exhaust_without_changing_original_inputs(j
     assert failure['attempt']==2 and failure['error_code']=='WorkerFailure'
 
 
+async def distinct_job(settings):
+    spec=ReplaySpec.model_validate_json(Path('config/research/momentum_replay.json').read_text()).model_copy(
+        update={'lookback_minutes':30})
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            candidate=await prepare(conn,settings,spec,now=datetime.now(timezone.utc)-timedelta(days=25))
+        value=await tools.call(pool,settings,uuid.uuid4(),{'action':'submit_run',
+            'variant_id':str(candidate['variant_id']),'batch_id':str(candidate['batch_id'])})
+    return uuid.UUID(value['data']['job_id'])
+
+
+@pytest.mark.asyncio
+async def test_missing_native_cache_waits_before_first_execution_attempt_and_resumes_same_assignment(job_settings):
+    settings=job_settings;identity,_,_=await queued(settings)
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        source=conn.execute("SELECT relative_path FROM artifact WHERE kind='raw_snapshot' LIMIT 1").fetchone()['relative_path']
+    file=settings.data_dir/source;original=file.read_bytes();file.unlink()
+    waiting=await jobs.work(settings,identity)
+    assert waiting['reason']=='original_input_cache_unavailable' and waiting['missing_artifacts']==1
+    stored=rows(settings);catalog=(settings.data_dir/'research/jobs'/str(identity)/'catalog.json').read_bytes()
+    assert not stored['research_job_assignment']
+    assert stored['research_run_job'][0]['state']=='queued' and stored['research_run_job'][0]['attempt']==0
+    assert not stored['research_run'] and len(stored['strategy_trial'])==1
+    file.write_bytes(original)
+    assert (await jobs.work(settings,identity))['state']=='completed'
+    after=rows(settings)
+    assert after['research_run_job'][0]['attempt']==1
+    assert (settings.data_dir/'research/jobs'/str(identity)/'catalog.json').read_bytes()==catalog
+
+
+@pytest.mark.asyncio
+async def test_verified_completed_packet_reuses_exact_native_inputs_after_cache_eviction_without_reauditing(job_settings,monkeypatch):
+    settings=job_settings;first,_,_=await queued(settings)
+    assert (await jobs.work(settings,first))['state']=='completed'
+    before=rows(settings);old=before['research_job_assignment'][0]
+    for record in old['catalog']['records']:
+        for item in [record['raw'],*record['derived']]:(settings.data_dir/item['relative_path']).unlink()
+    second=await distinct_job(settings)
+    monkeypatch.setattr(jobs,'audit_input',forbidden)
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.info.dbname=='peritus_test'
+        conn.execute(f'GRANT USAGE ON SCHEMA public TO {ROLE}');install_grants(conn,'peritus_evaluator')
+    connect=psycopg.AsyncConnection.connect
+    async def restricted(*args,**kwargs):
+        connection=await connect(*args,**kwargs)
+        await connection.execute(f'SET ROLE {ROLE}');await connection.commit()
+        return connection
+    with monkeypatch.context() as permissions:
+        permissions.setattr(psycopg.AsyncConnection,'connect',restricted)
+        assert (await jobs.work(settings,second))['state']=='completed'
+    after=rows(settings);new=next(row for row in after['research_job_assignment'] if row['job_id']==second)
+    assert new['dataset_hash']==old['dataset_hash'] and new['inputs']['rounds.jsonl.gz']==old['inputs']['rounds.jsonl.gz']
+    assert next(row for row in after['research_run_job'] if row['id']==second)['attempt']==1
+    assert next(row for row in after['research_run_job'] if row['id']==first)==before['research_run_job'][0]
+    assert len(after['strategy_trial'])==2
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        receipt=conn.execute("SELECT text FROM research_note WHERE text LIKE '%verified_original_input_reuse_v1%'").fetchone()
+        data=json.loads(receipt['text'])
+        assert data['original_job_id']==str(first) and data['job_id']==str(second)
+        assert data['native_dependencies_unchanged'] and not data['financial_acceptance'] and not data['new_observations']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change',['additional_round','native_source'])
+async def test_cached_packet_cannot_replace_changed_observations_or_native_auditor(job_settings,monkeypatch,tmp_path,change):
+    settings=job_settings;first,_,batch=await queued(settings)
+    assert (await jobs.work(settings,first))['state']=='completed'
+    original=rows(settings)['research_job_assignment'][0]
+    if change=='additional_round':await add_native(settings,{'begins_at':batch['starts_at']+timedelta(minutes=2)})
+    else:
+        from test_frozen_source import project_copy
+        project=project_copy(tmp_path/'changed-runtime');(project/'.venv').symlink_to(Path.cwd()/'.venv',target_is_directory=True)
+        native=project/'src/peritus/data/solana.py';native.write_text(native.read_text()+'\n# Labeled changed native auditor fixture.\n')
+        settings=settings.model_copy(update={'config_file':project/'config/application.toml'})
+    for record in original['catalog']['records']:
+        for item in [record['raw'],*record['derived']]:(settings.data_dir/item['relative_path']).unlink()
+    second=await distinct_job(settings)
+    result=await jobs.work(settings,second)
+    assert result['reason']=='original_input_cache_unavailable'
+    after=rows(settings);job=next(row for row in after['research_run_job'] if row['id']==second)
+    assert job['attempt']==0 and job['state']=='queued' and len(after['research_job_result'])==1
+
+
+@pytest.mark.asyncio
+async def test_packet_verification_yields_to_supervision_and_releases_catalog_before_manifest(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    entered=asyncio.Event();proceed=asyncio.Event();assignments=[]
+    original_assignment=jobs.original_assignment;isolated=jobs.run.isolated
+    async def assigned(*args,**kwargs):
+        value=await original_assignment(*args,**kwargs);assignments.append(value);return value
+    async def slow_verification(*args,**kwargs):
+        assert assignments and all('catalog' not in row for row in assignments)
+        entered.set()
+        await asyncio.wait_for(proceed.wait(),3)
+        return await isolated(*args,**kwargs)
+    monkeypatch.setattr(jobs,'original_assignment',assigned)
+    monkeypatch.setattr(jobs.run,'isolated',slow_verification)
+    task=asyncio.create_task(jobs.work(settings,identity))
+    try:
+        await asyncio.wait_for(entered.wait(),3)
+        await asyncio.sleep(.05)
+    finally:proceed.set()
+    result=await task
+    assert result['state']=='completed'
+    stored=rows(settings)
+    assert stored['research_run_job'][0]['attempt']==1
+    assert stored['research_job_assignment'][0]['catalog']['records']
+    assert len(stored['strategy_trial'])==1
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('fault',['source','input','sealed_output'])
 async def test_corrupt_original_source_input_or_sealed_output_never_refreshes_or_recomputes(job_settings,monkeypatch,fault):
@@ -271,21 +381,31 @@ async def test_guard_connection_loss_during_original_input_audit_stops_thread_wi
 
 
 @pytest.mark.asyncio
-async def test_actual_compute_child_is_killed_on_guard_backend_loss_before_publication(job_settings,monkeypatch,tmp_path):
+@pytest.mark.parametrize('phase',['packet','replay'])
+async def test_actual_compute_child_is_killed_on_guard_backend_loss_before_publication(job_settings,monkeypatch,tmp_path,phase):
     from test_frozen_source import project_copy
     project=project_copy(tmp_path/'runtime');(project/'.venv').symlink_to(Path.cwd()/'.venv',target_is_directory=True)
     engine=project/'src/peritus/engine/replay.py';engine.write_text('import time\ntime.sleep(5)\n'+engine.read_text())
     settings=job_settings.model_copy(update={'config_file':project/'config/application.toml'})
     identity,_,_=await queued(settings);entered=asyncio.Event();children=[];spawn=asyncio.create_subprocess_exec
     async def watched_spawn(*args,**kwargs):
-        process=await spawn(*args,**kwargs);children.append(process);entered.set();return process
+        process=await spawn(*args,**kwargs);children.append(process)
+        if ('peritus.research.packet' if phase=='packet' else 'peritus.engine.replay') in args:entered.set()
+        return process
     monkeypatch.setattr(jobs.run.asyncio,'create_subprocess_exec',watched_spawn)
-    task=asyncio.create_task(jobs.work(settings,identity));await asyncio.wait_for(entered.wait(),3)
-    terminate_guard(settings)
-    with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(task,3)
+    task=asyncio.create_task(jobs.work(settings,identity))
+    try:
+        await asyncio.wait_for(entered.wait(),10)
+        terminate_guard(settings)
+        with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(task,3)
+    finally:
+        if not task.done():task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
     stored=rows(settings)
-    assert len(children)==1 and children[0].returncode is not None
-    assert stored['research_run_job'][0]['state']=='running' and stored['research_run'][0]['state']=='running'
+    assert len(children)==(1 if phase=='packet' else 2) and all(child.returncode is not None for child in children)
+    assert stored['research_run_job'][0]['state']=='running'
+    assert bool(stored['research_run'])==(phase=='replay')
+    if phase=='replay':assert stored['research_run'][0]['state']=='running'
     assert not stored['research_job_result'] and not stored['research_artifact']
     async with singleton(settings.database_dsn) as guard:assert guard is not None
 
@@ -301,9 +421,14 @@ async def test_publication_backend_loss_rolls_back_all_artifacts_and_reuses_seal
         return value
     with monkeypatch.context() as patch:
         patch.setattr(psycopg.AsyncConnection,'execute',interrupted)
-        task=asyncio.create_task(jobs.work(settings,identity));await asyncio.wait_for(entered.wait(),3)
-        terminate_guard(settings)
-        with pytest.raises((asyncio.CancelledError,psycopg.OperationalError)):await asyncio.wait_for(task,3)
+        task=asyncio.create_task(jobs.work(settings,identity))
+        try:
+            await asyncio.wait_for(entered.wait(),10)
+            terminate_guard(settings)
+            with pytest.raises((asyncio.CancelledError,psycopg.OperationalError)):await asyncio.wait_for(task,3)
+        finally:
+            if not task.done():task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
     stored=rows(settings)
     assert stored['research_run_job'][0]['state']=='running' and stored['research_run'][0]['state']=='running'
     assert len(stored['research_job_result'])==1 and not stored['research_artifact']

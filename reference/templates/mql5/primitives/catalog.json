@@ -1,0 +1,112 @@
+{
+  "version": 7,
+  "description": "Approved one-file MQL5 helper primitives for Tiro strategy generation. Generated EAs copy these helpers into the .mq5 source instead of including external files.",
+  "principles": [
+    "Keep alpha-specific logic in GetBackboneSignal, PassesFilters, and small strategy-specific helpers.",
+    "Keep execution, exposure, time, and risk mechanics canonical unless a future catalog entry explicitly adds a variant.",
+    "Generated strategies remain one-file artifacts for review and MT5 compilation."
+  ],
+  "primitive_files": [
+    {
+      "id": "core_helpers",
+      "path": "core_helpers.mq5",
+      "category": "core",
+      "function_names": [
+        "IsNewBar",
+        "HasStrategyExposure",
+        "CloseStrategyPositionsAndOrders",
+        "CloseStrategyPositions",
+        "DeleteStrategyOrders",
+        "MinimumOrderDistance",
+        "NormalizePriceDown",
+        "NormalizePriceUp",
+        "ExecuteBuyMarket",
+        "ExecuteSellMarket",
+        "ExecuteBuyStop",
+        "ExecuteSellStop",
+        "ExecuteBuyLimit",
+        "ExecuteSellLimit",
+        "CalculateLotsByRisk",
+        "CurrentServerMinutes",
+        "IsServerTimeAtOrAfter",
+        "IsServerTimeInWindow",
+        "IsSafeBrokerEntryTime",
+        "ServerDayStart",
+        "ReadLatestCompletedServerSessionRange",
+        "ShouldRunDailySchedule"
+      ],
+      "required_function_names": [
+        "IsNewBar",
+        "CalculateLotsByRisk"
+      ],
+      "preferred_for": [
+        "new-bar gating",
+        "exposure checks",
+        "closing positions and pending orders",
+        "tick-size-normalized market, stop, and limit execution with broker minimum-distance checks",
+        "risk-based lot sizing",
+        "server-time schedule checks",
+        "broker-reported trading-session entry buffers",
+        "completed server-session high/low range construction without current-bar or off-by-one leakage"
+      ],
+      "notes": [
+        "CalculateLotsByRisk intentionally floors a valid normalized result to SYMBOL_VOLUME_MIN; preserve this standard behavior and do not treat it as an arbitrary fixed-lot fallback.",
+        "MinimumOrderDistance uses only SYMBOL_TRADE_STOPS_LEVEL times SYMBOL_POINT; a broker-reported zero remains zero and must not be replaced by an invented spread multiplier.",
+        "IsServerTimeInWindow uses a half-open interval: the start minute is included, the end minute is excluded, overnight windows are supported, and equal endpoints produce an empty window.",
+        "IsSafeBrokerEntryTime applies a fixed 20-minute buffer after each broker-reported session open and before each close. It is an entry-safety guard, not an exit gate or an optional alpha filter.",
+        "ReadLatestCompletedServerSessionRange treats the end minute as inclusive, excludes the forming bar, handles overnight windows, and skips non-trading calendar days."
+      ]
+    },
+    {
+      "id": "trade_transaction_hygiene",
+      "path": "trade_transaction_hygiene.mq5",
+      "category": "execution_hygiene",
+      "function_names": [
+        "OnTradeTransaction"
+      ],
+      "preferred_for": [
+        "cancel opposite pending orders immediately after a pending order fills"
+      ],
+      "notes": [
+        "Use TRADE_TRANSACTION_DEAL_ADD for fills.",
+        "Use HistoryOrderGetInteger/String with trans.order to inspect the originating order."
+      ]
+    },
+    {
+      "id": "indicator_helpers",
+      "path": "indicator_helpers.mq5",
+      "category": "indicator_reads",
+      "function_names": [
+        "ReadIndicatorValue"
+      ],
+      "preferred_for": [
+        "canonical one-value completed-bar indicator reads"
+      ],
+      "notes": [
+        "The shift argument selects the source bar and must be at least 1; values[0] is only the destination slot for that requested value."
+      ]
+    }
+  ],
+  "discouraged_aliases": [
+    {
+      "pattern": "\\bHasOpenPosition\\s*\\(",
+      "preferred": "HasStrategyExposure",
+      "reason": "Exposure checks should include both positions and pending orders when the strategy uses pending orders."
+    },
+    {
+      "pattern": "\\b(?:CalculateLotSize|CalculateLots|LotsByRisk|LotSizeByRisk)\\s*\\(",
+      "preferred": "CalculateLotsByRisk",
+      "reason": "Risk sizing should use the canonical stop-loss-distance helper."
+    },
+    {
+      "pattern": "\\b(?:CloseAllPositions|CloseOpenPositions)\\s*\\(",
+      "preferred": "CloseStrategyPositions",
+      "reason": "Close helpers must filter by _Symbol, Magic, and StrategyComment."
+    },
+    {
+      "pattern": "\\b(?:DeletePendingOrders|CancelPendingOrders)\\s*\\(",
+      "preferred": "DeleteStrategyOrders",
+      "reason": "Order deletion helpers must filter by _Symbol, Magic, and StrategyComment."
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "default": {
+    "broker": "IC Markets",
+    "account_type": "Raw",
+    "server_time": "GMT+2/GMT+3",
+    "time_function": "TimeTradeServer",
+    "execution_assumptions": {
+      "commission": true,
+      "swap": true,
+      "spread_profile": "low_spread_for_most_supported_assets"
+    },
+    "strategy_data_policy": {
+      "allowed_data": ["broker_price_series", "broker_time_series"],
+      "forbidden_data": [
+        "volume",
+        "tick_volume",
+        "real_volume",
+        "external_data",
+        "machine_learning_signals",
+        "news_feeds",
+        "sentiment_feeds",
+        "economic_calendar_feeds",
+        "custom_web_api_inputs"
+      ]
+    }
+  }
+}

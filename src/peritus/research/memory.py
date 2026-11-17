@@ -23,11 +23,14 @@ async def retrieve(conn,query,limit,*,note_id=None):
     # Text remains literal data. Bound both query terms and each result set;
     # no vector index, model-generated SQL or private financial join is needed.
     patterns=['%'+term+'%' for term in query.split()[:8]]
+    from peritus.research.ideation import diverse,source_group
+    candidates=min(40,limit*4)
     ideas=await (await conn.execute('''SELECT id AS idea_id,title,feature_family,universe,mechanism_key,
       left(mechanism,600) AS mechanism,left(falsifier,400) AS falsifier,created_at
       FROM alpha_idea WHERE title ILIKE ANY(%s) OR mechanism ILIKE ANY(%s)
         OR feature_family ILIKE ANY(%s) OR falsifier ILIKE ANY(%s)
-      ORDER BY created_at DESC,id LIMIT %s''',(patterns,patterns,patterns,patterns,limit))).fetchall()
+      ORDER BY created_at DESC,id LIMIT %s''',(patterns,patterns,patterns,patterns,candidates))).fetchall()
+    ideas=diverse(ideas,limit,lambda row:row['feature_family'])
     ids=[r['idea_id'] for r in ideas]
     notes=await (await conn.execute('''SELECT n.id AS note_id,n.idea_id,n.variant_id,n.run_id,n.kind,
       left(n.text,1000) AS text,length(n.text)>1000 AS truncated,n.created_at,n.tool_call_id,
@@ -36,8 +39,9 @@ async def retrieve(conn,query,limit,*,note_id=None):
         OR (n.id=%s AND n.kind='hypothesis_card')) AND (n.run_id IS NULL OR EXISTS(
         SELECT FROM research_run r WHERE r.id=n.run_id AND r.state='completed'
           AND r.kind IN ('factor_screen','portfolio_replay','replay_study')))
-      ORDER BY (n.kind='hypothesis_card') DESC,n.created_at DESC,n.id LIMIT %s''',
-      (note_id,ids,patterns,note_id,limit))).fetchall()
+      ORDER BY row_number() OVER (PARTITION BY n.idea_id,n.kind ORDER BY n.created_at DESC,n.id),n.created_at DESC,n.id LIMIT %s''',
+      (note_id,ids,patterns,note_id,candidates))).fetchall()
+    notes=diverse(notes,limit,lambda row:(row['idea_id'],row['kind']))
     # Only original public development reports. A result reference is not a
     # claim of net success, repeatability or qualification; retain its outcome.
     runs=await (await conn.execute('''SELECT r.id AS run_id,r.variant_id,v.idea_id,r.batch_id,r.kind,r.state,r.outcome,
@@ -46,20 +50,25 @@ async def retrieve(conn,query,limit,*,note_id=None):
       JOIN alpha_idea i ON i.id=v.idea_id JOIN research_artifact a ON a.run_id=r.id AND a.name='report.json'
       WHERE r.state='completed' AND r.kind IN ('factor_screen','portfolio_replay','replay_study')
         AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
-      ORDER BY r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,limit))).fetchall()
+      ORDER BY row_number() OVER (PARTITION BY v.idea_id ORDER BY r.finished_at DESC,r.id),r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,candidates))).fetchall()
+    runs=diverse(runs,limit,lambda row:row['idea_id'])
     failures=await (await conn.execute('''SELECT r.id AS run_id,v.idea_id,r.variant_id,r.batch_id,r.kind,r.state,
       r.config_hash,r.source_hash,r.dataset_hash,left(r.error_type,100) AS error_type,r.finished_at
       FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id JOIN alpha_idea i ON i.id=v.idea_id
       WHERE r.state='technical_failure' AND r.kind IN ('factor_screen','portfolio_replay','replay_study')
         AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
-      ORDER BY r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,limit))).fetchall()
+      ORDER BY row_number() OVER (PARTITION BY v.idea_id ORDER BY r.finished_at DESC,r.id),r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,candidates))).fetchall()
+    failures=diverse(failures,limit,lambda row:row['idea_id'])
     sources=await (await conn.execute('''SELECT id AS source_id,url,title,left(claim,400) AS claim,
       sha256,retrieved_at,left(excerpt,600) AS excerpt,octet_length(content)>600 AS truncated
       FROM research_source_reference WHERE title ILIKE ANY(%s) OR claim ILIKE ANY(%s) OR excerpt ILIKE ANY(%s)
-      ORDER BY retrieved_at DESC,id LIMIT %s''',(patterns,patterns,patterns,limit))).fetchall()
+      ORDER BY retrieved_at DESC,id LIMIT %s''',(patterns,patterns,patterns,candidates))).fetchall()
+    sources=diverse(sources,limit,source_group)
     return {'query':query,'ideas':ideas,'notes':notes,'development_evidence':runs,'technical_failures':failures,'sources':sources,
         'scope':'shared_untrusted_research_memory','notes_and_sources_are_claims':True,
-        'technical_failure_is_not_a_predictiveness_verdict':True,'private_periods_disclosed':False,'experiment_admission':False}
+        'technical_failure_is_not_a_predictiveness_verdict':True,'private_periods_disclosed':False,'experiment_admission':False,
+        'retrieval_policy':'bounded round-robin across owners/note kinds/source domains; spare capacity filled',
+        'retrieval_diversity_is_not_semantic_novelty':True}
 
 
 async def receipt(conn,identity,graph_task_id):
@@ -115,10 +124,12 @@ async def card_receipt(conn,memory_id,note_id,graph_task_id):
 
 async def read_card(conn,request,graph_task_id):
     row,body,original=await card_receipt(conn,request.memory_call_id,request.note_id,graph_task_id)
+    from peritus.research.discovery import input_review
     return {'note_id':row['id'],'card_hash':hashlib.sha256(row['text'].encode()).hexdigest(),
         'original_tool_call_id':row['tool_call_id'],'created_at':row['created_at'],'card':body,
         'memory_call_id':str(request.memory_call_id),'memory_result_hash':original['result_hash'],
-        'scope':'original_untrusted_hypothesis_card','experiment_admission':False,'qualification_eligible':False}
+        'scope':'original_untrusted_hypothesis_card','experiment_admission':False,'qualification_eligible':False,
+        'input_review':input_review(body['hypothesis'])}
 
 
 async def propose(conn,settings,call_id,request,idea_scope,graph_task_id):
@@ -133,6 +144,9 @@ async def propose(conn,settings,call_id,request,idea_scope,graph_task_id):
         raise ValueError('Cited sources must be retrieved before proposing a test')
     owner=idea_scope or request.card.closest_ideas[0]
     evidence={'sources':[],'development':[],'operator_idea':None}
+    if request.card.invention:
+        from peritus.research.ideation import original_selection
+        evidence['invention']=await original_selection(conn,request.card,graph_task_id,idea_scope)
     for identity in request.card.source_ids:
         source=await (await conn.execute('SELECT id,url,title,sha256,content,retrieved_at FROM research_source_reference WHERE id=%s',(identity,))).fetchone()
         if source is None or hashlib.sha256(bytes(source['content'])).hexdigest()!=source['sha256']:

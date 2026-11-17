@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "tiro-tools": {
+      "command": "C:/Program Files/nodejs/node.exe",
+      "args": [
+        "C:/Users/Administrator/Desktop/Tiro/openclaw/plugins/tiro-tools/server.mjs"
+      ],
+      "env": {
+        "TIRO_DOTENV_PATH": "C:/Users/Administrator/Desktop/Tiro/.env",
+        "TIRO_WORKSPACE_ROOT": "C:/Users/Administrator/Desktop/Tiro",
+        "TIRO_LOCAL_WORK_ROOT": "C:/Users/Administrator/Desktop/Tiro/local_work"
+      }
+    }
+  },
+  "models": {
+    "reasoning": "deepseek-v4-pro",
+    "routine": "deepseek-v4-flash"
+  },
+  "logging": {
+    "tool_log_path": "C:/Users/Administrator/Desktop/Tiro/local_work/logs/tool_calls.jsonl"
+  }
+}

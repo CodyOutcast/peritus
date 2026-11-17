@@ -257,6 +257,14 @@ class ModelRouter:
             try:
                 disabled = set()
                 correction=await model_repair.read(self.pool,task_id)
+                # A length-truncated reply is charged but never parsed. Resume
+                # only the remaining original route slots, with a fresh concise
+                # request and no truncated text or private reasoning in context.
+                async with self.pool.connection() as conn:
+                    limited=await (await conn.execute("""SELECT EXISTS(SELECT FROM llm_request
+                        WHERE task_id=%s AND validation_state='incomplete'
+                          AND usage->>'finish_reason'='length') AS value""",(task_id,))).fetchone()
+                length_limited=limited['value']
                 if correction is not None:
                     correction_messages=contract.repair_messages(messages,correction['error_codes'])
                     if correction['contract_hash']!=contract.identity or correction['prompt_hash']!=model_repair.digest(correction_messages):
@@ -275,6 +283,11 @@ class ModelRouter:
                         disabled.add(provider)
                         continue
                     selected_messages=correction_messages if correction is not None else contract.messages(messages)
+                    if length_limited and correction is None:
+                        selected_messages=[*selected_messages,{'role':'system','content':
+                            'The previous response reached its output limit. Return one concise JSON object '
+                            'matching the required schema. Choose one next action, keep explanations brief, '
+                            'and omit repeated evidence. Do not reproduce or continue the previous response.'}]
                     body = request_body(self.settings,provider,profile,selected_messages,max_tokens)
                     await admission_check()
                     identity = await self.reserve(provider,profile,body,task_id,route_slot=attempt+1)
@@ -330,7 +343,15 @@ class ModelRouter:
                         await self.finish(identity,'completed',usage,cost,response_hash=response.sha256,validation_state='envelope_invalid')
                         raise LLMError("Model returned no completion") from None
                     if choice.get("finish_reason") != "stop":
-                        await self.finish(identity,'completed',usage,cost,response_hash=response.sha256,validation_state='incomplete')
+                        retry=choice.get('finish_reason')=='length' and correction is None and attempt<len(providers)-1
+                        delay=min(2**attempt,8)+random.random() if retry else None
+                        if choice.get('finish_reason')=='length':usage={**usage,'finish_reason':'length'}
+                        await self.finish(identity,'completed',usage,cost,response_hash=response.sha256,validation_state='incomplete',
+                            retry_after_until=datetime.now(timezone.utc)+timedelta(seconds=delay) if retry else None)
+                        if retry:
+                            length_limited=True
+                            await asyncio.sleep(delay)
+                            continue
                         raise LLMError("Model response incomplete; no candidate advancement")
                     message=choice.get('message')
                     if (not isinstance(message,dict) or 'content' not in message

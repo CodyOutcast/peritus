@@ -1,0 +1,85 @@
+"""Verify one assigned packet in the existing network-free compute sandbox.
+
+Only a small verified manifest projection crosses back to the supervisor. The
+complete original manifest, proofs and hashes remain untouched on disk.
+"""
+from pathlib import Path
+import sys
+
+from peritus.research.files import checksum,write_json
+
+
+def reuse_plan(input_dir):
+    """Compare two immutable catalogs and native dependencies, without bulk I/O."""
+    from peritus.research.jobs import read_json,digest,CATALOG_LIMIT
+    from peritus.research.source import bundle_hashes
+    from peritus.research.evaluate import audit_paths
+    root=Path(input_dir);request=read_json(root/'reuse.json');fingerprints=[];proof_hash=None
+    for label in ('current','original'):
+        meta=request[label];catalog=read_json(root/(label+'-catalog.json'),CATALOG_LIMIT)
+        if (digest(catalog)!=meta['catalog_hash'] or catalog['job_id']!=meta['id']
+            or catalog['source_hash']!=meta['source_hash'] or catalog['config_hash']!=meta['config_hash']
+            or catalog['period']!='development'):raise ValueError('Reuse catalog identity rejected')
+        if label=='original':
+            proof_hash=digest([a for row in catalog['records'] for a in [row['raw'],*row['derived']]])
+        fingerprints.append(digest({k:v for k,v in catalog.items() if k not in ('job_id','source_hash','config_hash')}))
+        del catalog
+    if fingerprints[0]!=fingerprints[1]:return None
+    old=bundle_hashes(root/'original/source.tar.gz',request['original']['source_hash'],root/'runtime')
+    new=bundle_hashes(root/'current-source.tar.gz',request['current']['source_hash'],root/'runtime')
+    names={str(p.relative_to('/code')) for p in audit_paths(Path('/code'))}|{
+        'src/peritus/operations/integrity.py','src/peritus/engine/amm.py','pyproject.toml','uv.lock'}
+    if any(old.get(name)!=new.get(name) or name not in old for name in names):return None
+    return {'scope_hash':fingerprints[0],'proof_hash':proof_hash,
+        'original_job_id':request['original']['id'],'original_dataset_hash':request['original']['dataset_hash'],
+        'original_source_hash':request['original']['source_hash'],'current_source_hash':request['current']['source_hash']}
+
+
+def reuse(input_dir,output_dir):
+    from peritus.research.jobs import read_json,verify_input,digest
+    from peritus.research.spec import ReplaySpec,StudySpec
+    root=Path(input_dir);request=read_json(root/'reuse.json');plan=reuse_plan(root)
+    if plan is None:
+        write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'incompatible'});return
+    if request.get('plan_only'):
+        write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'compatible','receipt':plan});return
+    configuration=read_json(root/'original/spec.json')
+    model={'portfolio_replay':ReplaySpec,'replay_study':StudySpec}[configuration['kind']]
+    spec=model.model_validate(configuration)
+    if spec.digest!=request['original']['config_hash']:raise ValueError('Original cached configuration rejected')
+    manifest,_=verify_input(root/'original',request['original'],spec,
+        request['original']['inputs'],request['original']['dataset_hash'])
+    if (manifest.get('schema_version')!=2 or manifest.get('scope')!='development_observed_cohort'
+        or digest(manifest['sources'])!=plan['proof_hash']):raise ValueError('Reuse native provenance rejected')
+    manifest['source_hash']=request['current']['source_hash'];manifest.pop('dataset_hash')
+    manifest['dataset_hash']=digest(manifest)
+    write_json(Path(output_dir)/'manifest.json',manifest)
+    write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'verified',
+        'receipt':plan|{'dataset_hash':manifest['dataset_hash'],'rounds_sha256':manifest['rounds_sha256']}})
+
+
+def inspect(input_dir,output_dir):
+    from peritus.research.jobs import read_json,verify_input
+    from peritus.research.spec import ReplaySpec,StudySpec
+    from peritus.research.revalidation_spec import RevalidationSpec
+    original=Path(input_dir)
+    configuration=read_json(original/'spec.json')
+    model=(RevalidationSpec if configuration.get('version')=='fixed_library_revalidation_v1' else
+        {'portfolio_replay':ReplaySpec,'replay_study':StudySpec}[configuration['kind']])
+    spec=model.model_validate(configuration)
+    manifest,metadata=verify_input(original,{'source_hash':checksum(original/'source.tar.gz')},spec,None,None)
+    # sources are already part of the checked dataset identity. Report/gate
+    # validation uses acceptance and identities, not a second copy of proofs.
+    # The fixed-rule historical reader recomputes its shared-input hash from
+    # every proof. Preserve that original reader contract and full manifest.
+    if not isinstance(spec,RevalidationSpec):manifest.pop('sources',None)
+    write_json(Path(output_dir)/'packet.json',{'version':'verified_job_packet_v1',
+        'manifest':manifest,'metadata':metadata,'configuration':configuration})
+
+
+if __name__=='__main__':
+    try:
+        if (Path(sys.argv[1])/'reuse.json').is_file():reuse(sys.argv[1],sys.argv[2])
+        else:inspect(sys.argv[1],sys.argv[2])
+    except (ValueError,KeyError):
+        write_json(Path(sys.argv[2])/'packet.json',{'version':'verified_job_packet_v1','state':'invalid_evidence'})

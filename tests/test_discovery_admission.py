@@ -69,6 +69,7 @@ async def test_serial_worker_connects_grounded_prediction_actual_inputs_and_one_
         proposed=await tools.call(pool,settings,uuid.uuid4(),request(note,retrieval))
     create=asyncio.create_subprocess_exec
     async def declared_before_child(*args,**kwargs):
+        if 'peritus.research.packet' in args:return await create(*args,**kwargs)
         with psycopg.connect(settings.database_dsn) as conn:
             assert conn.execute("SELECT count(*) FROM research_tool_call WHERE action='bind_experiment_plan'").fetchone()==(1,)
         return await create(*args,**kwargs)
@@ -263,7 +264,10 @@ async def test_crash_after_grounded_plan_recovers_original_job_before_any_new_ad
         note,memory=await original_card(pool,settings)
         for top in (3,4):await tools.call(pool,settings,uuid.uuid4(),request(note,memory,
             parameters={'feature':'steady_return_fraction','lookback_minutes':15,'horizon_minutes':15,'top_n':top}))
-    async def interrupted(*args,**kwargs):raise RuntimeError('Labeled crash after grounded plan before child')
+    create=asyncio.create_subprocess_exec
+    async def interrupted(*args,**kwargs):
+        if 'peritus.research.packet' in args:return await create(*args,**kwargs)
+        raise RuntimeError('Labeled crash after grounded plan before child')
     with monkeypatch.context() as patch:
         patch.setattr(asyncio,'create_subprocess_exec',interrupted)
         with pytest.raises(RuntimeError,match='Labeled crash'):await jobs.work(settings,scheduled=True)

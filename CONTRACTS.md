@@ -104,7 +104,11 @@ published development facts, related hypotheses and labelled technical failures;
 private/sealed evaluation inputs are excluded. Source text and notes remain
 untrusted claims, and hidden model reasoning is not dashboard evidence.
 
-Memory search prioritizes hypothesis cards ahead of ordinary notes. An optional
+Memory search overfetches at most forty candidates per collection, interleaves
+owners and note kinds, and balances source domains. It fills spare capacity when
+only one group exists; this is retrieval diversity, not semantic novelty or a
+family exclusion. Technical failures remain separate from completed development
+evidence. An optional
 `note_id` retrieves an exact older card within the existing bounded result set;
 the subsequent full read still requires its original same-task memory receipt.
 Compacted replies retain receipt membership. The graph retains its last two
@@ -133,6 +137,37 @@ conservatively reuse duplicates. Ambiguous overlap needs review; names, retries,
 source changes and paraphrases cannot reset lineage or allowance. Only reviewed
 primitives and actual available native inputs enter a frozen experiment plan;
 models cannot supply executable code or unrestricted expressions.
+
+New contexts include `idea_generation` (`mechanism_first_v1`). Its durable ordinal
+continues from the previous admitted manifest, alternating open and retained-source
+invention. The first original model slot uses the strict `strategy_drafts`
+contract at the existing research profile. An explicit prompt projection excludes
+recipes, baseline parameters, past cards, rankings and outcomes. Zero to three
+drafts and their selection are retained through stable `draft/N` and
+`draft/manifest` logical IDs in existing `finding` notes. Empty and interrupted
+allocations remain accounted for, and the ordinary backlog revision still owns
+new paid-work admission. No new queue, schema, service, privilege or provider is
+required. A fifty-allocation review marker is advisory.
+
+Drafts carry a competing explanation and discriminating test. A card's optional
+`invention` link binds the original note/hash and exact causal declarations;
+mechanism, prediction, falsifier, horizon, input names and source references must
+match. Another task can reuse an original unformalized draft only after its
+current-task `read_notes` receipt contains the exact full note. A core hash is
+only normalized text, not a semantic classifier or fresh lineage. Historical
+cards retain their original serialized shape when the link is absent.
+The optional `read_notes.note_id` filter retrieves an exact same-owner note after
+keyword/title churn; omission preserves the historical request shape and hash.
+
+Card creation continues within the same eight decisions. The coordinator retrieves
+the exact newly stored card, retains its receipt membership and working body, and
+can next propose its experiment. Original input-name diagnostics grant no data
+acceptance. `blocked_evidence` proposals return immediate bounded correction
+feedback, while genuine queued proposals still yield to trusted serial admission.
+Repeated immutable reads use a task-bounded history; the unchanged repeated
+refusal rule and original technical-deferral limits remain intact. Old admitted
+checkpoint contexts without `idea_generation` retain their original tool-decision
+entry path; source admission and operation-contract identity are never bypassed.
 
 One bounded persistent queue normally schedules two worthwhile new-hypothesis
 experiments before one justified improvement. Improvements need repeatable

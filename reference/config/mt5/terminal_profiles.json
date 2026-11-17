@@ -1,0 +1,12 @@
+{
+  "profiles": [
+    {
+      "id": "mt5-portable-01",
+      "terminal_path": "C:/MT5Pool/mt5-01/terminal64.exe",
+      "data_path": "C:/MT5Pool/mt5-01",
+      "launch_mode": "scheduled_interactive",
+      "run_as_user": "Administrator",
+      "max_concurrent_jobs": 1
+    }
+  ]
+}

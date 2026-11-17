@@ -264,7 +264,9 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
         rows=await (await conn.execute('''SELECT id AS note_id,idea_id,variant_id,run_id,kind,text,created_at FROM research_note
             WHERE idea_id=%s AND text ILIKE %s AND (%s::uuid IS NULL OR variant_id=%s)
               AND (%s::text IS NULL OR kind=%s)
-            ORDER BY created_at DESC,id LIMIT %s''',(request.idea_id,'%'+request.query+'%',request.variant_id,request.variant_id,request.kind,request.kind,request.limit))).fetchall()
+              AND (%s::uuid IS NULL OR id=%s)
+            ORDER BY created_at DESC,id LIMIT %s''',(request.idea_id,'%'+request.query+'%',request.variant_id,request.variant_id,
+                request.kind,request.kind,request.note_id,request.note_id,request.limit))).fetchall()
         return {'notes':rows,'scope':'untrusted_research_notes'}
     if action=='propose_advancement':
         row,value,report_hash=await report(conn,settings,request.run_id)

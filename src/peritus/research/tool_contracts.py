@@ -10,6 +10,7 @@ from pydantic import BaseModel,ConfigDict,Field,TypeAdapter,model_validator,mode
 class Request(BaseModel):
     model_config=ConfigDict(extra='forbid',frozen=True,strict=True)
 
+PlanningHorizon=Literal[5,10,15,20,30,60]
 
 class Catalog(Request):
     action:Literal['search_catalog']
@@ -53,6 +54,12 @@ class CausalInput(Request):
     available_before_decision:str=Field(min_length=10,max_length=240)
 
 
+class DraftSelection(Request):
+    draft_note_id:UUID
+    selection_reason:str=Field(min_length=20,max_length=500)
+    material_difference:str=Field(min_length=20,max_length=500)
+
+
 class HypothesisCard(Request):
     version:Literal['research_hypothesis_v1']='research_hypothesis_v1'
     title:str=Field(min_length=5,max_length=120)
@@ -69,6 +76,7 @@ class HypothesisCard(Request):
     development_run_ids:list[UUID]=Field(default_factory=list,max_length=2)
     operator_idea_id:UUID|None=None
     limitations:str=Field(min_length=10,max_length=600)
+    invention:DraftSelection|None=Field(default=None,exclude_if=lambda value:value is None)
 
     @model_validator(mode='after')
     def evidence(self):
@@ -151,7 +159,7 @@ class RegisterCandidate(Request):
 class ExperimentParameters(Parameters):
     feature:Literal['momentum','residual_momentum','price_reversal','steady_return_fraction']
     lookback_minutes:Literal[5,10,15,20,30,60,120,240]
-    horizon_minutes:Literal[5,10,15,20,30,60]
+    horizon_minutes:PlanningHorizon
 
 
 class ProposeExperiment(Request):
@@ -215,6 +223,7 @@ class ReadNotes(Request):
     query:str=Field(default='',max_length=120)
     variant_id:UUID|None=None
     kind:Literal['hypothesis','finding','falsifier','limitation','source_review']|None=None
+    note_id:UUID|None=Field(default=None,exclude_if=lambda value:value is None)
 
     @model_serializer(mode='wrap')
     def original_optional_shape(self,handler):

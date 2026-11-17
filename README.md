@@ -4,11 +4,20 @@ Peritus is a private Solana research lab for long-only, post-graduation canonica
 PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Last recorded status, 12 November 2026:** research is manually enabled under an
-explicit historical-data exception. The first full replay completed with
-insufficient evidence; its result and consumed trials remain permanent.
+**Last recorded status, 17 November 2026:** research is manually enabled under an
+explicit historical-data exception. The mechanism-first creation workflow is
+deployed. Two live cycles completed with preserved drafts/cards and explicit
+source-review limitations; no new replay or trial resulted. Observation found and
+corrected a selected-draft prompt issue; the corrected cycle took four decisions.
+Original exhausted jobs, charges and the first full replay's insufficient-evidence
+result remain permanent. Missing cache waits before consuming an execution attempt.
 Execution is disabled and authorized capital is zero. See
 [IMPLEMENTATION.md](IMPLEMENTATION.md) for evidence and limitations.
+
+The deployed strategy-creation update adds independent mechanism invention before
+evidence grounding, preserved drafts and less repetitive retrieval. See
+[the research workflow](framework.md#7-evidence-grounded-research-loop) and the
+dated observation in IMPLEMENTATION.md.
 
 The private dashboard is **https://43.156.23.137**: Overview, Research and Account
 (`/performance`). Collection, archives, backups, integrity, retention and health

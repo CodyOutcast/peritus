@@ -50,7 +50,9 @@ def test_inference_contract_rejects_routes_paths_arbitrary_schemas_privileged_ro
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('contract,profile,content',[('tool_decision','routine',DECISION),
-    ('tool_decision','research',DECISION),('research_review','review',REVIEW)])
+    ('tool_decision','research',DECISION),('research_review','review',REVIEW),
+    ('strategy_drafts','research',{'hypotheses':[],'selected_index':None,'selection_reason':'',
+        'no_idea_reason':'No coherent new causal hypothesis can be justified in this labeled fixture.'})])
 async def test_real_local_interface_returns_only_strict_untrusted_proposal_and_audit_identity(settings,address,contract,profile,content):
     settings=configured(settings);posts=[]
     def respond(http):

@@ -32,6 +32,13 @@ def signal_definition(configuration):
     return {name:configuration.get(name) for name in SIGNAL_FIELDS}
 
 
+def input_review(card):
+    bindings=[INPUT_ALIASES.get(registry.normalized(row['name'])) for row in card['required_inputs']]
+    return {'bindings':bindings,'unbound_inputs':[row['name'] for row,binding in zip(card['required_inputs'],bindings) if binding is None],
+        'canonical_names':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls'],
+        'scope':'name_binding_only_not_data_acceptance','data_availability_accepted':False}
+
+
 def number(value):
     if type(value) not in (str,int,float):raise ValueError('Original development amount unavailable')
     try:result=Decimal(str(value))
@@ -86,7 +93,7 @@ async def propose(conn,settings,call_id,request,graph_task_id):
     calculation=(await (await conn.execute('SELECT research_calculation_hash_v1(%s) AS value',
         (Jsonb(spec.model_dump()),))).fetchone())['value']
     health=(await (await conn.execute('SELECT research_graph_health() AS value')).fetchone())['value']
-    bindings=[INPUT_ALIASES.get(registry.normalized(row['name'])) for row in card['required_inputs']]
+    bindings=input_review(card)['bindings']
     blockers=[];proofs=[];comparison=None
     if any(value is None for value in bindings):blockers.append('required_inputs_not_bound_to_reviewed_capture')
     if request.purpose=='improvement':

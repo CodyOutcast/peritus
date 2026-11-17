@@ -1,0 +1,115 @@
+{
+  "llm": {
+    "provider": "cost_optimized",
+    "provider_env": "TIRO_DEEPSEEK_PROVIDER",
+    "reasoning_model": "deepseek-v4.1-flash",
+    "routine_model": "deepseek-v4.1-flash",
+    "default_role": "routine",
+    "official_base_url": "https://api.deepseek.com",
+    "routing": {
+      "mode": "task_tiered",
+      "important_purposes": ["mql5_semantic_review", "candidate_source_generation", "near_miss_refinement", "source_repair", "repair_*", "operator_correction_reflection", "strategy_family_reclassification"],
+      "routine_purpose_overrides": ["candidate_idea_generation", "duplicate_alpha_binary_adjudication"],
+      "important_primary": { "provider": "deepseek", "model": "deepseek-v4.1-flash" },
+      "important_fallback": { "provider": "deepinfra", "model": "deepseek-v4.1-flash" },
+      "routine_primary": { "provider": "deepinfra", "model": "deepseek-v4.1-flash" },
+      "routine_fallback": { "provider": "deepseek", "model": "deepseek-v4.1-flash" },
+      "routine_max_output_tokens": 131072,
+      "target_routine_share": { "minimum": 0.6, "maximum": 0.8 },
+      "deepinfra_primary_purposes": [
+        "candidate_idea_generation",
+        "candidate_source_generation",
+        "near_miss_refinement",
+        "source_repair",
+        "repair_*",
+        "mql5_semantic_flash_preflight",
+        "duplicate_alpha_binary_adjudication",
+        "manual_mq5_upload_summary"
+      ],
+      "temporary_bypass": { "consecutive_failures": 3, "window_minutes": 10, "cooldown_minutes": 5 }
+    },
+    "deepinfra_base_url": "https://api.deepinfra.com/v1/openai",
+    "deepinfra_reasoning_model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deepinfra_routine_model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deepinfra_max_output_tokens": 131072,
+    "novita_base_url": "https://api.novita.ai/openai/v1",
+    "novita_reasoning_model": "deepseek/deepseek-v4-pro",
+    "novita_routine_model": "deepseek/deepseek-v4-flash"
+  },
+  "research": {
+    "provider": "unifuncs",
+    "base_url": "https://api.unifuncs.com",
+    "web_search_path": "/api/web-search/search",
+    "deep_search_transport": "async_task",
+    "deep_search_create_path": "/deepsearch/v1/create_task",
+    "deep_search_query_path": "/deepsearch/v1/query_task",
+    "deep_search_default_model": "s3-pro",
+    "deep_research_path": "/deepresearch/v1/chat/completions",
+    "deep_research_default_model": "u3-pro",
+    "mcp_endpoint": "https://mcp.unifuncs.com/mcp",
+    "runtime_note": "Tiro calls the direct HTTPS APIs for paid research so endpoint, budget service, and source_category are explicit."
+  },
+  "memory": {
+    "structured_db": "tencentdb_postgresql",
+    "vector_db": "cloudflare_vectorize",
+    "embedding_provider": "cloudflare_workers_ai",
+    "embedding_model": "@cf/baai/bge-m3",
+    "vectorize_index": "tiro-strategy-memory"
+  },
+  "artifacts": { "provider": "tencent_cos", "bucket": "tiro-artifacts" },
+  "budget": {
+    "ledger": "local_work/budget/provider_usage/YYYYMMDD.jsonl",
+    "default_deepseek_daily_usd_cap": null,
+    "default_deepseek_monthly_usd_cap": null,
+    "default_deepseek_daily_request_cap": null,
+    "default_deepseek_monthly_request_cap": null,
+    "default_unifuncs_daily_usd_cap": null,
+    "default_unifuncs_monthly_usd_cap": null,
+    "default_unifuncs_daily_request_cap": null,
+    "default_unifuncs_monthly_request_cap": null,
+    "default_cloudflare_daily_usd_cap": 10,
+    "default_cloudflare_monthly_usd_cap": 100,
+    "default_cloudflare_daily_request_cap": 5000,
+    "default_cloudflare_monthly_request_cap": 100000,
+    "default_cloudflare_workers_plan": "auto",
+    "cloudflare_vectorize_free_included_queried_dimensions": 30000000,
+    "cloudflare_vectorize_paid_included_queried_dimensions": 50000000,
+    "cloudflare_vectorize_free_included_stored_dimensions": 5000000,
+    "cloudflare_vectorize_paid_included_stored_dimensions": 10000000,
+    "cloudflare_workers_ai_included_neurons_per_day": 10000,
+    "deepseek_v4_pricing_effective": "2026-10-07",
+    "default_deepseek_v4_usd_per_million_tokens": {
+      "flash": {
+        "off_peak": { "cache_hit": 0.003, "cache_miss": 0.15, "output": 0.6 },
+        "peak": { "cache_hit": 0.006, "cache_miss": 0.3, "output": 1.2 }
+      },
+      "pro": {
+        "off_peak": { "cache_hit": 0.022, "cache_miss": 0.66, "output": 1.98 },
+        "peak": { "cache_hit": 0.044, "cache_miss": 1.32, "output": 3.96 }
+      }
+    },
+    "deepinfra_pricing_checked_at": "2026-10-07",
+    "deepinfra_flash_1017_pricing_checked_at": "2026-10-19",
+    "deepinfra_flash_1017_pricing_note": "Standard tier with the current 51% promotion; cached input is 3% of uncached input. Provider-reported costs take precedence.",
+    "default_deepinfra_v4_usd_per_million_tokens": {
+      "flash_v4_1_1017": { "cache_hit": 0.00294, "cache_miss": 0.098, "output": 0.294 },
+      "flash_v4_1": { "cache_hit": 0.0042, "cache_miss": 0.14, "output": 0.42 },
+      "flash_0731": { "cache_hit": 0.015, "cache_miss": 0.06, "output": 0.18 },
+      "pro": { "cache_hit": 0.1, "cache_miss": 1.3, "output": 2.6 }
+    },
+    "legacy_compatible_input_usd_per_million_tokens": 0.55,
+    "legacy_compatible_output_usd_per_million_tokens": 2.19,
+    "default_unifuncs_web_search_usd_per_request": 0.01,
+    "default_unifuncs_deep_search_usd_per_request": 0.1,
+    "default_unifuncs_deep_research_usd_per_request": 0.5,
+    "default_cloudflare_workers_ai_embed_usd_per_1k_chars": 3e-06,
+    "default_cloudflare_vectorize_query_usd_per_million_dimensions": 0.01,
+    "default_cloudflare_vectorize_stored_usd_per_100m_dimensions": 0.05,
+    "tracked_without_default_caps": ["deepseek", "unifuncs"],
+    "hard_capped_by_default": ["cloudflare"],
+    "unifuncs_efficiency": "Use research.local_lookup first; research.web_search reuses exact cached sources for the same depth by default; deep_search/deep_research require cost justification.",
+    "cost_evidence_precedence": ["provider_response", "route_rate_card", "legacy_compatible_rate"],
+    "deepinfra_account_reconciliation": "npm run budget:reconcile -- --period=YYYY-MM",
+    "cost_estimate_note": "DeepInfra response costs are preferred evidence. DeepSeek official rows are cache-aware rate-card estimates because its completion API does not return dollar cost. Provider prices change; tune TIRO_COST_* env vars to match current account pricing. Interrupted model requests have unknown cost; their output-allowance reservation is kept separate from spend totals and retained for explicit cap enforcement."
+  }
+}

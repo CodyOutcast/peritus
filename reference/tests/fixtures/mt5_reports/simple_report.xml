@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Report>
+  <Results>
+    <Metric name="Initial Deposit" value="10000.00"/>
+    <Metric name="Total Net Profit" value="243.50"/>
+    <Metric name="Gross Profit" value="512.25"/>
+    <Metric name="Gross Loss" value="-268.75"/>
+    <Metric name="Profit Factor" value="1.91"/>
+    <Metric name="Expected Payoff" value="12.18"/>
+    <Metric name="Total Trades" value="20"/>
+    <Metric name="Short Trades" value="8"/>
+    <Metric name="Long Trades" value="12"/>
+    <Metric name="Profit Trades" value="13"/>
+    <Metric name="Loss Trades" value="7"/>
+    <Metric name="Balance Drawdown Absolute" value="55.00"/>
+    <Metric name="Balance Drawdown Maximal" value="120.50"/>
+    <Metric name="Balance Drawdown Relative" value="1.20%"/>
+    <Metric name="Equity Drawdown Absolute" value="60.00"/>
+    <Metric name="Equity Drawdown Maximal" value="130.00"/>
+    <Metric name="Equity Drawdown Relative" value="1.30%"/>
+  </Results>
+  <Trades>
+    <Trade ticket="1" open_time="2026.06.01 00:15" type="buy" lots="0.10" symbol="EURUSD" open_price="1.08000" close_time="2026.06.01 04:15" close_price="1.08200" profit="20.00"/>
+    <Trade ticket="2" open_time="2026.06.01 06:15" type="sell" lots="0.10" symbol="EURUSD" open_price="1.08100" close_time="2026.06.01 10:15" close_price="1.07950" profit="15.00"/>
+  </Trades>
+  <EquityCurve>
+    <Point time="2026.06.01 00:00" balance="10000.00" equity="10000.00"/>
+    <Point time="2026.06.01 04:15" balance="10020.00" equity="10020.00"/>
+  </EquityCurve>
+</Report>

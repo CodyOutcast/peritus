@@ -253,7 +253,7 @@ def test_schema_correction_prompts_and_private_validation_records_are_not_model_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('fault',['duplicate_envelope','nonfinite_envelope','wrong_model','incomplete','tool_calls','multiple_choices','null_message'])
+@pytest.mark.parametrize('fault',['duplicate_envelope','nonfinite_envelope','wrong_model','filtered','tool_calls','multiple_choices','null_message'])
 async def test_untrusted_envelope_or_incomplete_response_is_terminal_without_schema_correction_or_new_paid_call(settings,fault):
     settings=configured(settings);posts=[];identity=uuid.uuid4()
     def respond(http):
@@ -263,7 +263,7 @@ async def test_untrusted_envelope_or_incomplete_response_is_terminal_without_sch
         if fault=='nonfinite_envelope':return httpx.Response(200,content=b'{"usage":{"estimated_cost":NaN}}')
         body=json.loads(reply(settings,http,VALID).content)
         if fault=='wrong_model':body['model']='unapproved'
-        if fault=='incomplete':body['choices'][0]['finish_reason']='length'
+        if fault=='filtered':body['choices'][0]['finish_reason']='content_filter'
         if fault=='tool_calls':body['choices'][0]['message']['tool_calls']=[{'name':'shell','arguments':'not permitted'}]
         if fault=='multiple_choices':body['choices'].append(body['choices'][0])
         if fault=='null_message':body['choices'][0]['message']=None
@@ -277,4 +277,69 @@ async def test_untrusted_envelope_or_incomplete_response_is_terminal_without_sch
         request=conn.execute('SELECT * FROM llm_request').fetchone()
         assert request['reserved_usd']>0 and (request['cost_usd'] is None or request['cost_usd']>0)
         assert request['validation_state'] in ('envelope_invalid','incomplete')
+        assert conn.execute('SELECT count(*) AS n FROM model_schema_repair').fetchone()['n']==0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('interrupt',[False,True])
+async def test_length_retry_preserves_original_slots_charge_and_concise_context_across_restart(settings,monkeypatch,interrupt):
+    settings=configured(settings);posts=[];identity=uuid.uuid4();finish=llm.ModelRouter.finish
+    async def no_delay(_):pass
+    monkeypatch.setattr(llm.asyncio,'sleep',no_delay)
+    async def recorded_then_interrupted(self,*args,**kwargs):
+        await finish(self,*args,**kwargs)
+        if kwargs.get('validation_state')=='incomplete':raise asyncio.CancelledError()
+    def respond(http):
+        if http.method=='GET':return reply(settings,http,VALID)
+        posts.append(http)
+        body=json.loads(reply(settings,http,VALID).content)
+        if len(posts)==1:
+            body['choices'][0].update(finish_reason='length',message={'content':'UNTRUSTED_TRUNCATED_OUTPUT','reasoning_content':'PRIVATE_REASONING'})
+        return httpx.Response(200,json=body)
+    async with make_pool(settings.database_dsn) as pool,httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        if interrupt:
+            with monkeypatch.context() as patch:
+                patch.setattr(llm.ModelRouter,'finish',recorded_then_interrupted)
+                with pytest.raises(asyncio.CancelledError):
+                    await llm.ModelRouter(settings,pool,client).complete(MESSAGES,response_model=Plan,operation_id=identity)
+            with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+                deadline=conn.execute('SELECT retry_at FROM model_operation').fetchone()['retry_at']
+            # Real sleep: the router's backoff sleep is mocked above.
+            await asyncio.to_thread(__import__('time').sleep,max(0,(deadline-datetime.now(timezone.utc)).total_seconds())+.02)
+        result=await llm.ModelRouter(settings,pool,client).complete(MESSAGES,response_model=Plan,operation_id=identity)
+        assert result['result']==VALID and not result['schema_repair_used']
+        assert await llm.ModelRouter(settings,pool,client).complete(MESSAGES,response_model=Plan,operation_id=identity)==result
+    assert len(posts)==2
+    body=json.loads(posts[1].content)
+    assert body['max_tokens']==json.loads(posts[0].content)['max_tokens']
+    assert 'previous response reached its output limit' in body['messages'][-1]['content']
+    assert 'UNTRUSTED_TRUNCATED_OUTPUT' not in posts[1].content.decode() and 'PRIVATE_REASONING' not in posts[1].content.decode()
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        rows=conn.execute('SELECT * FROM llm_request ORDER BY route_slot').fetchall()
+        assert [r['route_slot'] for r in rows]==[1,2]
+        assert [r['validation_state'] for r in rows]==['incomplete','valid']
+        assert rows[0]['usage']['finish_reason']=='length' and rows[0]['cost_usd']>0
+        assert conn.execute('SELECT count(*) AS n FROM model_schema_repair').fetchone()['n']==0
+
+
+@pytest.mark.asyncio
+async def test_length_failures_exhaust_only_original_routes_and_never_reopen_terminal_operation(settings,monkeypatch):
+    settings=configured(settings).model_copy(update={'deepseek_api_key':SecretStr('fixture-fallback')})
+    posts=[];identity=uuid.uuid4()
+    async def no_delay(_):pass
+    monkeypatch.setattr(llm.asyncio,'sleep',no_delay)
+    def respond(http):
+        if http.method=='GET':return reply(settings,http,VALID)
+        posts.append(http)
+        body=json.loads(reply(settings,http,VALID).content);body['choices'][0]['finish_reason']='length'
+        return httpx.Response(200,json=body)
+    async with make_pool(settings.database_dsn) as pool,httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(llm.LLMError,match='incomplete'):
+            await llm.ModelRouter(settings,pool,client).complete(MESSAGES,response_model=Plan,operation_id=identity)
+        with pytest.raises(llm.LLMError,match='terminally failed'):
+            await llm.ModelRouter(settings,pool,client).complete(MESSAGES,response_model=Plan,operation_id=identity)
+    assert [p.url.host for p in posts]==['api.deepinfra.com','api.deepinfra.com','api.deepseek.com']
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        assert conn.execute('SELECT count(*) AS n FROM llm_request').fetchone()['n']==3
+        assert conn.execute("SELECT sum(coalesce(cost_usd,reserved_usd)) AS cost FROM llm_request").fetchone()['cost']>0
         assert conn.execute('SELECT count(*) AS n FROM model_schema_repair').fetchone()['n']==0

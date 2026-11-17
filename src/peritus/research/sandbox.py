@@ -5,7 +5,7 @@ import sys
 
 def command(project,input_dir,output_dir,module='peritus.engine.screen'):
     project=Path(project).resolve()
-    if module not in ('peritus.engine.screen','peritus.engine.replay','peritus.engine.study','peritus.engine.evaluation','peritus.engine.probe','peritus.research.historical'):raise ValueError('Unapproved compute module')
+    if module not in ('peritus.engine.screen','peritus.engine.replay','peritus.engine.study','peritus.engine.evaluation','peritus.engine.probe','peritus.research.historical','peritus.research.packet'):raise ValueError('Unapproved compute module')
     args=['/usr/bin/bwrap','--unshare-all','--die-with-parent','--new-session',
           '--ro-bind','/usr','/usr','--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64',
           '--symlink','usr/bin','/bin','--ro-bind',str(Path(sys.base_prefix).resolve().parent),str(Path(sys.base_prefix).resolve().parent),

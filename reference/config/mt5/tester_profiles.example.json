@@ -1,0 +1,21 @@
+{
+  "default": {
+    "deposit": 10000,
+    "currency": "USD",
+    "leverage": 100,
+    "model": "ohlc",
+    "from_date": "2020.01.01",
+    "to_date": "2025.01.01",
+    "broad_characterization_from_date": "2020.01.01",
+    "broad_characterization_to_date": "2025.01.01",
+    "in_sample_from_date": "2020.01.01",
+    "in_sample_to_date": "2025.01.01",
+    "forward_from_date": "2025.01.01",
+    "forward_to_date": "weekly_current_date",
+    "final_reoptimization_from_date": "2020.01.01",
+    "final_reoptimization_to_date": "weekly_current_date",
+    "weekly_recent_windows_months": [3, 6, 12],
+    "symbols": ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "USTEC", "US500", "US30", "BTCUSD"],
+    "timeframes": ["M5", "M10", "M15", "M30", "H1"]
+  }
+}

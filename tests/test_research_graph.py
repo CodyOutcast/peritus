@@ -19,10 +19,16 @@ from test_capture_boundary import ROLE,install_grants
 
 
 class ToolStub:
-    def __init__(self,pool,settings):self.pool,self.settings=pool,settings;self.calls=[]
+    def __init__(self,pool,settings,*,legacy_context=True):
+        self.pool,self.settings=pool,settings;self.calls=[];self.legacy_context=legacy_context
     async def call(self,identity,payload,*,cycle_id=None):
         self.calls.append((identity,payload,cycle_id))
-        return {'status':'completed','result':await tools.call(self.pool,self.settings,identity,payload,cycle_id=cycle_id)}
+        result=await tools.call(self.pool,self.settings,identity,payload,cycle_id=cycle_id)
+        if self.legacy_context and payload['action']=='read_research_context':
+            # Retain coverage of checkpoints admitted before mechanism-first
+            # creation. New-workflow cases use legacy_context=False.
+            result={**result,'data':{k:v for k,v in result['data'].items() if k!='idea_generation'}}
+        return {'status':'completed','result':result}
 
 
 class ModelStub:
@@ -108,6 +114,30 @@ def test_model_schema_excludes_internal_only_projections_but_trusted_tools_retai
     original={'action':'record_note','idea_id':str(uuid.uuid4()),'kind':'hypothesis','text':'Historical untrusted operator hypothesis.'}
     assert TOOL_REQUEST.validate_json(canonical(original)).kind=='hypothesis'
     with pytest.raises(ValueError):ToolDecision.model_validate_json(canonical({'request':original,'rationale':'A model must use the structured hypothesis card.'}))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('ready',[True,False,None])
+async def test_prompt_distinguishes_current_admitted_scope_from_absent_future_scope_without_inventing_readiness(ready):
+    class Guard:
+        async def check(self):pass
+    class Inference:
+        async def complete(self,identity,messages,**kwargs):
+            self.prompt=json.loads(messages[0]['content']);return {'status':'waiting'}
+    inference=Inference();runtime=graph.Runtime(None,inference,Guard(),None)
+    data={'development_data_ready':ready,'development_dates':['2026-10-29','2026-11-11'],
+        'development_begins_at':'2026-10-29T00:00:00+00:00','development_ends_at':'2026-11-12T00:00:00+00:00',
+        'development_data_scope':'exploratory_observed_cohort','accepted_dates':[],
+        'history_exception':{'eligible':True,'qualification_eligible':False,'unresolved_discovery_gaps':42}}
+    state={'task_id':str(uuid.uuid4()),'step':0,'recent':[],
+        'context':{'program':{},'backlog':{'admissible_next_development':None},'health':{'data':data},
+            'round_allowance':{'used':4,'remaining':6,'maximum_trials':10}}}
+    await runtime.propose(state);prompt=inference.prompt
+    assert prompt['current_development']==data
+    assert prompt['backlog']['admissible_next_development'] is None
+    assert prompt['round_allowance']==state['context']['round_allowance']
+    assert 'not that the current window is unavailable' in prompt['specification']['rules']
+    assert len(canonical(prompt))<=graph_spec.MAX_CONTEXT
 
 
 @pytest.mark.asyncio
@@ -244,7 +274,7 @@ async def test_policy_rejected_card_read_corrects_from_checkpoint_then_proposes_
         second=await graph.step(settings,tools=client,inference=model)
         assert second['state']=='active' and second['decisions']==2 and second['reason']=='tool_rejected'
         for _ in range(6):outcome=await graph.step(settings,tools=client,inference=model)
-        assert outcome['state']=='completed' and outcome['reason']=='propose_experiment' and len(model.calls)==7
+        assert outcome['state']=='waiting' and outcome['reason']=='serial_admission_pending' and len(model.calls)==7
         corrective_prompt=json.loads(model.calls[2][1][0]['content'])
         feedback=corrective_prompt['recent'][-1]
         assert feedback['action']=='tool_rejected' and feedback['data']['request']==rejected
@@ -254,8 +284,6 @@ async def test_policy_rejected_card_read_corrects_from_checkpoint_then_proposes_
             assert (await (await conn.execute("SELECT count(*) AS n FROM research_tool_call WHERE action='propose_experiment'")).fetchone())['n']==1
             proposed=await (await conn.execute("SELECT request FROM research_tool_call WHERE action='propose_experiment'")).fetchone()
             assert proposed['request']['memory_call_id']==exact
-            conclusion=await (await conn.execute('SELECT text FROM research_note WHERE id=%s',(outcome['note_id'],))).fetchone()
-            assert json.loads(conclusion['text'])['receipt_binding']['proposed_memory_call_id']==historical
             for table in ('strategy_trial','research_run_job','research_round_trial'):
                 assert (await (await conn.execute('SELECT count(*) AS n FROM '+table)).fetchone())['n']==0
 
@@ -449,15 +477,93 @@ async def test_graph_grounded_opportunity_yields_serial_owner_to_real_scheduled_
         memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')
         model.requests.append(request(note,memory))
         proposed=await graph.step(settings,tools=client,inference=model)
-        assert proposed['state']=='active' and len(model.calls)==2
-        concluded=await graph.step(settings,tools=client,inference=model)
-        assert concluded['state']=='completed' and concluded['task_id']==first['task_id'] and len(model.calls)==2
+        assert proposed['state']=='waiting' and len(model.calls)==2
+        pending=await graph.step(settings,tools=client,inference=model)
+        assert pending['state']=='waiting' and pending['reason']=='serial_admission_pending' and len(model.calls)==2
         completed=await jobs.work(settings,scheduled=True)
         assert completed['state']=='completed' and completed['outcome']=='insufficient_evidence'
+        acknowledged=await graph.step(settings,tools=client,inference=model)
+        assert acknowledged['reason']=='proposal_admitted' and len(model.calls)==2
+        concluded=await graph.step(settings,tools=client,inference=model)
+        assert concluded['state']=='completed' and concluded['task_id']==first['task_id'] and len(model.calls)==2
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         job=conn.execute('SELECT * FROM research_run_job').fetchone()
         assert job['attempt']==1 and job['engineering_hash']==graph_spec.identity(Path.cwd())
         assert conn.execute('SELECT count(*) AS n FROM research_job_result').fetchone()['n']==1
+
+
+@pytest.mark.asyncio
+async def test_blocked_exhausted_proposal_returns_to_same_graph_and_corrects_with_original_remaining_budget(settings,monkeypatch):
+    from peritus.research import jobs
+    from test_experiment_proposals import original_card,request
+    from test_private_evaluation import add_native
+    settings=await admitted(settings);monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
+    begins=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=14)
+    await add_native(settings,{'begins_at':begins+timedelta(minutes=1)})
+    async with make_pool(settings.database_dsn) as pool:
+        note,receipt=await original_card(pool,settings)
+        await tools.call(pool,settings,uuid.uuid4(),request(note,receipt))
+        async def failed(*args,**kwargs):raise RuntimeError('Labeled exhausted original calculation')
+        with monkeypatch.context() as patch:
+            patch.setattr(jobs.run,'compute',failed)
+            for _ in range(2):
+                with pytest.raises(RuntimeError):await jobs.work(settings,scheduled=True)
+        with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+            old=conn.execute('SELECT * FROM research_run_job').fetchone()
+            assert old['attempt']==2 and old['state']=='technical_failure'
+        model=ModelStub([{'action':'read_research_memory','query':'momentum'}]);client=ToolStub(pool,settings)
+        first=await graph.step(settings,tools=client,inference=model)
+        memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')
+        model.requests.append(request(note,memory))
+        assert (await graph.step(settings,tools=client,inference=model))['state']=='waiting'
+        rejected=await graph.step(settings,tools=client,inference=model)
+        assert rejected['reason']=='serial_admission_rejected' and rejected['decisions']==2 and len(model.calls)==2
+        corrected=request(note,memory,parameters={'feature':'steady_return_fraction','lookback_minutes':30,'horizon_minutes':15,'top_n':3})
+        model.requests.append(corrected)
+        retry=await graph.step(settings,tools=client,inference=model)
+        assert retry['state']=='waiting' and retry['decisions']==3 and retry['task_id']==first['task_id']
+        prompt=json.loads(model.calls[-1][1][0]['content'])
+        feedback=prompt['recent'][-1]
+        assert feedback['action']=='tool_rejected' and feedback['data']['serial_admission']['state']=='review_required'
+        assert not feedback['data']['evidence_accepted']
+        assert (await jobs.work(settings,scheduled=True))['state']=='completed'
+        assert (await graph.step(settings,tools=client,inference=model))['reason']=='proposal_admitted'
+        final=await graph.step(settings,tools=client,inference=model)
+        assert final['state']=='completed' and final['decisions']==3 and len(model.calls)==3
+        with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+            assert conn.execute('SELECT * FROM research_run_job WHERE id=%s',(old['id'],)).fetchone()==old
+            assert conn.execute('SELECT count(*) AS n FROM research_round_trial').fetchone()['n']==2
+            assert conn.execute('SELECT count(*) AS n FROM research_job_result').fetchone()['n']==1
+
+
+@pytest.mark.asyncio
+async def test_pending_serial_admission_waits_boundedly_without_another_model_call_or_new_trial(settings):
+    from test_experiment_proposals import original_card,request
+    settings=await admitted(settings)
+    async with make_pool(settings.database_dsn) as pool:
+        note,_=await original_card(pool,settings)
+        model=ModelStub([{'action':'read_research_memory','query':'momentum'}]);client=ToolStub(pool,settings)
+        first=await graph.step(settings,tools=client,inference=model)
+        memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0');model.requests.append(request(note,memory))
+        assert (await graph.step(settings,tools=client,inference=model))['state']=='waiting'
+        for _ in range(graph_spec.MAX_DEFERRALS):last=await graph.step(settings,tools=client,inference=model)
+        assert last['reason']=='serial_admission_unavailable' and len(model.calls)==2
+        final=await graph.step(settings,tools=client,inference=model)
+        assert final['state']=='completed' and final['decisions']==2
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute('SELECT count(*) FROM research_run_job').fetchone()==(0,)
+        assert conn.execute('SELECT count(*) FROM research_round_trial').fetchone()==(0,)
+
+
+@pytest.mark.asyncio
+async def test_same_rejected_serial_proposal_stops_without_dispatch_or_allowance_extension():
+    from test_experiment_proposals import request as experiment
+    request=experiment(str(uuid.uuid4()),str(uuid.uuid4()))
+    request=graph.TOOL_REQUEST.validate_json(canonical(request),strict=True).model_dump(mode='json')
+    runtime=graph.Runtime(None,None,None,None)
+    result=await runtime.validate({'status':'proposed','proposal':{'request':request},
+        'recent':[{'action':'tool_rejected','data':{'request_hash':graph.digest(request)}}]})
+    assert result=={'status':'record','reason':'unchanged_tool_policy_rejection'}
 
 
 @pytest.mark.asyncio

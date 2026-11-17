@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **12 November 2026**. Product rules/workflow:
+Updated **17 November 2026**. Product rules/workflow:
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -101,6 +101,16 @@ original set was about 35.5 GB. Old 49-GiB-host projections are historical, not
 current capacity acceptance. Use fresh samples; do not lower floors or purchase
 capacity implicitly.
 
+Queued development work first freezes its catalog and checks local originals
+before consuming an execution attempt. If raw cache was evicted, it may reuse a
+registered completed development packet only when the entire catalog (including
+proofs, gaps and evidence windows) and native dependencies match. The isolated
+verifier checks original file hashes and binds the unchanged observations to the
+new source; permanent memory records the reuse. This adds no observations or
+financial acceptance. Changed catalogs/native code cannot reuse that packet.
+Without compatible input or copy headroom, the job waits with its attempt count
+unchanged. Exhausted jobs retain their original two attempts; never reset them.
+
 Exact root-only hydration uses registered object/size/hash and scoped COS settings:
 
 ```sh
@@ -137,6 +147,9 @@ original provisioning/verified archives. Start no restored funded services.
 
 | Rollout | Retained exact rollback |
 | --- | --- |
+| 17 November live-observed selected-draft grounding correction | `/opt/peritus/recovery/strategy-grounding-20261117/rollback.py` |
+| 17 November mechanism-first strategy creation | `/opt/peritus/recovery/strategy-creation-20261117/rollback.py` |
+| 17 November research packet supervision and bounded incomplete-response recovery | `/opt/peritus/recovery/research-repair-20261117/rollback.py` |
 | 12 November research memory/rejection repair | `/opt/peritus/recovery/research-retrieval-20261112/` |
 | 12 November search-depth policy | `/opt/peritus/recovery/search-depth-20261112/` |
 | 12 November research startup and reviewed source repairs | `/opt/peritus/recovery/research-launch-20261112/` |
@@ -157,6 +170,16 @@ journals, unresolved signatures, inventory and stops. Restore-compatible source
 for unfinished original jobs is permanent recovery material.
 
 ## Delayed manual research startup
+
+The 17 November mechanism-first creation workflow is deployed as source
+`a4306fc8eee3a30983b2cb4c679545affeecdc19038302d971791817179901af`,
+with approval revision 58 and authenticated enablement revision 59 after its
+first-cycle grounding correction. It adds no
+service, migration, grant or quota. Before a later rollout, finish any active
+graph with its original source or retain an explicit terminal operator disposition;
+never reuse its model-operation ID with another response contract. Preserve its
+drafts, checkpoints, spend and trials. Then follow exact source approval and
+manual enablement below; copying local source never authorizes model work.
 
 Enough elapsed data never starts research. For a fresh/repaired deployment, or
 later reapproval, follow the sequence below. The recorded 12 November startup
@@ -201,6 +224,38 @@ current admission; a busy catalog write cannot queue its heartbeat. Hardened
 private/published parents inherit reviewed groups; do not remove service hardening
 to repair modes. Native integrity owns its separate audit/cache fence and eviction
 requires both fences in fixed nonblocking order.
+
+Large packet verification uses the existing network-free sandbox, with only its
+assigned input and temporary output mounted. Development returns verified manifest
+identities/acceptance without retaining a second proof catalog in the supervisor;
+fixed-rule revalidation retains the full manifest required by its original hash
+reader. Bulk hashing/copying yields to supervision. These orchestration changes
+do not change native auditing, accepted dates or financial gates. A lost guard
+records its original interruption category without overwriting a successor's job.
+
+The model's `current_development` projection describes the already admitted task
+window, including its acceptance limitations. An absent `admissible_next_development`
+only means no later weekly window is available. It does not close the current
+window or renew an exhausted calculation. Distinct worthwhile hypotheses still
+require original memory, trusted admission and the remaining shared allowance.
+The graph checkpoints a proposal and yields to the serial worker before ending.
+It reads the original trusted admission on a later turn. A refusal can be corrected
+within the same eight-decision budget; an unchanged refusal stops. Missing receipt
+status gets at most eight bounded waits with no extra model call. The worker owns
+all admission, original job priority and attempt/trial gates.
+
+A length-truncated inference response remains charged and cannot advance a
+candidate. It may use only the remaining original primary/primary/fallback slots,
+with the same token/budget ceilings and a concise fresh prompt excluding truncated
+text/reasoning. Restart retains the original deadline, operation and charges.
+Other invalid envelopes, an already-issued schema correction and terminal
+operations keep their existing refusal rules; this is no fresh attempt allowance.
+
+Large engineering probes/restores share the collection host's disk and database.
+Serialize them and use low I/O priority; free RAM alone does not establish I/O
+headroom. The 17 November validation load caused three collector SQL-timeout
+restarts despite complete minute capture. Retain those discovery interruptions;
+the scoped source rollout itself did not restart the collector.
 
 A fresh conjecture needs a labelled hypothesis and an original memory-retrieval
 receipt. Older sparse outcomes do not make newly admitted observations unusable.
@@ -264,3 +319,11 @@ crypto integration under the same lock. Standalone TypeScript checks use
 `npm run check --prefix transactions`; `npm test --prefix transactions` skips DB
 integration without test-only configuration. Use the pinned Node on PATH.
 Calendar-gated skips remain skips. Run checks relevant to the actual change.
+
+Completed pytest workspaces and generated checkout caches are disposable; retain
+their test logs, handoffs, checkpoints and rollback/source evidence. The 17 November
+cleanup archived these workspaces outside the checkout at
+`/home/ubuntu/peritus-cleanup-archive/20261117/`, verifying every archived file
+before removing working copies under the shared test lock. Inventory, archive
+checksum and cleanup receipt are in `local_work/codebase-cleanup-20261117/`.
+Do not use blanket `git clean` or remove old migrations/readers to reclaim scratch.

@@ -12,8 +12,8 @@ point, [RUNBOOK.md](RUNBOOK.md) owns operating procedures,
 Versioned configuration freezes numerical policy for each experiment; later
 changes never rewrite old commitments or verdicts.
 
-Checkout defaults are collection-only. The last recorded deployment on
-**12 November 2026** has manually enabled bounded research under the historical
+Checkout defaults are collection-only. The recorded production repair on
+**17 November 2026** retains manually enabled bounded research under the 12 November historical
 exception below, with execution disabled and capital zero. Engineering completion,
 a profitable backtest and permission to trade are separate facts.
 
@@ -40,8 +40,11 @@ flowchart TB
     subgraph research["2 · Research loop"]
         direction LR
         memory[("Shared permanent memory<br/>Sources, trials and results")]
-        idea["Retrieve → propose → deduplicate<br/>Optional named-gap search"]
+        invent["Independent mechanism drafts<br/>No recipes or result rankings"]
+        idea["Ground → falsify → deduplicate<br/>Optional named-gap search"]
         test["14-day deterministic tests<br/>Costs, stresses and selection"]
+        memory -. Unranked questions and source claims .-> invent
+        invent --> idea
         memory --> idea --> test
         test -->|Record and learn| memory
     end
@@ -314,12 +317,76 @@ balance is unknown and submitted sells do not establish liquidation.
 
 ## 7. Evidence-grounded research loop
 
+### Independent invention, then grounding
+
+Each newly admitted task first invents mechanisms in a separate bounded context.
+That context contains the supported market, actual observable inputs, execution
+constraints and unranked recent questions. It excludes the baseline recipe,
+prior parameter settings, old strategy cards, backtest rankings, P&L and family winners.
+The strict output schema retains the supported planning horizons as capability
+constraints, so an invented draft cannot silently require an unsupported horizon.
+Alternate open invention and retained-source-seeded invention using the ordinal
+in the previous task's immutable manifest; source changes, empty attempts and
+interruptions do not reset that ordinal. This changes inspiration, not admission
+priority, trial allowances or the two-exploration/one-improvement rule.
+
+Produce zero to three concise hypotheses and select one by causal coherence,
+observability and a discriminating test. Never pad the shortlist or rank predicted
+profits. Each draft states the market reference, essential setup, trigger,
+directional behavior, temporal ordering, prediction, required inputs, competing
+explanation and falsifier. A numeric lookback, top-N, name or holding-duration
+change alone is a refinement. Economic exit behavior outside the reviewed planned
+exit contract requires source review. Do not import the reference project's
+market, leverage, shorting, monthly-correlation or execution rules.
+
+Preserve all drafts, the selection and the original model-operation identity in
+the existing permanent note journal before retrieving results. Unchosen drafts
+remain untested material. An older unformalized draft may be selected after a
+current-task full-note retrieval; preserve its original identity and explain the
+selection. A compact textual core fingerprint helps detect repetition but proves
+neither semantic novelty nor signal independence and grants no family allowance.
+
 Retrieve related permanent evidence across families before proposing a test.
+Memory retrieval uses a bounded candidate pool, interleaves owners and note kinds,
+and diversifies source domains without ranking returns. Fill spare capacity when
+only one group is available. Retain successful, rejected and insufficient results;
+technical failures remain a separate operational category. A sparse or failed
+implementation is not a ban on a whole economic mechanism. Retained source seeding
+uses bounded recent usage and domain breadth, never backtest yield; reusing a
+source is not itself a new observation. Search still requires an original named
+gap and the existing cache/quota checks.
+
 A hypothesis card records origin, mechanism, causal inputs and availability,
 measurable prediction/direction/horizon, falsifier, related work and limitations.
 Distinguish cited external claims, explicit operator/model conjectures and measured
 Peritus results. A new conjecture may be tested on usable data; it never becomes
 an invented empirical observation. Private evaluation disclosure remains sealed.
+
+For the new workflow, exploration cards bind an original draft note. Grounding
+must preserve its mechanism, prediction, falsifier, horizon, source IDs and input
+names; it cannot rewrite the thesis after seeing outcomes. Name actual reviewed
+inputs explicitly (`causal_prices`, `graduation_age`, `physical_quote_depth`,
+`age_depth_controls`). Name binding is not evidence of data availability. Missing
+inputs or new primitives remain explicit source-review questions; do not disguise
+order flow, volume or buyers as price/reserve proxies. The current four reviewed
+price primitives limit executable breadth; a creative explanation cannot enlarge
+that menu or bypass deterministic review.
+
+A newly created card is retrieved with its original receipt and remains the
+working card in the same task, allowing a justified experiment without another
+cycle of rereading. Repeated identical immutable reads receive bounded feedback.
+An input-blocked proposal receives immediate feedback rather than waiting for a
+worker receipt that cannot exist. Prefer the least costly discriminating test;
+required comparisons and stability neighbours still count. The invention call
+uses the original first decision, leaving at most seven further decisions. Empty
+attempts are recorded normally; ordinary notes or clock movement do not create
+another paid cycle on unchanged facts.
+
+Every fifty admitted invention allocations, mark process review due: examine
+mechanism breadth, duplicate calculations, unsupported-input gaps, completed
+development evidence, latency and billed operations. The marker changes no gate
+or schedule. Distinguish hypothesis breadth, measured signal redundancy and later
+return correlation; none substitutes for the others or for financial acceptance.
 
 The trusted registry checks canonical calculation/configuration, mechanism lineage
 and development-only signal similarity. Exact duplicates reuse original evidence;

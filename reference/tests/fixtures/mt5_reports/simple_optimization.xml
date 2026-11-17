@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OptimizationReport>
+  <Results>
+    <Pass id="1" BackboneLookbackBars="10" BackboneThreshold="0.8" Profit="120.50" Profit_Factor="1.40" Trades="36" Drawdown="55.10"/>
+    <Pass id="2" BackboneLookbackBars="20" BackboneThreshold="1.0" Profit="180.25" Profit_Factor="1.75" Trades="42" Drawdown="60.00"/>
+    <Pass id="3" BackboneLookbackBars="30" BackboneThreshold="1.2" Profit="90.75" Profit_Factor="1.22" Trades="30" Drawdown="35.20"/>
+  </Results>
+</OptimizationReport>

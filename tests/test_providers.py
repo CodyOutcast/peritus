@@ -106,12 +106,13 @@ async def test_incomplete_output_and_missing_usage_never_create_success_or_free_
         return httpx.Response(200,json={'model':settings.policy['llm']['deepinfra_model'],
             'choices':[{'finish_reason':'length','message':{'content':'{\"ok\":true}'}}]})
     async with make_pool(settings.database_dsn) as pool, httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        with pytest.raises(LLMError,match='incomplete'):
+        with pytest.raises(LLMError,match='incomplete|authorized model routes failed'):
             await ModelRouter(settings,pool,client).complete(MESSAGES)
         async with pool.connection() as conn:
-            row=await (await conn.execute('SELECT * FROM llm_request')).fetchone()
-        assert row['cost_usd'] is None and row['reserved_usd']>0
-        assert row['usage']['cost_basis']=='reservation_retained_missing_usage'
+            rows=await (await conn.execute('SELECT * FROM llm_request ORDER BY route_slot')).fetchall()
+        assert len(rows)==2
+        assert all(row['cost_usd'] is None and row['reserved_usd']>0 for row in rows)
+        assert all(row['usage']['cost_basis']=='reservation_retained_missing_usage' for row in rows)
 
 
 @pytest.mark.asyncio

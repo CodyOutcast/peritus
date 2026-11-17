@@ -67,8 +67,8 @@ def validate_assignment(job,row):
     assigned=windows(value['evidence_windows'],336 if job['period']=='development' else 504) if value['version']=='queued_development_catalog_v2' else None
     if assigned and (assigned[0]['begins_at']!=job['begins_at'] or assigned[-1]['ends_at']!=job['ends_at']):
         raise ValueError('Original catalog intervals differ from the job')
+    start=job_spec(job).warmup_start if job['period']=='revalidation' else job['begins_at']
     for record in value['records']:
-        start=job_spec(job).warmup_start if job['period']=='revalidation' else job['begins_at']
         if not start<=stamp(record['due_at'])<job['ends_at'] or stamp(record['decided_at'])>=job['ends_at']:
             raise ValueError('Original catalog escapes its anchored period')
         if assigned and not any(
@@ -140,7 +140,7 @@ async def load_job(conn,identity):
         JOIN strategy_variant v ON v.id=j.variant_id JOIN research_batch b ON b.id=j.batch_id WHERE j.id=%s''',(identity,))).fetchone()
 
 
-async def original_assignment(pool,guard,settings,job):
+async def original_assignment(pool,guard,settings,job,*,register=True):
     conn=guard.connection
     row=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
     if row:
@@ -170,6 +170,9 @@ async def original_assignment(pool,guard,settings,job):
         with tempfile.TemporaryDirectory(prefix='.catalog-',dir=base) as scratch:
             temporary=Path(scratch)/'catalog.json';write_json(temporary,value)
             os.replace(temporary,assignment);fsync_dir(base)
+    if not register:
+        return {'job_id':job['id'],'catalog':value,'catalog_hash':digest(value),
+            'catalog_byte_size':len(canonical(value)),'dataset_hash':None,'inputs':None}
     await guard.check()
     async with conn.transaction():
         await conn.execute('''INSERT INTO research_job_assignment(job_id,catalog,catalog_hash,catalog_byte_size)
@@ -207,27 +210,138 @@ def audit_input(settings,job,assignment,spec,frozen,staging,stopped):
     return manifest
 
 
-async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped):
+def native_inventory(settings,assignment,stopped):
+    missing=[];count=0;size=0
+    for record in assignment['catalog']['records']:
+        if stopped.is_set():raise RuntimeError('Input inventory preempted')
+        for item in [record['raw'],*record['derived']]:
+            if not path(settings,item['relative_path']).is_file():
+                count+=1;size+=item['byte_size']
+                if len(missing)<8:missing.append(item['id'])
+    return {'missing_artifacts':count,'missing_bytes':size,'first_missing_ids':missing}
+
+
+async def packet_reuse(pool,guard,settings,job,assignment,candidate,output,*,plan_only):
+    """Only assigned, registered original bytes enter the existing sandbox."""
+    base=directory(settings,'research/jobs/'+str(job['id']))
+    original=path(settings,'research/jobs/'+str(candidate['id']))
+    with tempfile.TemporaryDirectory(prefix='.reuse-',dir=base) as scratch:
+        root=Path(scratch);source=root/'input';source.mkdir(mode=0o700)
+        (source/'original').mkdir(mode=0o700);(source/'runtime').mkdir(mode=0o700)
+        links=[(base/'catalog.json',source/'current-catalog.json'),(original/'catalog.json',source/'original-catalog.json'),
+            (path(settings,job['source_path']),source/'current-source.tar.gz')]
+        for name in run.INPUTS:links.append((path(settings,str((original/'input'/name).relative_to(settings.data_dir))),source/'original'/name))
+        for old,new in links:
+            if new.name=='current-source.tar.gz':shutil.copyfile(old,new)
+            else:os.link(old,new,follow_symlinks=False)
+        for name in ('pyproject.toml','uv.lock'):shutil.copyfile(settings.config_file.parent.parent/name,source/'runtime'/name)
+        value={'plan_only':plan_only,'current':{'id':str(job['id']),'source_hash':job['source_hash'],
+            'config_hash':job['config_hash'],'catalog_hash':assignment['catalog_hash']},
+            'original':{**candidate,'id':str(candidate['id'])}}
+        write_json(source/'reuse.json',value)
+        await run.isolated(settings.config_file.parent.parent,source,output,pool,guard,settings,'peritus.research.packet')
+        result=read_json(output/'packet.json')
+    if result.get('state')=='invalid_evidence':raise ValueError('Original cached packet integrity rejected')
+    if result.get('version')!='verified_input_reuse_v1':raise ValueError('Original packet reuse contract rejected')
+    return result
+
+
+async def input_plan(pool,guard,settings,job,assignment,stopped):
+    original=path(settings,'research/jobs/'+str(job['id'])+'/input')
+    if all((original/name).is_file() and not (original/name).is_symlink() for name in run.INPUTS):return None,{}
+    inventory=await threaded(native_inventory,pool,guard,settings,stopped,settings,assignment,stopped)
+    if not inventory['missing_artifacts']:return None,inventory
+    assignment.pop('catalog',None)
+    if job['period']=='development' and job['calendar_version']=='prospective_v2':
+        rows=await (await guard.execute('''SELECT j.id,j.source_hash,j.config_hash,a.catalog_hash,a.dataset_hash,a.inputs
+            FROM research_run_job j JOIN research_job_assignment a ON a.job_id=j.id
+            WHERE j.state='completed' AND j.period='development' AND j.begins_at=%s AND j.ends_at=%s
+              AND a.dataset_hash IS NOT NULL ORDER BY j.finished_at DESC,j.id LIMIT 4''',
+            (job['begins_at'],job['ends_at']))).fetchall()
+        base=directory(settings,'research/jobs/'+str(job['id']))
+        for candidate in rows:
+            folder=path(settings,'research/jobs/'+str(candidate['id']))
+            if not (folder/'catalog.json').is_file() or not all((folder/'input'/name).is_file()
+                and not (folder/'input'/name).is_symlink() and (folder/'input'/name).stat().st_size==meta['byte_size']
+                for name,meta in candidate['inputs'].items()):continue
+            with tempfile.TemporaryDirectory(prefix='.plan-',dir=base) as scratch:
+                value=await packet_reuse(pool,guard,settings,job,assignment,candidate,Path(scratch),plan_only=True)
+            if value['state']=='compatible':
+                needed=settings.policy['collection']['local_disk_floor_bytes']+PACKET_HEADROOM+3*candidate['inputs']['rounds.jsonl.gz']['byte_size']
+                if shutil.disk_usage(settings.data_dir).free<needed:
+                    return None,inventory|{'required_free_bytes':needed,'copy_headroom_unavailable':True}
+                return candidate,inventory
+    return None,inventory
+
+
+async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_plan=None):
     relative='research/jobs/'+str(job['id']);base=directory(settings,relative)
     original=path(settings,relative+'/input')
     expected=assignment['inputs']
-    missing=[]
+    missing=[];present={}
     if expected:
         for name,identity in expected.items():
             file=path(settings,relative+'/input/'+name)
-            if file.exists():verify_files(original,{name:identity})
+            if file.exists():present[name]=identity
             else:missing.append(name)
+    if missing and present:
+        await threaded(verify_files,pool,guard,settings,stopped,original,present)
     if not original.exists() or missing:
         with tempfile.TemporaryDirectory(prefix='.input-',dir=base) as scratch:
             staging=Path(scratch)/'input';staging.mkdir(mode=0o700)
-            await threaded(audit_input,pool,guard,settings,stopped,settings,job,assignment,spec,frozen,staging,stopped)
-            metadata=file_map(staging,run.INPUTS)
+            reuse_receipt=None
+            if reuse_plan:
+                assignment.pop('catalog',None)
+                size=reuse_plan['inputs']['rounds.jsonl.gz']['byte_size']
+                if shutil.disk_usage(settings.data_dir).free<settings.policy['collection']['local_disk_floor_bytes']+PACKET_HEADROOM+3*size:
+                    raise RuntimeError('Reused original packet waits for copy/output headroom')
+                value=await packet_reuse(pool,guard,settings,job,assignment,reuse_plan,staging,plan_only=False)
+                if value['state']!='verified':raise ValueError('Original reuse plan changed before input preparation')
+                reuse_receipt=value['receipt']
+                write_json(staging/'reuse-receipt.json',reuse_receipt)
+                write_json(staging/'spec.json',spec.model_dump(mode='json'))
+                shutil.copyfile(path(settings,job['source_path']),staging/'source.tar.gz')
+                previous=path(settings,'research/jobs/'+str(reuse_plan['id'])+'/input/rounds.jsonl.gz')
+                await threaded(shutil.copyfile,pool,guard,settings,stopped,previous,staging/'rounds.jsonl.gz')
+                (staging/'packet.json').unlink()
+            else:
+                await threaded(audit_input,pool,guard,settings,stopped,settings,job,assignment,spec,frozen,staging,stopped)
+            metadata=await threaded(file_map,pool,guard,settings,stopped,staging,run.INPUTS)
             if expected and metadata!=expected:raise ValueError('Recovered job inputs differ from the original packet')
-            durable(staging);await guard.check()
+            await threaded(durable,pool,guard,settings,stopped,staging);await guard.check()
             if not original.exists():os.replace(staging,original);fsync_dir(base)
             else:
                 for name in missing:os.replace(staging/name,original/name)
-                durable(original);fsync_dir(base)
+                if reuse_receipt and not (original/'reuse-receipt.json').exists():write_json(original/'reuse-receipt.json',reuse_receipt)
+                await threaded(durable,pool,guard,settings,stopped,original);fsync_dir(base)
+    # The catalog is already validated and durably retained. Do not retain its
+    # full object graph while decoding the equally large original manifest.
+    # Both callers share this assignment; a local del alone would retain it.
+    assignment.pop('catalog',None)
+    manifest,metadata=await verify_packet(pool,guard,settings,job,spec,original,expected,assignment['dataset_hash'])
+    identity=manifest['dataset_hash']
+    if not expected:
+        await guard.check()
+        async with guard.connection.transaction():
+            await guard.connection.execute('UPDATE research_job_assignment SET dataset_hash=%s,inputs=%s WHERE job_id=%s',
+                (identity,Jsonb(metadata),job['id']))
+            await archive_register(guard.connection,settings,job['id'],'input',run.INPUTS)
+    provenance=original/'reuse-receipt.json'
+    if provenance.is_file():
+        receipt=read_json(provenance,16384)
+        if receipt['dataset_hash']!=identity or receipt['current_source_hash']!=job['source_hash']:
+            raise ValueError('Original input reuse receipt changed')
+        from peritus.research.tools import call
+        idea=(await (await guard.execute('SELECT idea_id FROM strategy_variant WHERE id=%s',(job['variant_id'],))).fetchone())['idea_id']
+        receipt={'version':'verified_original_input_reuse_v1','job_id':str(job['id']),**receipt,
+            'native_dependencies_unchanged':True,'new_observations':False,'financial_acceptance':False}
+        await call(pool,settings,uuid.uuid5(job['id'],'original-input-reuse'),
+            {'action':'record_note','idea_id':str(idea),'kind':'finding','text':canonical(receipt).decode()})
+    return original,manifest,metadata
+
+
+def verify_input(original,job,spec,expected,dataset_hash):
+    """Full original verification, performed by the isolated packet child."""
     metadata=file_map(original,run.INPUTS);manifest=read_json(original/'manifest.json',MANIFEST_LIMIT)
     if checksum(original/'source.tar.gz')!=job['source_hash'] or read_json(original/'spec.json')!=spec.model_dump(mode='json'):
         raise ValueError('Original input source/configuration differs')
@@ -235,14 +349,23 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped):
     if digest(unsigned)!=identity or manifest.get('source_hash')!=job['source_hash'] or checksum(original/'rounds.jsonl.gz')!=manifest['rounds_sha256']:
         raise ValueError('Original input dataset checksum differs')
     if expected:
-        if expected!=metadata or assignment['dataset_hash']!=identity:raise ValueError('Original input identity changed')
-    else:
-        await guard.check()
-        async with guard.connection.transaction():
-            await guard.connection.execute('UPDATE research_job_assignment SET dataset_hash=%s,inputs=%s WHERE job_id=%s',
-                (identity,Jsonb(metadata),job['id']))
-            await archive_register(guard.connection,settings,job['id'],'input',run.INPUTS)
-    return original,manifest,metadata
+        if expected!=metadata or dataset_hash!=identity:raise ValueError('Original input identity changed')
+    return manifest,metadata
+
+
+async def verify_packet(pool,guard,settings,job,spec,original,expected=None,dataset_hash=None):
+    base=directory(settings,'research/jobs/'+str(job['id']))
+    with tempfile.TemporaryDirectory(prefix='.verify-',dir=base) as scratch:
+        output=Path(scratch)
+        await run.isolated(settings.config_file.parent.parent,original,output,pool,guard,settings,'peritus.research.packet')
+        value=await threaded(read_json,pool,guard,settings,threading.Event(),output/'packet.json',MANIFEST_LIMIT)
+    if value.get('state')=='invalid_evidence':raise ValueError('Original packet evidence rejected')
+    manifest=value['manifest'];metadata=value['metadata']
+    if (value.get('version')!='verified_job_packet_v1' or value['configuration']!=spec.model_dump(mode='json')
+        or manifest.get('source_hash')!=job['source_hash'] or metadata['source.tar.gz']['sha256']!=job['source_hash']
+        or (expected and (expected!=metadata or dataset_hash!=manifest['dataset_hash']))):
+        raise ValueError('Original packet verification identity changed')
+    return manifest,metadata
 
 
 async def bind_run(guard,settings,job,spec,manifest):
@@ -288,7 +411,7 @@ async def seal(guard,settings,job,spec,manifest,output):
         await archive_register(guard.connection,settings,job['id'],'output',run.OUTPUTS)
 
 
-async def reuse_published(guard,settings,job,assignment,output):
+async def reuse_published(pool,guard,settings,job,assignment,output):
     """An exact manual/other original publication is evidence, not a new test."""
     conn=guard.connection
     original=await (await conn.execute("SELECT * FROM research_run WHERE id=%s AND state='completed'",(job['run_id'],))).fetchone()
@@ -300,15 +423,17 @@ async def reuse_published(guard,settings,job,assignment,output):
     expected={name:{k:by_name[name][k] for k in ('sha256','byte_size')} for name in run.INPUTS}
     metadata={name:{k:row[k] for k in ('sha256','byte_size')} for name,row in by_name.items()}
     if assignment['inputs']!=expected:raise ValueError('Queued duplicate inputs differ from original published evidence')
+    stopped=threading.Event()
+    async def io(function,*args):return await threaded(function,pool,guard,settings,stopped,*args)
     for name,row in by_name.items():
         folder='input' if name in run.INPUTS else 'output'
         if row['relative_path']!=original['relative_path']+'/'+folder+'/'+name:raise ValueError('Original duplicate artifact path changed')
-        verify_files(path(settings,original['relative_path']+'/'+folder),{name:metadata[name]})
+        await io(verify_files,path(settings,original['relative_path']+'/'+folder),{name:metadata[name]})
     for name in run.OUTPUTS:
         target=output/name
-        if target.exists():verify_files(output,{name:metadata[name]})
-        else:shutil.copyfile(path(settings,by_name[name]['relative_path']),target)
-    durable(output);await guard.check()
+        if target.exists():await io(verify_files,output,{name:metadata[name]})
+        else:await io(shutil.copyfile,path(settings,by_name[name]['relative_path']),target)
+    await io(durable,output);await guard.check()
     request={'action':'reuse_experiment_evidence','job_id':str(job['id'])}
     result={'action':'reuse_experiment_evidence','data':{'job_id':str(job['id']),'run_id':str(job['run_id']),
         'source_hash':job['source_hash'],'dataset_hash':assignment['dataset_hash'],
@@ -321,16 +446,19 @@ async def reuse_published(guard,settings,job,assignment,output):
     return True
 
 
-async def publish(guard,settings,job,assignment,result):
+async def publish(pool,guard,settings,job,assignment,result):
     if job['state']!='completed':await health(guard,settings)
     validate_assignment(job,assignment)
+    assignment.pop('catalog')
     base='research/jobs/'+str(job['id']);original=path(settings,base+'/input')
     output=path(settings,base+'/attempts/'+str(result['ordinal'])+'/output')
-    verify_files(original,assignment['inputs']);verify_files(output,result['outputs'])
+    stopped=threading.Event()
+    async def io(function,*args):return await threaded(function,pool,guard,settings,stopped,*args)
+    await io(verify_files,output,result['outputs'])
     report=read_json(output/'report.json')
     if report!=result['report'] or digest(report)!=result['report_hash']:raise ValueError('Sealed report changed')
-    manifest=read_json(original/'manifest.json',MANIFEST_LIMIT)
     spec=job_spec(job)
+    manifest,_=await verify_packet(pool,guard,settings,job,spec,original,assignment['inputs'],assignment['dataset_hash'])
     validate_output(report,spec,manifest,job['source_hash'])
     destination=path(settings,'research/runs/'+str(result['run_id']))
     # The service uses a private umask. Published development evidence needs
@@ -345,12 +473,15 @@ async def publish(guard,settings,job,assignment,result):
             staged=published_directory(Path(scratch)/'run')
             for folder,names,source in (('input',run.INPUTS,original),('output',run.OUTPUTS,output)):
                 target=published_directory(staged/folder)
-                for name in names:shutil.copyfile(source/name,target/name);(target/name).chmod(0o440)
-            verify_files(staged/'input',assignment['inputs']);verify_files(staged/'output',result['outputs'])
-            durable(staged);await guard.check();os.replace(staged,destination);fsync_dir(destination.parent)
+                for name in names:
+                    await io(shutil.copyfile,source/name,target/name)
+                    (target/name).chmod(0o440)
+            await io(verify_files,staged/'input',assignment['inputs'])
+            await io(verify_files,staged/'output',result['outputs'])
+            await io(durable,staged);await guard.check();os.replace(staged,destination);fsync_dir(destination.parent)
     path(settings,str(destination.relative_to(settings.data_dir)))
     for folder,metadata in (('input',assignment['inputs']),('output',result['outputs'])):
-        verify_files(path(settings,str((destination/folder).relative_to(settings.data_dir))),metadata)
+        await io(verify_files,path(settings,str((destination/folder).relative_to(settings.data_dir))),metadata)
     if job['state']!='completed':await health(guard,settings)
     await guard.check();conn=guard.connection
     # Publication runs on the SAME backend holding the singleton. Connection
@@ -474,44 +605,79 @@ async def work(settings,identity=None,*,scheduled=False):
             await health(guard,settings)
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
             assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
-            if result:return await publish(guard,settings,job,assignment,result)
+            if result:return await publish(pool,guard,settings,job,assignment,result)
             if job['state']=='running':
                 # Adopt complete original output before consuming the retry.
                 previous=path(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
                 if assignment and assignment['inputs'] and job['run_id'] and all((previous/name).exists() for name in run.OUTPUTS):
                     spec=job_spec(job)
-                    manifest=read_json(path(settings,'research/jobs/'+str(job['id'])+'/input/manifest.json'),MANIFEST_LIMIT)
+                    assignment.pop('catalog',None)
+                    manifest,_=await verify_packet(pool,guard,settings,job,spec,
+                        path(settings,'research/jobs/'+str(job['id'])+'/input'),assignment['inputs'],assignment['dataset_hash'])
                     await seal(guard,settings,job,spec,manifest,previous)
                     result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
-                    return await publish(guard,settings,job,assignment,result)
+                    del manifest,assignment
+                    assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+                    return await publish(pool,guard,settings,job,assignment,result)
                 await guard.execute("UPDATE research_run_job SET state='technical_failure',error_code='Interrupted' WHERE id=%s",(job['id'],))
                 if job['attempt']>=2:return {'state':'technical_failure','reason':'attempts_exhausted','job_id':str(job['id'])}
+            del assignment
+            try:
+                if await threaded(checksum,pool,guard,settings,stopped,path(settings,job['source_path']))!=job['source_hash']:
+                    raise ValueError('Original queued source checksum differs')
+                assignment=await original_assignment(pool,guard,settings,job,register=False)
+                reuse_plan,inventory=await input_plan(pool,guard,settings,job,assignment,stopped)
+            except INVALID:
+                # Corruption retains the original terminal InvalidEvidence
+                # disposition. Only unavailable cache/headroom waits freely.
+                await guard.execute("UPDATE research_run_job SET state='running',attempt=attempt+1,error_code=NULL WHERE id=%s",(job['id'],))
+                job=await load_job(guard.connection,job['id'])
+                raise
+            if inventory.get('missing_artifacts') and reuse_plan is None:
+                receipt={'state':'waiting','reason':'original_input_cache_unavailable','job_id':str(job['id']),
+                    'attempt':job['attempt'],**inventory,'trading_authorized':False}
+                await status(pool,'research_job','waiting','Original input cache is unavailable; no execution attempt consumed.',receipt)
+                return receipt
+            assignment.pop('catalog',None)
+            del assignment
             await guard.execute("UPDATE research_run_job SET state='running',attempt=attempt+1,error_code=NULL WHERE id=%s",(job['id'],))
             job=await load_job(guard.connection,job['id'])
+            assignment=await original_assignment(pool,guard,settings,job)
             spec=job_spec(job)
             if specification_hash(spec)!=job['config_hash'] or job['policy_hash']!=load_policy(settings.config_file.parent).digest:
                 raise ValueError('Queued source/configuration/policy differs from the frozen batch')
             base=directory(settings,'research/jobs/'+str(job['id']))
             async with run.pinned_kernel(settings.config_file.parent.parent,path(settings,job['source_path']),job['source_hash'],base) as frozen:
                 audit_compatible(settings.config_file.parent.parent.resolve(),frozen)
-                assignment=await original_assignment(pool,guard,settings,job)
-                original,manifest,_=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped)
+                original,manifest,_=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_plan=reuse_plan)
                 await bind_run(guard,settings,job,spec,manifest)
                 job=await load_job(guard.connection,job['id'])
                 output=directory(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
                 await guard.check()
-                assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
-                reused=await reuse_published(guard,settings,job,assignment,output) if not isinstance(spec,RevalidationSpec) else False
+                assignment=await (await guard.execute('SELECT job_id,dataset_hash,inputs FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+                reused=await reuse_published(pool,guard,settings,job,assignment,output) if not isinstance(spec,RevalidationSpec) else False
                 if not reused:await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind)
                 await guard.check();await seal(guard,settings,job,spec,manifest,output)
+            # Publication revalidates the durable catalog itself. Release the
+            # input manifest before loading that catalog and its own manifest.
+            del manifest,assignment
             assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
-            receipt=await publish(guard,settings,job,assignment,result)
+            receipt=await publish(pool,guard,settings,job,assignment,result)
             await resolve(pool,'research_job_failure')
             await status(pool,'research_job','completed','Original queued research result published; no qualification or trading.',receipt)
             return receipt
         except BaseException as exc:
             stopped.set()
+            if guard.lost:
+                # Record the original interruption without changing stale job
+                # state or overwriting a successor's service/issue projection.
+                from peritus.operations.records import activity
+                try:
+                    async with asyncio.timeout(5),pool.connection() as conn:
+                        await activity(conn,'error','research_job','Original research job lost supervision; evidence and attempts retained.',
+                            {'job_id':str(job['id']),'attempt':job['attempt'],'failure_code':guard.failure_code or 'supervision_lost'})
+                except Exception:pass
             # A dead guard must not write stale failure state over its successor.
             if not guard.lost:
                 try:

@@ -22,11 +22,12 @@ class Fence:
         self.connection=connection;self.lost=False;self.namespace=namespace;self.key=key
         self.observer=observer or connection
         self.owner_pid=connection.info.backend_pid
-        self.scope_check=None
+        self.scope_check=None;self.failure_code=None
 
     async def check(self,*,background=False):
         if self.lost:raise FenceLost('Research singleton connection lost')
         conn=self.observer if background else self.connection
+        phase='lock_probe'
         try:
             async with asyncio.timeout(2):
                 row=await (await conn.execute('''SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory'
@@ -34,13 +35,15 @@ class Fence:
                     (self.owner_pid,self.namespace or 0,self.key if self.key>=0 else self.key+2**32,2 if self.namespace is not None else 1))).fetchone()
                 if not row['held']:raise FenceLost('Research singleton is no longer held')
             if self.scope_check is not None:
+                phase='admission'
                 async with asyncio.timeout(10):await self.scope_check(conn)
         except psycopg.errors.InFailedSqlTransaction:
             # A rejected statement retains the session/advisory lock. The
             # foreground transaction owns rollback; this is not fence loss.
             # Keep probing so backend loss still cancels a stalled transaction.
             raise
-        except Exception:
+        except Exception as exc:
+            self.failure_code=phase+'_'+type(exc).__name__
             self.lost=True
             raise FenceLost('Research singleton connection lost') from None
 

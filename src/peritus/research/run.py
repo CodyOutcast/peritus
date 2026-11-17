@@ -85,6 +85,11 @@ async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,k
     module={'factor_screen':'peritus.engine.screen','portfolio_replay':'peritus.engine.replay',
             'replay_study':'peritus.engine.study','chronological_evaluation':'peritus.engine.evaluation',
             'fixed_revalidation':'peritus.engine.evaluation'}[kind]
+    await isolated(project,input_dir,output_dir,pool,guard,settings,module,timeout=timeout,kind=kind)
+
+
+async def isolated(project,input_dir,output_dir,pool,guard,settings,module,*,timeout=600,kind='packet_verification'):
+    """One supervised child; no database, secrets, network or unassigned data."""
     process=await asyncio.create_subprocess_exec(*command(project,input_dir,output_dir,module),
         env={'PATH':'/usr/bin','LANG':'C.UTF-8'},stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,start_new_session=True)
