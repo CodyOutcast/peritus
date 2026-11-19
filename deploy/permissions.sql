@@ -232,6 +232,9 @@ GRANT EXECUTE ON FUNCTION research_search_quota() TO peritus_model,peritus_evalu
 GRANT EXECUTE ON FUNCTION research_prepared_search(uuid,text) TO peritus_model;
 
 GRANT EXECUTE ON FUNCTION research_graph_revision() TO peritus_agent,peritus_evaluator;
+REVOKE ALL ON FUNCTION research_hypothesis_pending(uuid)
+ FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+GRANT EXECUTE ON FUNCTION research_hypothesis_pending(uuid) TO peritus_evaluator;
 
 REVOKE SELECT(graph_task_id,graph_decision),INSERT(graph_task_id,graph_decision),UPDATE(graph_task_id,graph_decision) ON model_operation FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check;
 
@@ -273,6 +276,14 @@ REVOKE ALL ON research_publication_summary FROM peritus_lab,peritus_research,per
 REVOKE ALL ON FUNCTION research_display_fields(jsonb,text[]),research_display_reasons(jsonb),research_display_metrics(jsonb),research_publication_value(text,uuid),guard_research_publication_summary(),publish_research_summary(),research_published_status(),research_published_document(text,uuid)
  FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 GRANT EXECUTE ON FUNCTION research_published_status(),research_published_document(text,uuid) TO peritus_lab;
+
+REVOKE ALL ON research_learning_digest FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+REVOKE ALL ON FUNCTION research_learning_value(uuid),guard_research_learning(),publish_research_learning(),research_learning_read(uuid[]),research_learning_recent()
+ FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+GRANT SELECT ON research_learning_digest TO peritus_evaluator;
+GRANT EXECUTE ON FUNCTION research_learning_read(uuid[]),research_learning_recent() TO peritus_lab,peritus_evaluator;
+REVOKE ALL ON FUNCTION research_strategy_jobs(uuid[]) FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+GRANT EXECUTE ON FUNCTION research_strategy_jobs(uuid[]) TO peritus_lab,peritus_evaluator;
 
 -- Original fixed-rule assessments remain evaluator-owned. Models and browser
 -- cannot author eligibility, change recent periods or inject review metrics.

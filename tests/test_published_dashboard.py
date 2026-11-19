@@ -257,7 +257,7 @@ def test_poll_renders_recorded_evidence_as_text_and_clears_old_results_on_empty_
       }
       for(const id of ['connection','updated','evidence-stages','qualification-count','qualification-records','release-records',
         'historical-pnl','shadow-pnl','historical-evidence','shadow-evidence'])nodes.set('#'+id,new Node(id));
-      const ctx={document:{querySelector:s=>nodes.get(s)??null,createElement:t=>new Node(t),createElementNS:(ns,t)=>new Node(t)},
+      const ctx={document:{querySelector:s=>nodes.get(s)??null,querySelectorAll:()=>[],createElement:t=>new Node(t),createElementNS:(ns,t)=>new Node(t)},
         window:{setTimeout:()=>{}},Date};
       vm.runInNewContext(process.argv[1],ctx);
       const attack='<img src=x onerror="throw Error()">';

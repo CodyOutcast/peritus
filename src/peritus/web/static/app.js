@@ -12,6 +12,38 @@ function element(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
+let cleanupDeadline = 0;
+function renderCleanup(services) {
+  const target = document.querySelector('#cleanup-status');
+  if (!target) return;
+  target.replaceChildren();
+  const limits = {market:7200,backups:129600,research:129600,scratch:129600,temporary:129600};
+  const labels = {market:'Market cache',backups:'Local backups',research:'Research bulk files',scratch:'Test scratch and caches',temporary:'Interrupted downloads'};
+  const gib = value => Number.isFinite(value) ? (value/1073741824).toFixed(2)+' GiB' : 'unknown';
+  for (const [scope,maximum] of Object.entries(limits)) {
+    const service = services?.find(row => row.name === 'cleanup_'+scope), details = service?.details;
+    const age = (Date.now()-Date.parse(details?.last_success_at))/1000;
+    const available = Number.isFinite(age) && age >= -5 && age <= maximum;
+    const row = element('article',undefined,'service'), body = element('div');
+    const checked = available ? new Date(details.last_success_at).toLocaleString('en-GB',{timeZone:'Asia/Shanghai',hour12:false})+' CST' : 'unavailable';
+    const counts = service?.state === 'healthy' ? details : details?.last_successful_removal;
+    body.append(element('h3',labels[scope]),element('p',`Last successful check: ${checked}. Last completed removal: ${counts?.files_removed ?? 'unknown'} files, ${gib(counts?.bytes_reclaimed)}.`));
+    if (details) {
+      body.append(element('small',`Disk free ${gib(details.disk_free_bytes)}; protected reserve ${gib(details.disk_floor_bytes)}. Skipped/protected: ${Object.entries(details.skipped || {}).map(([key,value])=>key.replaceAll('_',' ')+': '+value).join('; ') || 'none recorded'}.`));
+      if (details.error_type) body.append(element('p',`Cleanup failed (${details.error_type}); inspect the scheduled job.`));
+    }
+    row.append(body,element('span',!available ? 'UNAVAILABLE' : service.state.toUpperCase(),!available || !['healthy','waiting'].includes(service.state) ? 'badge warning' : 'badge'));
+    target.append(row);
+  }
+  cleanupDeadline = performance.now()+150000;
+}
+window.setInterval?.(() => {
+  if (cleanupDeadline && performance.now() >= cleanupDeadline) {
+    cleanupDeadline = 0;
+    const target = document.querySelector('#cleanup-status');
+    if (target) target.replaceChildren(element('p','Cleanup checks unavailable. Restore the dashboard connection.'));
+  }
+},1000);
 function renderEvidence(data) {
   const stages = document.querySelector('#evidence-stages');
   if (stages && data.lifecycle) {
@@ -163,6 +195,7 @@ async function refresh() {
     if (response.status === 401) { location.assign("/login"); return; }
     if (!response.ok) throw new Error("unavailable");
     const data = await response.json();
+    renderCleanup(data.services);
     window.PeritusWorkspace?.render(data);
     renderEvidence(data);
     renderDiscovery(data);
@@ -170,6 +203,7 @@ async function refresh() {
     window.PeritusExecution?.status(data.execution);
     const executionLabel = document.querySelector('#execution-mode-label');
     if (executionLabel) executionLabel.textContent = 'Execution ' + data.control.execution_mode.replaceAll('_',' ');
+    if (executionLabel) executionLabel.dataset.tone = data.control.execution_mode === 'disabled' ? 'neutral' : 'info';
     const capitalLabel = document.querySelector('#execution-capital-label');
     if (capitalLabel) capitalLabel.textContent = `Authorized capital: ${data.control.authorized_capital} lamports. Current release, wallet and risk gates remain required.`;
     for (const node of document.querySelectorAll("[data-count]")) node.textContent = data.counts[node.dataset.count];
@@ -306,12 +340,13 @@ async function refresh() {
     connection.textContent = "CONNECTED";
     connection.className = "badge";
   } catch {
+    renderCleanup([]);
     window.PeritusWorkspace?.availability(false);
     const executionState = document.querySelector('#execution-view-state');
     if (executionState) executionState.textContent = 'STALE / UNAVAILABLE';
     renderDiscovery({});
-    connection.textContent = "STALE · RETRYING";
-    connection.className = "badge warning";
+    connection.textContent = "UNAVAILABLE · RETRYING";
+    connection.className = "badge unavailable";
     for (const button of document.querySelectorAll("#research-control-form button")) button.disabled = true;
   } finally {
     window.setTimeout(refresh, 5000);

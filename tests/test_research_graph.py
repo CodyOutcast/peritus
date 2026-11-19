@@ -46,7 +46,7 @@ def test_large_memory_projection_retains_original_receipt_for_card_reads():
     large={'action':'read_research_memory','data':{'memory_call_id':receipt,'notes':['untrusted evidence '*1000]}}
     bounded=graph.compact(large)
     assert bounded['omitted_large_projection'] and bounded['action']=='read_research_memory'
-    assert bounded['data']=={'memory_call_id':receipt,'notes':[],'development_evidence':[]} and len(canonical(bounded))<8000
+    assert bounded['data']=={'memory_call_id':receipt,'ideas':[],'notes':[],'development_evidence':[],'sources':[]} and len(canonical(bounded))<8000
     assert 'untrusted evidence' not in canonical(bounded).decode()
 
 
@@ -59,6 +59,52 @@ def test_compact_memory_keeps_actual_card_membership_and_published_run_ids():
     assert data['notes']==[{'note_id':note,'kind':'hypothesis_card'}]
     assert data['development_evidence']==value['data']['development_evidence']
     assert len(canonical(graph.compact(value,300)))<=300
+
+
+@pytest.mark.asyncio
+async def test_memory_reference_types_survive_pruning_and_intervening_reads():
+    receipt,idea,note,run,source=map(str,(uuid.uuid4() for _ in range(5)))
+    memory={'action':'read_research_memory','data':{'memory_call_id':receipt,
+        'ideas':[{'idea_id':idea,'mechanism':'untrusted '*2000}],
+        'notes':[{'note_id':note,'kind':'hypothesis_card','text':'untrusted '*2000}],
+        'development_evidence':[{'run_id':run,'outcome':'insufficient_evidence'}],
+        'sources':[{'source_id':source,'claim':'untrusted '*2000}]}}
+    bounded=graph.compact(memory)
+    assert bounded['data']=={'memory_call_id':receipt,'ideas':[{'idea_id':idea}],
+        'notes':[{'note_id':note,'kind':'hypothesis_card'}],
+        'development_evidence':[{'run_id':run,'outcome':'insufficient_evidence'}],
+        'sources':[{'source_id':source}]}
+    runtime=graph.Runtime(None,None,None,None)
+    state=await runtime.evaluate({'status':'acted','step':1,'reply':memory,'recent':[]})
+    assert state['memory_receipts']==[{'action':'read_research_memory','data':bounded['data']}]
+    state=await runtime.evaluate({**state,'status':'acted','reply':{'action':'read_notes','data':{}},'step':2})
+    assert state['memory_receipts'][0]['data']==bounded['data']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field',['closest_ideas','source_ids','development_run_ids'])
+async def test_wrong_hypothesis_reference_type_gets_bounded_feedback_without_broker_or_auto_correction(field):
+    from test_research_memory import card
+    receipt,idea,note=map(str,(uuid.uuid4() for _ in range(3)))
+    class Guard:
+        async def check(self):pass
+    class Broker:
+        def __init__(self):self.calls=[]
+        async def call(self,*args,**kwargs):self.calls.append(args);return {'status':'rejected','code':'policy_rejected'}
+    broker=Broker();runtime=graph.Runtime(broker,None,Guard(),None)
+    request={'action':'propose_hypothesis','memory_call_id':receipt,'card':card(idea)}
+    request['card'][field]=[note]
+    state={'status':'validated','task_id':str(uuid.uuid4()),'step':2,'request':request,
+        'memory_receipts':[{'action':'read_research_memory','data':{
+            'memory_call_id':receipt,'ideas':[{'idea_id':idea}],'notes':[{'note_id':note,'kind':'finding'}],
+            'development_evidence':[],'sources':[]}}]}
+    feedback=await runtime.act(state);data=feedback['reply']['data']
+    assert not broker.calls and data['code']=='hypothesis_reference_type_mismatch'
+    assert data['invalid_fields']==[field] and data['allowed_references']['closest_ideas']==[idea]
+    assert request['card'][field]==[note] and not data['evidence_accepted']
+    request['card'][field]=[idea] if field=='closest_ideas' else []
+    await runtime.act(state)
+    assert len(broker.calls)==1  # Corrected proposals still require trusted admission.
 
 
 @pytest.mark.asyncio
@@ -247,6 +293,99 @@ async def admitted(settings):
         for name,state,details in (('snapshot_collector','observing',{}),('collection_monitor','healthy',{}),('collection_integrity','ready',data)):
             conn.execute('INSERT INTO service_status(name,state,summary,details) VALUES(%s,%s,%s,%s)',(name,state,'labeled fixture',Jsonb(details)))
     return settings
+
+
+@pytest.mark.asyncio
+async def test_oversized_cached_context_retries_with_fresh_health_and_original_receipt(settings,monkeypatch):
+    """Actual failed-admission shape: oversized JSONB and historical timestamps."""
+    from peritus.research import context as context_module
+    settings=await admitted(settings)
+    original=context_module.research_context
+    async def historical(conn,settings):
+        value=await original(conn,settings)
+        value.pop('idea_generation',None)  # Legacy fixture, no invention model.
+        value['notes']=[{'note_id':str(uuid.uuid4()),'kind':'finding','text':'原始 evidence '*2200}]
+        for key in ('collector_at','monitor_at','integrity_at'):
+            value['health'][key]=(datetime.now(timezone.utc)-timedelta(days=1)).isoformat()
+        return value
+    monkeypatch.setattr(context_module,'research_context',historical)
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            revision=(await (await conn.execute('SELECT research_graph_revision() AS r')).fetchone())['r']
+        input_hash=graph.digest({'version':graph_spec.VERSION,'source_hash':graph_spec.identity(Path.cwd()),'revision':revision})
+        receipt=uuid.uuid5(uuid.NAMESPACE_URL,'peritus/context/'+input_hash)
+        saved=await tools.call(pool,settings,receipt,{'action':'read_research_context'})
+        saved_hash=graph.digest(saved)
+        assert graph_spec.ready(saved['data']['health'],saved['data']['source_hash'])
+        async with pool.connection() as conn:
+            assert (await (await conn.execute('SELECT octet_length(%s::jsonb::text) AS n',
+                (Jsonb(saved['data']),))).fetchone())['n']>32768
+        model=ModelStub([{'action':'search_catalog','query':'labeled recovery probe'}])
+        result=await graph.step(settings,tools=ToolStub(pool,settings),inference=model)
+        assert result['state']=='active' and result['decisions']==1 and len(model.calls)==1
+        async with pool.connection() as conn:
+            row=await (await conn.execute('SELECT manifest,octet_length(manifest::text) AS bytes FROM research_graph_task')).fetchone()
+            assert row['bytes']<=32768 and row['manifest']['context']['projection_narrowed']
+            assert row['manifest']['context']['notes'][0]['note_id']==saved['data']['notes'][0]['note_id']
+            assert 'text' not in row['manifest']['context']['notes'][0]
+            assert not graph_spec.ready(row['manifest']['context']['health'],saved['data']['source_hash'])
+            assert row['manifest']['context_receipt']=={'tool_call_id':str(receipt),'context_sha256':graph.digest(saved['data'])}
+            assert (await (await conn.execute('SELECT count(*) AS n FROM research_tool_call WHERE action=\'read_research_context\'')).fetchone())['n']==1
+        assert graph.digest(await tools.call(pool,settings,receipt,{'action':'read_research_context'}))==saved_hash
+        assert result['task_id']==str(uuid.uuid5(uuid.UUID(saved['data']['idea_id']),input_hash))
+
+
+@pytest.mark.asyncio
+async def test_health_loss_during_context_read_waits_before_any_model_or_task(settings):
+    settings=await admitted(settings)
+    class LoseHealth(ToolStub):
+        async def call(self,*args,**kwargs):
+            result=await super().call(*args,**kwargs)
+            with psycopg.connect(settings.database_dsn) as conn:
+                conn.execute("UPDATE service_status SET state='degraded' WHERE name='collection_monitor'")
+            return result
+    model=ModelStub([])
+    async with make_pool(settings.database_dsn) as pool:
+        result=await graph.step(settings,tools=LoseHealth(pool,settings),inference=model)
+    assert result['state']=='waiting' and result['reasons']==['monitor_not_healthy'] and not model.calls
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute('SELECT count(*) FROM research_graph_task').fetchone()==(0,)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field',['source_hash','revision'])
+async def test_changed_context_identity_waits_without_model_call(settings,field):
+    settings=await admitted(settings)
+    class Changed(ToolStub):
+        async def call(self,*args,**kwargs):
+            reply=await super().call(*args,**kwargs)
+            return {**reply,'result':{**reply['result'],'data':{**reply['result']['data'],field:'0'*64}}}
+    model=ModelStub([])
+    async with make_pool(settings.database_dsn) as pool:
+        result=await graph.step(settings,tools=Changed(pool,settings),inference=model)
+    assert result['reason']=='scoped_context_identity_changed' and not model.calls
+
+
+def test_admission_projection_preserves_required_facts_and_original_context():
+    from copy import deepcopy
+    context={'source_hash':'a'*64,'idea_id':str(uuid.uuid4()),'backlog_hash':'b'*64,
+        'health':{},'notes':[{'note_id':'original-note','text':'n'*18000}],
+        'shared_memory':{'notes':[{'note_id':'memory-note','kind':'hypothesis_card','text':'m'*33000}],
+            'technical_failures':[{'job_id':'exhausted','attempt':2}]},
+        'backlog':{'recent_development_jobs':[{'job_id':'exhausted','attempt':2}],
+            'opportunities':[{'proposal_id':'pending'}]},
+        'idea_generation':{'ordinal':12,'mode':'open','brief':{'recent_questions':['original question']}}}
+    before=deepcopy(context);health={'expected_auditor_hash':'c'*64,'data':{'development_dates':['original-date']}}
+    manifest=graph.admission_manifest(context,health,uuid.uuid4())
+    assert manifest and context==before
+    projected=manifest['context']
+    assert projected['health']==health and projected['idea_generation']==context['idea_generation']
+    assert projected['backlog']==context['backlog']
+    assert projected['shared_memory']['technical_failures']==context['shared_memory']['technical_failures']
+    assert projected['shared_memory']['notes']==[{'note_id':'memory-note','kind':'hypothesis_card'}]
+    assert len(json.dumps(manifest,ensure_ascii=True).encode())<=32768
+    context['idea_generation']['brief']['required']='x'*40000
+    assert graph.admission_manifest(context,health,uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio
@@ -515,16 +654,15 @@ async def test_blocked_exhausted_proposal_returns_to_same_graph_and_corrects_wit
         first=await graph.step(settings,tools=client,inference=model)
         memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')
         model.requests.append(request(note,memory))
-        assert (await graph.step(settings,tools=client,inference=model))['state']=='waiting'
         rejected=await graph.step(settings,tools=client,inference=model)
-        assert rejected['reason']=='serial_admission_rejected' and rejected['decisions']==2 and len(model.calls)==2
+        assert rejected['state']=='active' and rejected['decisions']==2 and len(model.calls)==2
         corrected=request(note,memory,parameters={'feature':'steady_return_fraction','lookback_minutes':30,'horizon_minutes':15,'top_n':3})
         model.requests.append(corrected)
         retry=await graph.step(settings,tools=client,inference=model)
         assert retry['state']=='waiting' and retry['decisions']==3 and retry['task_id']==first['task_id']
         prompt=json.loads(model.calls[-1][1][0]['content'])
         feedback=prompt['recent'][-1]
-        assert feedback['action']=='tool_rejected' and feedback['data']['serial_admission']['state']=='review_required'
+        assert feedback['action']=='tool_rejected' and 'original_technical_attempts_exhausted' in feedback['data']['blockers']
         assert not feedback['data']['evidence_accepted']
         assert (await jobs.work(settings,scheduled=True))['state']=='completed'
         assert (await graph.step(settings,tools=client,inference=model))['reason']=='proposal_admitted'

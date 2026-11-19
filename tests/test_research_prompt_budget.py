@@ -1,0 +1,113 @@
+"""Labelled local prompt fixtures; no provider request or market preview."""
+import copy
+import json
+import uuid
+
+import pytest
+
+from peritus.research import graph,graph_spec,learning
+from peritus.research.files import canonical
+
+
+class Guard:
+    async def check(self):pass
+
+
+class Inference:
+    async def complete(self,identity,messages,**kwargs):
+        self.prompt=json.loads(messages[0]['content'])
+        return {'status':'waiting','code':'labelled_no_provider_fixture'}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('evidence_size',[0,4000])
+async def test_dense_agenda_and_original_draft_fit_without_hiding_failed_jobs_or_changing_plan(evidence_size):
+    digests=[{'run_id':str(uuid.uuid4()),'calculation_hash':str(i)*64,'dataset_hash':'d'*64,
+        'report_sha256':'e'*64,'configuration':{'feature':'depth_deficit_avoidance','lookback_minutes':60},
+        'disposition':'insufficient_evidence','numeric_outcome':'insufficient_evidence',
+        'applicability':'Exact original calculation and dataset only. '*3,
+        'next_action':'Identify the recorded sample limitation before revisiting. '*3,
+        'insufficient_reasons':['insufficient_causal_depth_pairs','incomplete_sampling_history'],
+        'sample':{'detail_state':'not_recorded_in_original','decision_counts':{'skipped':4028,
+            'reason_insufficient_causal_depth_pairs':4015}}} for i in range(3)]
+    data={'development_data_ready':True,'development_dates':['2026-11-%02d'%i for i in range(1,15)],
+        'development_begins_at':'2026-11-01T00:00:00+00:00','development_ends_at':'2026-11-15T00:00:00+00:00',
+        'history_exception':{'eligible':True,'scope':'exploratory_observed_cohort',
+            'unresolved_discovery_gaps':42,'qualification_eligible':False,'complete_history_accepted':False}}
+    plan=learning.agenda({'data':data},{'remaining':1},digests,learning.QUESTIONS)
+    jobs=[{'job_id':str(uuid.uuid4()),'calculation_hash':str(i)*64,'state':'technical_failure',
+        'attempt':2,'error_code':'labelled_fixture_failure','begins_at':data['development_begins_at'],
+        'ends_at':data['development_ends_at']} for i in range(6)]
+    memory={'action':'read_research_memory','data':{'memory_call_id':str(uuid.uuid4()),
+        'notes':[{'note_id':str(uuid.uuid4()),'kind':'hypothesis_draft'} for _ in range(10)],
+        'ideas':[{'idea_id':str(uuid.uuid4())} for _ in range(3)],
+        'sources':[{'source_id':str(uuid.uuid4())} for _ in range(3)]}}
+    working={'action':'read_hypothesis_card','data':{'note_id':str(uuid.uuid4()),
+        'memory_call_id':memory['data']['memory_call_id'],
+        'card':{'hypothesis':{'mechanism':'x'*1600,'prediction':'A labelled, measurable competing prediction.',
+            'falsifier':'The frozen comparison would not separate the groups.'},
+            'evidence':{'retained_original_evidence':'x'*evidence_size}}}}
+    state={'task_id':str(uuid.uuid4()),'step':1,'recent':[memory],
+        'memory_receipts':[memory],'working_card':working,
+        'invention':{'selected_index':0,'drafts':[{'note_id':str(uuid.uuid4()),
+            'draft':{'question':'Labelled original causal question.','mechanism':'x'*2600}}],
+            'selection_reason':'Faithful measured discriminator.'},
+        'context':{'program':{},'health':{'data':data},'research_plan':plan,
+            'backlog':{'recent_development_jobs':jobs,'variants':[{'variant_id':str(uuid.uuid4()),
+                'config_hash':'c'*64,'feature':'momentum','lookback_minutes':60,'horizon_minutes':15,
+                'top_n':3,'kind':'portfolio_replay'} for _ in range(10)]},
+            'shared_memory':{'optional_older_note':'x'*7000}}}
+    before=copy.deepcopy(state);model=Inference()
+    result=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert result['reason']=='labelled_no_provider_fixture'
+    assert state==before and len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    assert model.prompt['backlog']['recent_development_jobs']==jobs
+    assert model.prompt['research_plan']['plan_hash']==plan['plan_hash']
+    assert model.prompt['research_plan']['remaining_configurations']==1
+    assert [(q['feature'],q['state'],q['minimum_counted_configurations'])
+        for q in model.prompt['research_plan']['questions']]==[(q['feature'],q['state'],q['minimum_counted_configurations'])
+        for q in plan['questions']]
+    assert model.prompt['research_plan']['lessons'][0]['sample']['detail_state']=='not_recorded_in_original'
+    assert model.prompt['invention']['selected_draft']==state['invention']['drafts'][0]
+    assert model.prompt['working_card']==working
+
+
+def test_minimal_agenda_keeps_scope_question_costs_and_original_fact_identities():
+    original=learning.agenda({'data':{}},{'remaining':1},[{'run_id':'labelled_original',
+        'dataset_hash':'d'*64,'calculation_hash':'c'*64,'disposition':'insufficient_evidence',
+        'sample':{'detail_state':'not_recorded_in_original'}}],learning.QUESTIONS)
+    before=copy.deepcopy(original);value=learning.prompt_agenda(original,minimal=True)
+    assert original==before and value['plan_hash']==original['plan_hash']
+    assert value['remaining_configurations']==1 and value['scope']==original['scope']
+    assert value['lessons'][0]['dataset_hash']=='d'*64
+    assert value['lessons'][0]['sample']['detail_state']=='not_recorded_in_original'
+    assert value['lessons'][0]['disposition']=='insufficient_evidence'
+    assert [(q['feature'],q['state'],q['minimum_counted_configurations']) for q in value['questions']]==[
+        (q['feature'],q['state'],q['minimum_counted_configurations']) for q in original['questions']]
+
+
+@pytest.mark.asyncio
+async def test_exact_receipt_duplicate_is_removed_but_new_prose_and_rejected_tools_remain():
+    receipt={'action':'read_research_memory','data':{'memory_call_id':str(uuid.uuid4()),'notes':[]}}
+    prose={'action':'read_research_memory','data':{'memory_call_id':str(uuid.uuid4()),
+        'notes':[{'note_id':str(uuid.uuid4()),'text':'Original evidence must stay available.'}]}}
+    rejected={'action':'tool_rejected','data':{'reason':'Unchanged rejected inputs grant no evidence.'}}
+    state={'task_id':str(uuid.uuid4()),'step':2,'recent':[receipt,prose,rejected],
+        'memory_receipts':[receipt],'context':{'program':{},'backlog':{}}}
+    before=copy.deepcopy(state);model=Inference()
+    await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert state==before and model.prompt['recent']==[prose,rejected]
+    assert model.prompt['memory_receipts']==[receipt]
+
+
+@pytest.mark.asyncio
+async def test_essential_evidence_too_large_records_a_limitation_without_inference_or_truncation():
+    card={'action':'read_hypothesis_card','data':{'note_id':str(uuid.uuid4()),
+        'card':{'hypothesis':{'mechanism':'x'*30000}}}}
+    state={'task_id':str(uuid.uuid4()),'step':3,'working_card':card,'recent':[card],
+        'context':{'program':{},'backlog':{},'research_plan':learning.agenda({'data':{}},
+            {'remaining':1},[],learning.QUESTIONS)}}
+    before=copy.deepcopy(state);model=Inference()
+    result=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert result=={'status':'record','reason':'scoped_context_exceeds_decision_bound','retry_at':None}
+    assert not hasattr(model,'prompt') and state==before

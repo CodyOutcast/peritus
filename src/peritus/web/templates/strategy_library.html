@@ -1,5 +1,5 @@
 <section class="panel" id="strategy-workspace" data-initial="{{ data.workspace|tojson|forceescape }}" aria-labelledby="strategy-library-title">
-  <div class="panel-heading"><div><h2 id="strategy-library-title">Strategy library</h2><p class="section-note">Permanent ideas. Frozen configurations. Published evidence.</p></div><span class="badge" id="strategy-count">{{ data.workspace.strategies|length }} configurations</span></div>
+  <div class="panel-heading"><h2 id="strategy-library-title">Strategy library</h2><span class="tag" id="strategy-count">{{ data.workspace.strategies|length }} configurations</span></div>
   <div class="toolbar">
     <label class="search-field">Find a strategy<input type="search" id="strategy-search" placeholder="Name, family or configuration…" maxlength="160"></label>
     <label>Evidence state<select id="strategy-filter"><option value="all">All configurations</option><option value="active">Active champion</option><option value="release">Release / qualified</option><option value="research">Research only</option><option value="attention">Untested / needs review</option></select></label>
@@ -7,6 +7,6 @@
   <p id="strategy-filter-count" class="section-note" role="status"></p>
   <div id="strategy-table" class="table-scroll"></div>
   <p class="table-hint">Scroll horizontally to inspect all statistics →</p>
-  <p class="section-note">Published development statistics describe individual modeled books. One account runs one separately activated champion, pinned before recent configurations. Up to 20 shown.</p>
+  <details class="evidence-details"><summary>How to read these results</summary><p class="prose">Published development statistics describe individual modeled books, not actual account returns. One account runs one separately activated champion, pinned before recent configurations. Up to 20 shown. Missing results remain unavailable.</p></details>
   <details class="evidence-details"><summary>Permanent hypothesis memory</summary><div id="strategy-ideas">{% for idea in data.strategy_library.ideas %}<article class="service"><div><h3>{{ idea.title }}</h3><p>{{ idea.mechanism }}</p><small>{{ idea.feature_family }} · {{ idea.id }}</small></div><span class="badge">PERMANENT</span></article>{% else %}<p class="empty">No hypotheses registered yet. Collection continues while research is paused.</p>{% endfor %}</div></details>
 </section>

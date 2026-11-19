@@ -11,6 +11,7 @@ WorkingDirectory=/opt/peritus/app
 EnvironmentFile=/etc/peritus/monitor.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/peritus/app/.venv/bin/peritus monitor-collection
+ExecStartPost=/opt/peritus/app/.venv/bin/python -B /opt/peritus/app/deploy/cleanup.py health --apply
 UMask=0077
 CPUQuota=15%
 MemoryMax=128M

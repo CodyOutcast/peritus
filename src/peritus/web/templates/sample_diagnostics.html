@@ -1,0 +1,19 @@
+<details class="evidence-details"><summary>Sample availability and exclusions</summary>
+<p class="prose">Decision opportunities count repeated observations. Tokens and overlapping holding periods are dependent. An insufficient sample does not establish whether the economic prediction works.</p>
+{% if diagnostic.get('decision_counts') %}<dl class="definition-grid">
+{% for reason,count in diagnostic.decision_counts.items() %}<dt>{{ reason|replace('reason_','')|replace('_',' ') }}</dt><dd>{{ count }}</dd>{% endfor %}
+</dl>{% endif %}
+{% set funnel=diagnostic.get('sample_funnel') %}
+{% if funnel %}
+<p class="prose">{{ funnel.decision_opportunities }} decision opportunities · distinct formed tokens: {{ funnel.distinct_formed_mints if funnel.distinct_formed_mints is not none else 'Unavailable above the bounded tracking limit' }}. Counts below describe the stages actually measured; missing stages remain unknown.</p>
+<div class="table-scroll"><table class="study-table"><caption>Recorded sample funnel · frozen rules</caption>
+<thead><tr><th>Stage</th><th>Measured decisions</th><th>Maximum per decision</th></tr></thead><tbody>
+{% for stage,count in funnel.get('measured_decisions',{}).items() %}<tr><th>{{ stage|replace('_',' ') }}</th><td>{{ count }}</td><td>{{ funnel.maximum_per_decision.get(stage) }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="prose">Caliper rejection counts can overlap and describe comparisons against remaining names during the fixed greedy matching procedure; they are not additive token exclusions.</p>
+{% if funnel.get('pre_entry_traits') %}<div class="table-scroll"><table class="study-table"><caption>Causal eligible sample traits · repeated token observations</caption>
+<thead><tr><th>Trait</th><th>Observations</th><th>Minimum</th><th>Mean</th><th>Maximum</th></tr></thead><tbody>
+{% for trait,value in funnel.pre_entry_traits.items() %}<tr><th>{{ trait|replace('_',' ') }}</th><td>{{ value.observations }}</td><td>{{ value.minimum }}</td><td>{{ value.total/value.observations if value.observations else 'Unavailable' }}</td><td>{{ value.maximum }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% else %}<p class="prose">Detailed sample traits and matching stages were not recorded in this original report. They remain unknown.</p>{% endif %}
+</details>

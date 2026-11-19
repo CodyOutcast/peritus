@@ -189,6 +189,9 @@ ON CONFLICT(name) DO UPDATE SET state=excluded.state,summary=excluded.summary,
  details=excluded.details,updated_at=now();
 SQL
 install -m 0644 /opt/peritus/app/deploy/peritus-*.service /opt/peritus/app/deploy/peritus-*.timer /etc/systemd/system/
+install -d -o ubuntu -g peritus_check -m 2750 /var/lib/peritus/cleanup
+install -d -m 0755 /etc/systemd/journald.conf.d
+install -m 0644 /opt/peritus/app/deploy/20-peritus-retention.conf /etc/systemd/journald.conf.d/
 caddy fmt --overwrite /etc/peritus/Caddyfile
 caddy validate --config /etc/peritus/Caddyfile --adapter caddyfile
 systemctl daemon-reload
@@ -196,6 +199,8 @@ systemctl daemon-reload
 # automatically re-enabled on upgrade, including a previously enabled screen.
 systemctl disable --now peritus-screen.timer
 systemctl enable peritus-lab peritus-collector peritus-proxy peritus-archive.timer peritus-backup.timer peritus-maintenance.timer peritus-monitor.timer peritus-integrity.timer
+systemctl enable peritus-scratch-cleanup.timer
 systemctl restart peritus-lab peritus-collector peritus-proxy
 systemctl start peritus-archive.timer peritus-backup.timer peritus-maintenance.timer peritus-monitor.timer peritus-integrity.timer
+systemctl start peritus-scratch-cleanup.timer
 echo 'Peritus deployed. Use your configured owner login; verify HTTPS and service health.'

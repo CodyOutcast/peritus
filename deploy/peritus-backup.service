@@ -10,9 +10,11 @@ WorkingDirectory=/opt/peritus/app
 EnvironmentFile=/etc/peritus/backup.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/peritus/app/.venv/bin/peritus backup
+ExecStartPost=/opt/peritus/app/.venv/bin/python -B /opt/peritus/app/deploy/cleanup.py backups --apply
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
+BindReadOnlyPaths=/tmp/peritus-test.lock
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/peritus/backups

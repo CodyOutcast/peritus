@@ -4,15 +4,47 @@ Peritus is a private Solana research lab for long-only, post-graduation canonica
 PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Last recorded status, 17 November 2026:** research is manually enabled under an
-explicit historical-data exception. The mechanism-first creation workflow is
-deployed. Two live cycles completed with preserved drafts/cards and explicit
-source-review limitations; no new replay or trial resulted. Observation found and
-corrected a selected-draft prompt issue; the corrected cycle took four decisions.
-Original exhausted jobs, charges and the first full replay's insufficient-evidence
-result remain permanent. Missing cache waits before consuming an execution attempt.
-Execution is disabled and authorized capital is zero. See
-[IMPLEMENTATION.md](IMPLEMENTATION.md) for evidence and limitations.
+**Last recorded status, 19 November 2026:** the research-learning upgrade is
+deployed with all **112 migrations**. Bounded agendas and experiment plans retain
+their original questions and costs; published evidence supplies scoped factual
+lessons. Exact repeats reuse their original result before queueing. Sample
+diagnostics survive failed formations and standalone replays. The library names
+actual hypotheses/books and explains unavailable, preliminary and failed results.
+The plan-feasibility repair is enabled at revision77 for source
+`1c52f838b0738537ac8e1116dc2fa58611f0508e024ce3dd6b6cdfa6d948d41c`.
+Live verification completed: an actual replay published its result and learning,
+the next task consumed those lessons, and at least three subsequent scheduled
+checks waited cleanly without repeating model calls or trials. The shared round
+is now **10/10 configurations used**; further experiments require a separately
+eligible research round. The operator has delegated
+future reviewed research-source approval/enablement to the maintenance agent;
+existing audited gates and explicit operator pauses remain in force. Trading
+is disabled and capital zero.
+
+Verification accepted **362 unique checks**, an actual verified-backup restore
+preserving 22 original tables, and desktop/mobile checks over real restored data.
+Three connected fixture cycles exercised publication, learning/reuse and quiet
+waiting through real PostgreSQL/checkpoint/compute/restore paths with fake models.
+Fixture outcomes do not claim actual predictive evidence. The 19 November live
+observation exposed a dense-prompt failure; its two-file repair passed 99 affected
+checks; a subsequent full-card prompt repair passed 102 affected checks and
+another verified-backup restore across 112 migrations, preserving 22 original
+tables. Original model results and counted trial history are retained.
+Invention now receives the original plan's reviewed calculation types, question
+availability and minimum configuration costs. This neutral feasibility projection
+adds no prior recipes or performance rankings; all 104 affected checks and the
+latest 112-migration restore passed, including recovery of the new live learning
+and its consuming task. Eight authenticated desktop/mobile checks passed; the
+new book displays its own 294 trades and SQN. Its `insufficient_evidence` result
+records incomplete coverage and supplies no financial qualification.
+
+The preceding live depth study completed and recorded `insufficient_evidence`, including no eligible depth pairs and
+the original incomplete-history gate. A completed test supplies no qualification.
+The stale inference-schema handoff was repaired without changing reviewed research
+source or repeating the paid decision; a key-free scheduler precheck now requires
+both brokers to be newer than installed source/config. Original decisions, charges,
+trials, reports and recovery evidence remain permanent. See
+[IMPLEMENTATION.md](IMPLEMENTATION.md) for verification and cleanup evidence.
 
 The deployed strategy-creation update adds independent mechanism invention before
 evidence grounding, preserved drafts and less repetitive retrieval. See

@@ -29,7 +29,8 @@ def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 def signal_definition(configuration):
     # Outcome horizons, costs and portfolio top-N do not change the causal
     # full-cohort score. Eligibility/history inputs can change residual scores.
-    return {name:configuration.get(name) for name in SIGNAL_FIELDS}
+    fields=SIGNAL_FIELDS+(('depth_protocol',) if configuration.get('depth_protocol') is not None else ())
+    return {name:configuration.get(name) for name in fields}
 
 
 def input_review(card):
@@ -96,6 +97,22 @@ async def propose(conn,settings,call_id,request,graph_task_id):
     bindings=input_review(card)['bindings']
     blockers=[];proofs=[];comparison=None
     if any(value is None for value in bindings):blockers.append('required_inputs_not_bound_to_reviewed_capture')
+    from peritus.engine.study import reference_specs
+    from peritus.research.spec import StudySpec
+    from peritus.research import learning
+    slots=len(reference_specs(spec)) if isinstance(spec,StudySpec) else 1
+    lessons=await learning.recent(conn)
+    plan=learning.experiment_plan(body,spec,request,slots,lessons)
+    if graph_task_id:
+        task=await (await conn.execute('SELECT manifest FROM research_graph_task WHERE id=%s',(str(graph_task_id),))).fetchone()
+        if task:plan['agenda_hash']=task['manifest'].get('context',{}).get('research_plan',{}).get('plan_hash')
+    preflight=await learning.preflight(conn,health,calculation,slots) if not blockers else None
+    if preflight:
+        return {'version':'research_experiment_disposition_v1','proposal_id':str(call_id),
+            'purpose':request.purpose,
+            'hypothesis_card_id':str(note['id']),'research_plan':plan,'calculation_hash':calculation,
+            'configuration':spec.model_dump(),'config_hash':spec.digest,'engineering_hash':source,
+            'experiment_admission':False,'qualification_eligible':False,**preflight}
     if request.purpose=='improvement':
         if not card['development_run_ids']:blockers.append('repeatable_after_cost_development_missing')
         else:
@@ -155,10 +172,8 @@ async def propose(conn,settings,call_id,request,graph_task_id):
         AND result->'data'->>'state'=ANY(%s) AND NOT EXISTS(SELECT FROM research_tool_call a
           WHERE a.action='admit_experiment' AND a.request->>'proposal_id'=research_tool_call.id::text)""",(source,list(PENDING)))).fetchone())['n']
     if state in PENDING and pending>=MAX_PENDING:raise ValueError('Bounded experiment opportunity queue is full')
-    from peritus.research.spec import StudySpec
-    from peritus.engine.study import reference_specs
-    slots=len(reference_specs(spec)) if isinstance(spec,StudySpec) else 1
     return {'version':'research_experiment_proposal_v1','proposal_id':str(call_id),'opportunity_key':key,
+        'research_plan':plan,
         'eligibility_fingerprint':fingerprint,'state':state,'blockers':sorted(set(blockers)),'deduplicated':False,
         'purpose':request.purpose,'hypothesis_card_id':str(note['id']),'hypothesis_card_hash':hashlib.sha256(note['text'].encode()).hexdigest(),
         'memory_call_id':str(request.memory_call_id),'memory_result_hash':retrieval['result_hash'],

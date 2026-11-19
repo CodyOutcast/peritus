@@ -157,7 +157,7 @@ class RegisterCandidate(Request):
 
 
 class ExperimentParameters(Parameters):
-    feature:Literal['momentum','residual_momentum','price_reversal','steady_return_fraction']
+    feature:Literal['momentum','residual_momentum','price_reversal','steady_return_fraction','depth_deficit_avoidance']
     lookback_minutes:Literal[5,10,15,20,30,60,120,240]
     horizon_minutes:PlanningHorizon
 
@@ -167,7 +167,7 @@ class ProposeExperiment(Request):
     memory_call_id:UUID
     hypothesis_card_id:UUID
     purpose:Literal['exploration','improvement']
-    analysis:Literal['portfolio_replay','replay_stability']
+    analysis:Literal['portfolio_replay','replay_stability','replay_depth_match']
     parameters:ExperimentParameters
     unresolved_question:str=Field(min_length=30,max_length=800)
     incremental_prediction:str=Field(default='',max_length=800)
@@ -177,6 +177,10 @@ class ProposeExperiment(Request):
     def neighbors(self):
         if self.analysis=='replay_stability' and not 6<=self.parameters.lookback_minutes<=235:
             raise ValueError('Stability requires both five-minute neighbors')
+        if (self.analysis=='replay_depth_match') != (self.parameters.feature=='depth_deficit_avoidance'):
+            raise ValueError('Depth feature requires its four-book matched depth analysis')
+        if self.analysis=='replay_depth_match' and (self.parameters.lookback_minutes<15 or self.parameters.horizon_minutes!=15):
+            raise ValueError('Depth matching requires at least fifteen-minute history and the fixed fifteen-minute horizon')
         return self
 
 
@@ -198,7 +202,7 @@ class ReadRun(Request):
     section:Literal['summary','comparisons','robustness','attribution']='summary'
     case:Literal['baseline','double_friction','delay_5s','delay_15s','delay_30s','reject_20pct',
         'half_depth','liquidity_loss','stale_feed','unsellable_inventory']='baseline'
-    role:Literal['candidate','simple_momentum','uniform_top_n','shorter_lookback','longer_lookback']='candidate'
+    role:Literal['candidate','simple_momentum','uniform_top_n','shorter_lookback','longer_lookback','matched_depth_deficit']='candidate'
 
 
 class Note(Request):

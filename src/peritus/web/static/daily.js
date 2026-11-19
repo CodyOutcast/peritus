@@ -69,7 +69,7 @@ function collectionSummary(data) {
     title:!available ? 'Collection status unavailable' : checks.has('monitor_clock') ? 'Collection timing needs attention'
       : collecting ? 'Collection is running' : 'Collection needs attention',
     label:!available ? 'UNAVAILABLE' : !collecting || checks.has('monitor_clock') ? 'CHECK NOW' : needsReview ? 'NEEDS REVIEW' : 'WORKING',
-    tone:!available ? 'unavailable' : needsReview || !collecting ? 'warning' : 'healthy',
+    tone:!available ? 'unavailable' : actions.some(action => action.priority <= 1) ? 'critical' : needsReview || !collecting ? 'warning' : 'healthy',
     actions:actions.slice(0,3),context:notes.join(' ')};
 }
 (() => {
@@ -82,6 +82,7 @@ function collectionSummary(data) {
   const actions = document.querySelector('#collection-daily-actions');
   const metrics = document.querySelector('#collection-daily-metrics');
   const comparison = document.querySelector('#collection-daily-comparison');
+  const safeguards = document.querySelector('#collection-daily-checks');
   const context = document.querySelector('#collection-daily-context');
   let deadline = 0;
   const node = (tag, text, cls) => {
@@ -96,7 +97,8 @@ function collectionSummary(data) {
     {timeZone:'Asia/Shanghai',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}) : 'unknown';
   function unavailable(reason) {
     deadline = 0; state.textContent = 'UNAVAILABLE'; state.className = 'badge warning';
-    root.dataset.state = 'unavailable';verdict.textContent = 'Collection status unavailable';
+    root.dataset.state = 'unavailable';state.dataset.tone = 'unavailable';verdict.textContent = 'Collection status unavailable';
+    safeguards.replaceChildren(node('span','Archive, backup and audit checks unavailable.','safeguard'));
     actions.replaceChildren(node('p','Next action: restore the scheduled checks or retry the dashboard connection.','daily-next'));
     metrics.replaceChildren(node('p','Current metrics unavailable. Previous observations remain in technical evidence.','daily-context'));
     context.textContent='Day totals below are the last retained observations, not current health.';
@@ -106,10 +108,13 @@ function collectionSummary(data) {
     const model = collectionSummary(data);
     verdict.textContent = model.title;root.dataset.state = model.tone;
     state.textContent = model.label;state.className = model.tone === 'healthy' ? 'badge' : 'badge warning';
+    state.dataset.tone = model.tone === 'critical' ? 'danger' : model.tone;
     actions.replaceChildren();metrics.replaceChildren();comparison.replaceChildren();
     for (const action of model.actions) {
       const row = node('article','','daily-action');
-      row.append(node('strong',action.title),node('p',action.impact+' Next: '+action.next));actions.append(row);
+      row.dataset.priority = action.priority;
+      const evidence = node('details');evidence.append(node('summary','Why this matters'),node('p',action.impact));
+      row.append(node('strong',action.title),node('p',action.next),evidence);actions.append(row);
     }
     if (!model.actions.length) actions.append(node('p',model.available
       ? 'Next action: keep collection running and check this summary daily.' : 'Next action: restore the scheduled checks.','daily-next'));
@@ -120,24 +125,35 @@ function collectionSummary(data) {
     const clock = Number.isFinite(Date.parse(model.lastSuccess)) ? new Date(model.lastSuccess).toLocaleTimeString('en-GB',
       {timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false}) : 'Unknown';
     card('Latest successful minute',clock,model.collecting ? 'Capture is observing' : 'Fresh capture not confirmed');
-    card('Today · captured minutes',model.today ? `${model.today.successful_minutes} / ${model.today.expected_minutes}` : 'Awaiting check',model.today ? `${model.today.missing_minutes} missing · settled minutes` : 'No daily total inferred');
-    card('Disk free',gib(current.disk_free?.current),`${gib(floor)} protected reserve${data.capacity ? ' · capacity review pending' : ''}`);
-    card('RAM available',gib(current.memory_available?.current),`${gib(current.memory_total?.current)} total · load ${Number.isFinite(current.load_1?.current) ? current.load_1.current.toFixed(1) : 'unknown'}`);
-    const table = node('table','','study-table daily-compare');
-    const head = node('tr');for (const title of ['Shanghai day','Captured / expected','Missing','Recoveries']) head.append(node('th',title));
-    const thead = node('thead');thead.append(head);table.append(thead);const body = node('tbody');
+    card('Disk free',gib(current.disk_free?.current),`${gib(floor)} protected reserve`);
+    card('RAM available',gib(current.memory_available?.current),`${gib(current.memory_total?.current)} total`);
+    card('CPU busy',Number.isFinite(current.cpu_busy_percent?.current) ? current.cpu_busy_percent.current.toFixed(1)+'%' : 'Unknown','Latest observed interval');
+    const totals = node('div','','daily-comparison');
     for (const [label,day] of [['Today · provisional',model.today],['Yesterday',model.yesterday]]) {
-      const row=node('tr');row.append(node('th',label+(day ? ' · '+day.date.slice(5).replace('-','/') : '')),
-        node('td',day ? `${day.successful_minutes} / ${day.expected_minutes}` : 'Awaiting check'),
-        node('td',day ? String(day.missing_minutes) : 'Unknown'),node('td',day ? String(model.recoveries(day)) : 'Unknown'));body.append(row);
+      const row=node('article','','day-summary'),heading=node('div','','day-summary-heading');
+      heading.append(node('h3',label),node('span',day ? day.date.slice(5).replace('-','/')+' · Shanghai' : 'Shanghai day'));
+      const count=node('p');count.append(node('strong',day ? `${day.successful_minutes} / ${day.expected_minutes}` : 'Awaiting check'),node('span',' minutes captured'));
+      row.dataset.tone = day?.missing_minutes > 0 ? 'warning' : 'neutral';
+      row.append(heading,count,node('small',day ? `${day.missing_minutes} missing · ${model.recoveries(day)} recovered incidents` : 'No daily total available'));totals.append(row);
     }
-    table.append(body);comparison.append(table);
+    comparison.append(totals);
     const archive = model.seen?.services?.find(service => service.name === 'archive');
     const backup = model.seen?.services?.find(service => service.name === 'backup');
     const audit = model.today?.audit;
-    const checks = `Archives: ${archive?.state === 'healthy' && !archive.stale ? 'current' : 'check needed'} · backup: ${backup?.state === 'archived' && !backup.stale ? 'verified' : 'check needed'} · audit: ${audit ? Math.max(0,model.today.successful_minutes-audit.observed_current_auditor_rounds)+' awaiting checks' : 'awaiting observation'}.`;
-    context.textContent=[checks,model.context].filter(Boolean).join(' ');
-    freshness.textContent=`Last success ${friendlyTime(model.lastSuccess)} · checked ${friendlyTime(data.generated_at)} · Shanghai time`;
+    const auditAge = Date.parse(data.as_of)-Date.parse(audit?.status?.updated_at);
+    const auditCurrent = auditAge >= -5000 && auditAge <= 300000;
+    const auditRecorded = auditCurrent && ['ready','waiting'].includes(audit?.status?.state);
+    const auditProblems = (audit?.integrity_failures || 0) + (audit?.unusable || 0);
+    safeguards.replaceChildren();
+    for (const [label,value,tone] of [
+      ['Archives',archive?.state === 'healthy' && !archive.stale ? 'Current' : 'Check needed',archive?.state === 'healthy' && !archive.stale ? 'healthy' : 'warning'],
+      ['Backup',backup?.state === 'archived' && !backup.stale ? 'Verified' : 'Check needed',backup?.state === 'archived' && !backup.stale ? 'healthy' : 'warning'],
+      ['Native audit',!auditCurrent ? 'Unavailable' : auditRecorded && !auditProblems ? `${Math.max(0,model.today.successful_minutes-audit.observed_current_auditor_rounds)} awaiting checks` : 'Check needed',!auditCurrent ? 'unavailable' : auditRecorded && !auditProblems ? 'info' : 'warning'],
+    ]) {
+      const item=node('span','','safeguard');item.dataset.tone=tone;item.append(node('span',label),node('strong',value));safeguards.append(item);
+    }
+    context.textContent=model.context;
+    freshness.textContent=`Checked ${friendlyTime(data.generated_at)} · Shanghai time`;
     return model;
   }
   const details = document.querySelector('#collection-daily-details');

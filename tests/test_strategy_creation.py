@@ -132,7 +132,8 @@ class CreativeModel:
                         'rationale':'Test the grounded original conjecture without claiming novel lineage or financial acceptance.'}
                 else:
                     chosen=prompt['invention']['selected_draft'];original=chosen['draft']
-                    memory=next(r['data'] for r in prompt['recent'] if r.get('action')=='read_research_memory')
+                    memory=next(r['data'] for r in [*prompt['recent'],*prompt.get('memory_receipts',[])]
+                        if r.get('action')=='read_research_memory')
                     idea=memory['ideas'][0]['idea_id']
                     value=card(idea,mechanism=original['mechanism'],prediction=original['prediction'],
                         falsifier=original['falsifier'],horizon_minutes=original['horizon_minutes'],
@@ -167,8 +168,10 @@ async def test_new_workflow_restarts_through_invention_card_and_real_serial_work
         async def configure(conn):
             await conn.execute(f'SET ROLE {ROLE}');await conn.commit()
         pool=AsyncConnectionPool(settings.database_dsn,open=False,min_size=1,max_size=3,
-            kwargs={'row_factory':dict_row},configure=configure)
+            kwargs={'row_factory':dict_row,'options':'-c timezone=UTC -c statement_timeout=5000'},configure=configure)
     async with pool:
+        async with pool.connection() as conn:
+            initial_revision=(await (await conn.execute('SELECT research_graph_revision() AS r')).fetchone())['r']
         first=await graph.step(settings,tools=ToolStub(pool,settings,legacy_context=False),inference=model)
         assert first['decisions']==1 and first['reason']=='original_drafts_retained'
         # Each invocation creates a fresh runtime/checkpoint connection.
@@ -182,7 +185,14 @@ async def test_new_workflow_restarts_through_invention_card_and_real_serial_work
         assert (await jobs.work(settings,scheduled=True))['state']=='completed'
         await graph.step(settings,tools=ToolStub(pool,settings,legacy_context=False),inference=model)
         final=await graph.step(settings,tools=ToolStub(pool,settings,legacy_context=False),inference=model)
-        assert final['state']=='completed' and final['reason']=='proposal_admitted' and final['decisions']==3
+        assert final['state']=='completed' and final['reason']=='proposal_admitted' and final['decisions']==3,final
+        async with pool.connection() as conn:
+            assert (await (await conn.execute('SELECT research_graph_revision() AS r')).fetchone())['r']!=initial_revision
+        # Actual new development evidence still admits a fresh bounded task.
+        next_model=CreativeModel(empty=True)
+        following=await graph.step(settings,tools=ToolStub(pool,settings,legacy_context=False),inference=next_model)
+        assert 'task_id' in following,following
+        assert following['task_id']!=final['task_id'] and len(next_model.calls)==1
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         cards=conn.execute("SELECT id,text FROM research_note WHERE kind='hypothesis_card'").fetchall();assert len(cards)==1
         body=json.loads(cards[0]['text']);assert body['evidence']['invention']['discriminating_test']==draft()['discriminating_test']
@@ -193,6 +203,38 @@ async def test_new_workflow_restarts_through_invention_card_and_real_serial_work
         notes=[json.loads(r['text']) for r in conn.execute("SELECT text FROM research_note WHERE kind='finding'").fetchall()]
         assert len([n for n in notes if n.get('version')=='strategy_draft_v1'])==2
         assert conn.execute('SELECT authorized_capital,execution_mode FROM control').fetchone()=={'authorized_capital':0,'execution_mode':'disabled'}
+
+
+@pytest.mark.asyncio
+async def test_note_id_in_closest_ideas_corrects_with_original_memory_and_same_decision_allowance(settings):
+    from copy import deepcopy
+    settings=await admitted(settings)
+    class Correcting(CreativeModel):
+        async def complete(self,identity,messages,**kwargs):
+            reply=await super().complete(identity,messages,**kwargs)
+            if kwargs['decision']==1:
+                prompt=json.loads(messages[0]['content']);reply=deepcopy(reply)
+                reply['result']['request']['card']['closest_ideas']=[prompt['invention']['selected_draft']['note_id']]
+            elif kwargs['decision']==2:
+                prompt=json.loads(messages[0]['content']);feedback=prompt['recent'][-1]['data']
+                assert feedback['code']=='hypothesis_reference_type_mismatch'
+                assert feedback['invalid_fields']==['closest_ideas']
+                assert reply['result']['request']['card']['closest_ideas']==feedback['allowed_references']['closest_ideas']
+            return reply
+    model=Correcting()
+    async with make_pool(settings.database_dsn) as pool:
+        client=ToolStub(pool,settings,legacy_context=False)
+        first=await graph.step(settings,tools=client,inference=model)
+        rejected=await graph.step(settings,tools=client,inference=model)
+        assert rejected['task_id']==first['task_id'] and rejected['decisions']==2 and rejected['reason']=='tool_rejected'
+        corrected=await graph.step(settings,tools=client,inference=model)
+        assert corrected['task_id']==first['task_id'] and corrected['decisions']==3 and corrected['reason']=='propose_hypothesis'
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM research_tool_call WHERE action='propose_hypothesis'").fetchone()==(1,)
+        assert conn.execute('SELECT count(*) FROM research_graph_task').fetchone()==(1,)
+        assert conn.execute('SELECT count(*) FROM strategy_trial').fetchone()==(0,)
+        assert conn.execute('SELECT count(*) FROM research_round_trial').fetchone()==(0,)
+    assert len(model.calls)==3
 
 
 @pytest.mark.asyncio

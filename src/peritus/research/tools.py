@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 
 from peritus.research import registry,run,model_protocol
 from peritus.research.files import canonical,checksum
-from peritus.research.spec import ReplaySpec,StudySpec
+from peritus.research.spec import DepthProtocol,ReplaySpec,StudySpec
 from peritus.research.tool_contracts import TOOL_REQUEST
 
 NAMESPACE=uuid.UUID('6997d899-c689-451f-ac48-e5b1f244717d')
@@ -48,7 +48,10 @@ def book_view(value):
 def configuration(settings,request):
     config=settings.config_file.parent/'research'
     model,file=(ReplaySpec,'momentum_replay.json') if request.analysis=='portfolio_replay' else (StudySpec,'momentum_stability.json')
+    if request.analysis=='replay_depth_match':model,file=StudySpec,'momentum_study.json'
     base=model.model_validate_json((config/file).read_text());changes=request.parameters.model_dump()
+    if request.analysis=='replay_depth_match':
+        changes.update(study_version='matched_depth_replay_v1',depth_protocol=DepthProtocol().model_dump())
     changes['warmup_minutes']=max(base.warmup_minutes,request.parameters.lookback_minutes+(5 if isinstance(base,StudySpec) else 0))
     if request.action=='propose_experiment':
         reviewed=json.loads((config/'feature_review.json').read_text())['primitives'][request.parameters.feature]
@@ -126,7 +129,11 @@ async def published_projection(conn,settings,request):
             or request.section in ('comparisons','robustness')):raise ToolError('Requested reference or stress unavailable for a single book')
         metrics=summary if row['kind']=='portfolio_replay' else summary['cases'][request.case]['books'].get(request.role,{}).get('summary')
         if metrics is None:raise ToolError('Requested role unavailable')
-        if request.section=='summary':data=book_view(metrics)|{'numeric_gate':summary.get('numeric_gate') if request.role=='candidate' else None}
+        if request.section=='summary':
+            diagnostic=summary if row['kind']=='portfolio_replay' else summary.get('full_cohort_factor_diagnostic',{}).get('summary',{})
+            data=book_view(metrics)|{'numeric_gate':summary.get('numeric_gate') if request.role=='candidate' else None,
+                'sample':{key:diagnostic.get(key) for key in ('decision_counts','complete_decisions','sample_funnel','depth_matching')},
+                'insufficient_reasons':summary.get('insufficient_reasons',[])}
         elif request.section=='comparisons':data={'comparisons':summary.get('cases',{}).get(request.case,{}).get('comparisons'),
             'scope':'budget_matched_diagnostic_not_exact_exposure_acceptance'}
         elif request.section=='robustness':data={'cases':{name:{'candidate':book_view(case['books']['candidate']['summary']),

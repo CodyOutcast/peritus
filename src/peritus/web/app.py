@@ -86,6 +86,11 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         runs=await (await conn.execute('''SELECT id,kind,state,outcome,search_family,config_hash,source_hash,dataset_hash,
             created_at,finished_at,error_type FROM research_run ORDER BY created_at DESC LIMIT 10''')).fetchall()
         variants=await strategy_rows(conn,history.get('active_release'))
+        ids=list(dict.fromkeys(v['latest_run'] for v in variants if v.get('latest_run')))
+        published['learning']=(await (await conn.execute('SELECT research_learning_read(%s::uuid[]) AS value',(ids,))).fetchone())['value']
+        from peritus.research.learning import agenda as research_agenda
+        reviewed=json.loads(((config or Path(__file__).resolve().parents[3]/'config')/'research/feature_review.json').read_text())
+        plan_facts=(await (await conn.execute('SELECT research_learning_recent() AS value')).fetchone())['value']
         ideas=await (await conn.execute('SELECT id,title,mechanism_key,feature_family,universe,mechanism,created_at FROM alpha_idea ORDER BY created_at DESC LIMIT 20')).fetchall()
         batches=await (await conn.execute('''SELECT b.id,b.starts_at,b.development_end,b.calendar_version,b.scope,
             CASE WHEN b.calendar_version='fixed_v1' THEN b.validation_end ELSE validation.ends_at END AS validation_end,
@@ -133,10 +138,11 @@ async def snapshot(pool,config=None,identities=None) -> dict:
     # graph and stage display. A stale/malformed stored ready flag is not enough.
     if 'fourteen_audited_days_unavailable' in research_control['blockers']:
         data_readiness['development_data_ready']=False
+    research_plan=research_agenda({'data':data_readiness},round_status,plan_facts,reviewed['primitives'])
     stages=lifecycle(batches,finalists,published,data_readiness,research_control['enabled'],now)
     return {"control": control, 'execution':execution,"services": services, "issues": issues, "counts": counts,
             'data_readiness':data_readiness,'research_control':research_control,'research_search':search_status,
-            'research_round':round_status,'research_discovery':discovery_status,'published':published,'lifecycle':stages,
+            'research_round':round_status,'research_discovery':discovery_status,'research_plan':research_plan,'published':published,'lifecycle':stages,
             "spend":spend,'research_runs':runs,'evaluations':evaluations,'strategy_library':{'ideas':ideas,'variants':variants,'batches':batches,
                 'finalists':finalists,'latest_review':review,'qualified':published['qualified'],'qualification_scope':'original_assessments_only','scope':'research_only','policy':load_policy(config).model_dump()},
             'activity':activity,"as_of": now.isoformat(), "phase": stages[0]['state'],

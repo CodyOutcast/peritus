@@ -41,7 +41,8 @@ async def test_authenticated_status_has_bounded_original_dispositions_without_ra
     assert 'Private raw card text' not in encoded and 'Uncaptured wallet identities' not in encoded
     assert 'hypothesis' not in encoded and 'configuration' not in encoded and len(canonical(value))<16384
     page=client.get('/research');assert page.status_code==200
-    assert 'id="discovery-opportunities"' in page.text and 'Momentum is the initial reference' in page.text
+    assert 'id="discovery-opportunities"' in page.text
+    assert 'id="discovery-state"' in page.text
     assert 'First research program' not in page.text
 
 

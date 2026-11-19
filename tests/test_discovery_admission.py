@@ -432,13 +432,15 @@ async def test_source_change_alone_cannot_repeat_an_unchanged_failed_development
             identity,_,_=await signals.original(conn,settings,3,span_days=14,
                 summary={'numeric_gate':{'outcome':'rejected','failed_reasons':['nonpositive_net_pnl']}})
         note,memory=await original_card(pool,settings,origin='development_result',development_run_ids=[str(identity)])
-        await tools.call(pool,settings,uuid.uuid4(),request(note,memory,
+        result=await tools.call(pool,settings,uuid.uuid4(),request(note,memory,
             parameters={'feature':'residual_momentum','lookback_minutes':15,'horizon_minutes':15,'top_n':3}))
+        assert result['data']['state']=='evidence_reused'
+        assert result['data']['existing_evidence']['run_id']==str(identity)
+        assert result['data']['existing_evidence']['numeric_outcome']=='rejected'
     async with singleton(settings.database_dsn) as guard:
         assert (await admission.one(guard,settings))['state']=='waiting'
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
-        blocked=conn.execute("SELECT result->'data' AS value FROM research_tool_call WHERE action='admit_experiment'").fetchone()['value']
-        assert blocked['state']=='blocked' and 'failed development' in blocked['reason']
+        assert conn.execute("SELECT count(*) AS n FROM research_tool_call WHERE action='admit_experiment'").fetchone()['n']==0
         assert conn.execute('SELECT count(*) AS n FROM strategy_trial').fetchone()['n']==1
         assert conn.execute('SELECT count(*) AS n FROM research_run_job').fetchone()['n']==0
 

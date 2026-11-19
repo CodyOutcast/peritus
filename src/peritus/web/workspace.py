@@ -103,7 +103,7 @@ def account(execution, history):
 async def strategy_rows(conn, active_release):
     """Pin the champion, then recent configurations; omit raw run summaries."""
     active_hash = (active_release or {}).get('config_hash')
-    return await (await conn.execute('''SELECT v.id,v.idea_id,v.config_hash,v.config,v.legacy,
+    rows=await (await conn.execute('''SELECT v.id,v.idea_id,v.config_hash,v.config,v.legacy,
         i.title,i.mechanism_key,i.feature_family,i.universe,
         r.id AS latest_run,r.kind,r.state,r.outcome,r.finished_at,
         CASE WHEN r.variant_id=v.id THEN 'candidate' ELSE v.config->>'selection_role' END AS evidence_role,
@@ -118,6 +118,13 @@ async def strategy_rows(conn, active_release):
           ORDER BY run.created_at DESC LIMIT 1) r ON true
         ORDER BY (v.config_hash IS NOT DISTINCT FROM %s) DESC,v.created_at DESC,v.id''',
         (active_hash, active_hash))).fetchall()
+    jobs=(await (await conn.execute('SELECT research_strategy_jobs(%s::uuid[]) AS value',
+        ([r['id'] for r in rows],))).fetchone())['value']
+    for row in rows:
+        job=next((j for j in jobs if j['variant_id']==str(row['id'])),{})
+        row.update({k:v for k,v in job.items() if k!='variant_id'})
+        if job.get('job_state') in ('technical_failure','queued','running'):row['eligibility']=job['job_state']
+    return rows
 
 
 def strategies(variants, published, execution, active_release=None):
@@ -131,6 +138,28 @@ def strategies(variants, published, execution, active_release=None):
                             and r['config_hash'] == config_hash), None)
         # An independent reference book must not borrow the candidate's stats.
         metrics = current_report(development['summary'].get('replay', {})) if development and item.get('evidence_role') == 'candidate' else {}
+        digest=next((d for d in published.get('learning',[]) if d['run_id']==str(item.get('latest_run'))),None)
+        role=item.get('evidence_role') or item['config'].get('selection_role') or 'candidate'
+        book=(digest or {}).get('books',{}).get(role,{})
+        if digest:
+            metrics=current_report(book.get('metrics',{})) if (book.get('config_hash')==config_hash
+                and book.get('variant_id')==str(item['id'])) else {}
+        title=(digest or {}).get('hypothesis') or {}
+        feature=item['config'].get('feature','unknown').replace('_',' ').capitalize()
+        display_title=title.get('title') or feature
+        if role!='candidate':display_title+=' · '+role.replace('_',' ')
+        if item['eligibility']=='technical_failure':evidence_state='technical_failure';reason='Computation failed before a new result was published.'
+        elif item['eligibility'] in ('queued','running'):evidence_state=item['eligibility'];reason='Original computation is '+item['eligibility']+'.'
+        elif item.get('kind')=='factor_screen':evidence_state='factor_diagnostic';reason='Gross factor diagnostic; trading statistics do not apply.'
+        elif digest and metrics.get('trade_statistics',{}).get('n')==0:
+            evidence_state='no_trades';reason='Zero completed trades; evidence is insufficient.'
+            decisions=((digest.get('sample') or {}).get('decision_counts') or {})
+            if decisions.get('reason_insufficient_causal_depth_pairs'):reason='No matched cohorts met the frozen rules; zero completed trades.'
+        elif metrics:evidence_state='published';reason='Original published development book; '+str(item.get('outcome') or 'research only').replace('_',' ')+'.'
+        elif item.get('latest_run'):evidence_state='evidence_unavailable';reason='Matching published book statistics are unavailable.'
+        else:evidence_state='untested';reason='No completed result is published.'
+        if item['eligibility']=='technical_failure' and metrics:
+            reason='Latest job failed; displayed statistics belong to the prior published run.'
         qualification = next((r for r in records['qualification'] if r['config_hash'] == config_hash), None)
         releases = ([active_release] if active_release and str(active_release['id']) == str(active) else []) + records['release']
         release = next((r for r in releases if r['config_hash'] == config_hash and str(r['id']) == str(active)), None)
@@ -139,16 +168,24 @@ def strategies(variants, published, execution, active_release=None):
             'qualified' if qualification and qualification['outcome'] == 'qualified_for_proposal' else item['eligibility'])
         stats = metrics.get('trade_statistics', {})
         result.append({
-            'id': str(item['id']), 'title': item['title'], 'family': item['feature_family'],
+            'id': str(item['id']), 'title': display_title, 'registry_title':item['title'],'family': item['feature_family'],
+            'role':role,'hypothesis_id':title.get('note_id'),'experiment_id':(digest or {}).get('run_id'),
+            'evidence_state':evidence_state,'evidence_reason':reason,'job_id':str(item['job_id']) if item.get('job_id') else None,
+            'job_error':item.get('error_code'),'job_attempt':item.get('attempt'),
             'status': status, 'config_hash': config_hash, 'config': item['config'],
             'run_id': str(item['latest_run']) if item.get('latest_run') else None,
             'net_pnl': metrics.get('modeled_net_pnl_account'), 'currency': metrics.get('account_currency'),
             'sqn': stats.get('sqn'), 'trades': stats.get('n'),
             'drawdown_bps': metrics.get('maximum_drawdown_bps'),
             'costs': metrics.get('costs_account', {}),
-            'source_hash': development.get('source_hash') if development else None,
+            'source_hash':digest.get('source_hash') if digest else development.get('source_hash') if development else None,
             'qualification_id': str(qualification['id']) if qualification else None,
             'release_id': str(release['id']) if release else None,
             'qualification_outcome': qualification.get('outcome') if qualification else None,
         })
-    return result
+    group_order={}
+    for index,item in enumerate(result):group_order.setdefault(item['experiment_id'] or item['id'],index)
+    roles={'candidate':0,'matched_depth_deficit':1,'simple_momentum':2,'uniform_top_n':3,
+        'shorter_lookback':4,'longer_lookback':5}
+    return sorted(result,key=lambda item:(item['status']!='active',group_order[item['experiment_id'] or item['id']],
+        roles.get(item['role'],6)))

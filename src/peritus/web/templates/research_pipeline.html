@@ -1,5 +1,7 @@
 <section class="panel" id="research-pipeline" aria-labelledby="pipeline-title">
-  <div class="panel-heading"><h2 id="pipeline-title">The path to a release</h2><span id="pipeline-state" class="badge">{{ data.lifecycle[0].state|replace('_',' ')|upper }}</span></div>
+  <div class="panel-heading"><h2 id="pipeline-title">Research progress</h2><span class="tag">Separate activation required</span></div>
+  <h3 id="pipeline-state" class="pipeline-verdict">{{ data.lifecycle[0].state|replace('_',' ')|capitalize }}</h3>
+  <p id="pipeline-reason" class="pipeline-reason">{{ data.lifecycle[0].reason }}</p>
   <ol class="pipeline-steps" aria-label="Research sequence">
     <li><span>01</span><strong>Development</strong><small>14 audited UTC days</small></li>
     <li><span>02</span><strong>Validation</strong><small>Freeze · 7 future days</small></li>
@@ -7,6 +9,11 @@
     <li><span>04</span><strong>Quote shadow</strong><small>Freeze · 3 future days</small></li>
     <li><span>05</span><strong>Qualification</strong><small>Review · separate activation</small></li>
   </ol>
-  <p id="pipeline-reason" class="pipeline-reason">{{ data.lifecycle[0].reason }}</p>
   <div class="pipeline-allowances"><span id="pipeline-round">{{ data.research_round.used }} / {{ data.research_round.maximum_trials }} configurations</span><span id="pipeline-search">{{ data.research_search.quota.used }} / 2 S3-pro submissions · Shanghai day</span><a class="quiet-link" href="#research-settings">Controls &amp; readiness →</a></div>
+  {% if data.research_plan %}<details class="evidence-details"><summary>Research agenda and recorded lessons</summary>
+  <div id="research-agenda-content">
+  <p class="prose">Choose a faithful unanswered question within the remaining {{ data.research_plan.remaining_configurations }} configurations. Comparisons count together. Waiting for new evidence is a valid result.</p>
+  {% for question in data.research_plan.questions %}<p class="prose"><strong>{{ question.question }}</strong><br>{{ question.state|replace('_',' ') }} · minimum {{ question.minimum_counted_configurations }} counted configurations · {{ question.qualification_path|replace('_',' ') }}</p>{% endfor %}
+  {% for lesson in data.research_plan.lessons %}<p class="prose"><a href="/research/{{ lesson.run_id }}">Original result →</a> · {{ lesson.disposition|replace('_',' ') }}<br>{{ lesson.next_action }} Sample detail: {{ lesson.sample.detail_state|replace('_',' ') }}.</p>{% endfor %}
+  </div></details>{% endif %}
 </section>

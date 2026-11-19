@@ -10,7 +10,8 @@ Group=peritus_collector
 WorkingDirectory=/opt/peritus/app
 EnvironmentFile=/etc/peritus/collector.env
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/peritus/app/.venv/bin/peritus archive
+ExecStart=/opt/peritus/app/.venv/bin/python -B /opt/peritus/app/deploy/cleanup.py archive --apply
+ExecStartPost=/opt/peritus/app/.venv/bin/python -B /opt/peritus/app/deploy/cleanup.py temporary --apply
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true

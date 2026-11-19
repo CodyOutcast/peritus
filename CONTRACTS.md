@@ -83,6 +83,15 @@ Exhausted failures appear in the bounded development-job context even if no
 replay run was created. An engineering repair does not reopen their attempt cap.
 Quiet timer turns return a persisted waiting reason without a model request.
 
+Migration110 adds `research_hypothesis_pending(uuid)`, shared by the revision and
+context frontier. An original unproposed card created by a terminal graph task is
+deferred using that task's permanent receipt. This also covers exhausted decision
+budgets and failed tasks without manufacturing an empirical rejection. No old row
+is updated, and shared-memory/exact-card retrieval remains available. External
+cards and substantive variant/batch/result/commitment/audited-window facts retain
+their existing revision semantics. Only the evaluator receives direct execution
+of the read-only helper; the agent uses the existing secured revision function.
+
 `research/graph_spec.py` caps decisions/deferrals and compact context. Checkpoints
 use bounded plain JSON, with no pickle, constructors or import hooks. Active
 context remains; ordinary maintenance prunes only eligible terminal context.
@@ -97,6 +106,34 @@ the original frozen kernel and keeps the original SQL attempt/trial caps.
 The list is empty by default and cannot accept a different native interpretation.
 
 ### Shared memory and grounded experiments
+
+Migration 112 adds `research_learning_digest`, an append-only bounded projection
+of completed public development reports. `research_learning_value(uuid)` binds
+the original report/source/configuration/dataset, fixed calculation, original
+hypothesis and each baseline book's exact variant/configuration. Publication's
+deferred trigger records it in the same transaction; existing valid publications
+are backfilled without re-execution or mutation. Missing original diagnostics
+stay `not_recorded_in_original`. UTC serialization and restore guards preserve
+identity across sessions. Models cannot author these facts. The evaluator reads
+them; the dashboard receives only bounded security-definer projections.
+
+`learning.py` derives a small agenda from current admitted data, remaining shared
+capacity and scoped original digests. Its hash and facts are retained in the
+existing immutable context/tool receipt and task manifest; there is no additional
+queue or model role. Neutral availability may enter independent invention;
+performance and prior recipe priming remain excluded. Grounding receives scoped
+lessons automatically. A proposal binds its question, original competing
+explanation/test, measurement, limitations, budget and conditional next steps.
+Before queueing, an exact calculation on the same declared development scope
+returns its original evidence; an exhausted job or unaffordable complete reference
+set returns immediate feedback. These dispositions create no pending worker job
+and no trial. Engineering changes alone cannot create new observation scope.
+
+Proposal-task completion declares its limited scope. The experiment's actual
+publication owns the result digest independently. A normal new publication may
+justify another bounded task; a reused result, note or passage of time does not
+rearm paid work. Original recovery, gate, provider and ten-configuration limits
+remain unchanged.
 
 Retrieve cross-family permanent memory before identifying a new evidence gap.
 `read_research_memory` and receipt-bound `read_memory_evidence` expose verified
@@ -750,6 +787,51 @@ The screen reports gross sampled endpoint returns/rank IC, without orders, costs
 cash, NAV, Sharpe, p-values or promotion authority. Before seven-day capture and
 100 complete decisions it is insufficient; afterwards it remains exploratory.
 Exposed dates cannot be reused as untouched evaluation.
+
+### Fixed physical-SOL depth pairs
+
+`depth_deficit_avoidance` uses `DepthProtocol` and `matched_depth_replay_v1` through
+`propose_experiment(analysis="replay_depth_match")`. It requires an original
+retrieved grounded card, complete causal minute history, native SOL accounting,
+a lookback of at least fifteen minutes and the fixed fifteen-minute horizon.
+Thresholds are source-owned literals, unavailable as model parameters. Old
+configurations omit `depth_protocol`; their serialized bytes/hashes remain stable.
+
+The initial physical quote-depth reference is the median of the first half of
+the lookback observations. OLS fits current log-depth change against an intercept,
+standardized log1p(graduation age) and log(initial physical SOL depth), using the
+current eligible cross-section only. Its predicted depth supplies each name's
+age/depth adjustment. Singular or ill-conditioned controls refuse formation.
+The last third (at least three observations) must remain at/below 90% of adjusted
+depth for a deficit, or at/above 95% for a stable name. Both require pre-entry
+price change of at least -1%. Physical quote reserves exclude virtual depth;
+reserve changes identify neither LP withdrawal nor volume/order flow.
+
+Stable names are ranked by current log depth relative to adjusted depth and
+matched greedily, without replacement, to the nearest eligible deficient name.
+Fixed calipers are 0.2 log1p-age, 0.2 log-initial-depth and 0.01 log-price-change;
+normalized absolute distances are summed, with mint-address ties. Require at
+least five pairs, half the declared minimum names (rounded up), and top-N pairs.
+No future return, fill or membership enters the pairing. Full pairing/protocol
+metadata is bound into formation traces and fingerprints.
+
+Four configurations reserve atomically under the same original conservative
+`reviewed_price_momentum_v1` family and shared ten-configuration round cap:
+stable-depth candidate, simple momentum, seeded uniform and matched deficient
+long-only book. The last book takes the exact mates of candidate selections and
+copies their allocation priority/weight, with original deficient scores retained.
+All ten stresses run; costs, 20% aggregate allocation, gas, inventory and drawdown
+rules remain shared. Realized fills/exposure may differ and are reported.
+
+The full matched-cohort gross endpoint contrast requires complete outcomes;
+missing matured labels suppress its headline mean and immature labels remain
+censored. Repeated names and overlapping horizons are dependent. After-cost book
+contrasts remain descriptive; the existing three-endpoint uncertainty intervals
+do not cover the additional matched-depth contrast. This protocol supplies no
+registered parameter-stability evidence and cannot enter private evaluation,
+counted finalist selection or funded qualification. A separate reviewed extension
+would be necessary for those stages. Migration 111 adds reference/count guards
+and lineage without modifying historical migrations or records.
 
 ### Stress, stability and attribution
 

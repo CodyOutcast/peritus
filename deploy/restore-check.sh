@@ -1186,6 +1186,36 @@ BEGIN
   END IF;
   -- research_discovery_status_restore_v1_end
 
+  -- matched_depth_research_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='111_matched_physical_sol_depth.sql') THEN
+    IF research_reviewed_signal_lineage('depth_deficit_avoidance') IS DISTINCT FROM 'reviewed_price_momentum_v1'
+      OR NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid='research_run_reference'::regclass
+        AND conname='research_run_reference_role_check' AND convalidated
+        AND position('matched_depth_deficit' IN pg_get_constraintdef(oid))>0)
+      OR position('matched_depth_replay_v1' IN pg_get_functiondef('study_reference_matches(jsonb,jsonb,text)'::regprocedure))=0
+      OR position('matched_depth_replay_v1' IN pg_get_functiondef('guard_study_completion()'::regprocedure))=0
+      OR position('matched_depth_replay_v1' IN pg_get_functiondef('research_experiment_plan_valid(jsonb)'::regprocedure))=0
+      OR EXISTS(SELECT FROM research_run r WHERE r.kind='replay_study' AND r.state='completed'
+        AND r.config->>'study_version'='matched_depth_replay_v1' AND (
+          (SELECT array_agg(role ORDER BY role) FROM research_run_reference WHERE run_id=r.id)
+            IS DISTINCT FROM ARRAY['matched_depth_deficit','simple_momentum','uniform_top_n']
+          OR EXISTS(SELECT FROM research_run_reference ref JOIN strategy_variant v ON v.id=ref.variant_id
+            WHERE ref.run_id=r.id AND NOT study_reference_matches(r.config,v.config,ref.role)))) THEN
+      RAISE EXCEPTION 'Matched depth protocol or counted references missing';END IF;
+  END IF;
+  -- matched_depth_research_restore_v1_end
+
+  -- research_hypothesis_backlog_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='110_research_hypothesis_backlog.sql') THEN
+    IF to_regprocedure('public.research_hypothesis_pending(uuid)') IS NULL
+      OR EXISTS(SELECT FROM research_note n JOIN research_tool_call c ON c.id=n.tool_call_id
+        JOIN research_graph_task t ON t.id=c.graph_task_id
+        WHERE n.kind='hypothesis_card' AND t.state IN ('completed','failed')
+          AND research_hypothesis_pending(n.id)) THEN
+      RAISE EXCEPTION 'Terminal graph cards incorrectly reopen the research backlog';END IF;
+  END IF;
+  -- research_hypothesis_backlog_restore_v1_end
+
   -- released_execution_targets_restore_v1_begin
   IF EXISTS(SELECT FROM schema_migration WHERE name='090_released_execution_targets.sql') THEN
     IF EXISTS(SELECT FROM (VALUES('execution_target_guard'),('execution_target_permanent')) required(name)
@@ -1314,6 +1344,20 @@ BEGIN
     END IF;
   END IF;
   -- published_research_summary_restore_v1_end
+  -- research_learning_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='112_research_learning.sql') THEN
+    IF EXISTS(SELECT FROM (VALUES('research_learning_digest','research_learning_permanent'),
+        ('research_learning_digest','research_learning_guard'),('research_run','zz_research_learning')) required(relation,name)
+      WHERE NOT EXISTS(SELECT FROM pg_trigger t WHERE t.tgrelid=('public.'||required.relation)::regclass
+        AND t.tgname=required.name AND t.tgenabled IN ('O','A')))
+      OR EXISTS(SELECT FROM research_learning_digest d WHERE d.value IS DISTINCT FROM research_learning_value(d.run_id)
+        OR d.recorded_at IS DISTINCT FROM (d.value->>'recorded_at')::timestamptz)
+      OR EXISTS(SELECT FROM research_run r WHERE r.state='completed' AND r.kind IN ('factor_screen','portfolio_replay','replay_study')
+        AND research_learning_value(r.id) IS NOT NULL AND NOT EXISTS(SELECT FROM research_learning_digest d WHERE d.run_id=r.id)) THEN
+      RAISE EXCEPTION 'Original research learning facts or guards are inconsistent';
+    END IF;
+  END IF;
+  -- research_learning_restore_v1_end
   -- fixed_library_revalidation_restore_v1_begin
   IF EXISTS(SELECT FROM schema_migration WHERE name='072_fixed_library_revalidation.sql') THEN
     IF EXISTS(SELECT FROM (VALUES('research_run_job','fixed_revalidation_job_guard'),

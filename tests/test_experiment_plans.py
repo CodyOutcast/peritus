@@ -77,8 +77,8 @@ async def test_interrupted_child_start_reuses_the_original_plan_and_catalog(job_
 @pytest.mark.asyncio
 async def test_manual_coordinator_uses_the_same_actual_input_plan(job_settings):
     settings=job_settings;_,_,_=await queued(settings)
-    # Explicit manual development remains a labeled mechanics coordinator; the
-    # goal's operator readiness/manual-enablement integration is still pending.
+    # Explicit manual development uses the same original-input plan as queued
+    # work; this fixture supplies no live enablement or financial acceptance.
     result=await run.replay(settings)
     assert not result['deduplicated']
     stored=receipts(settings);assert len(stored)==1

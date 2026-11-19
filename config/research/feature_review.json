@@ -6,14 +6,20 @@
     "momentum": "log(current causal price / causal lookback price)",
     "residual_momentum": "Original cross-sectional momentum residual after reviewed age/depth controls",
     "price_reversal": "Negative log(current causal price / causal lookback price); rank recent losers first",
-    "steady_return_fraction": "(positive minute changes - negative minute changes) / all complete lookback minute changes; flats count in the denominator"
+    "steady_return_fraction": "(positive minute changes - negative minute changes) / all complete lookback minute changes; flats count in the denominator",
+    "depth_deficit_avoidance": "Fixed age/depth-adjusted persistent physical native-SOL reserve deficit, price-stable eligibility, and without-replacement age/initial-depth/pre-entry-price matched pairs. Stable-depth long-only candidate versus its matched deficient long-only reference; replay_depth_match only, fifteen-minute horizon, four counted configurations. Reserve changes do not establish LP withdrawal or flow."
   },
   "required_inputs": {
     "causal_prices": "Existing point-in-time selected/valid/controls-reviewed pool prices, physically backed quote depth, complete warmup and lookback minute history, available before the decision",
     "age_depth_controls": "Existing graduation clocks and physical account-denominated quote depth are shared eligibility inputs; residual_momentum additionally uses them as regression controls"
   },
   "conservative_lineage": "reviewed_price_momentum_v1",
-  "lineage_reason": "Historical registry key retained. New price-path explanations do not prove independence and receive no fresh family allowance; all four primitives share the original stricter cap and global round limit.",
+  "lineage_reason": "Historical registry key retained. All reviewed price and depth calculations share the original stricter family allowance and global ten-configuration round cap.",
   "signal_trace": "Existing immutable development formation stream adds causal_cohort_signal_v1 once per formation with full eligible mint/score pairs; old traces without it establish no measured novelty. Similarity must use published development only, without labels or untouched private periods.",
-  "authority": "Manual non-baseline primitives require an explicit reviewed hypothesis source. Autonomous experiments require an original grounded card and trusted serial admission through the source-owned registry anchor. No generated code, agent-selected lineage, new inputs/provider calls, trading authority or altered SOL/SQN gates."
+  "authority": "Manual non-baseline primitives require an explicit reviewed hypothesis source. Autonomous experiments require an original grounded card and trusted serial admission through the source-owned registry anchor. No generated code, agent-selected lineage, new inputs/provider calls, trading authority or altered SOL/SQN gates.",
+  "depth_protocol": {
+    "version": "age_depth_deficit_pairs_v1",
+    "authority": "Frozen source-owned thresholds in DepthProtocol; no model threshold editing, outcome fitting or unmatched substitution",
+    "scope": "Observational development diagnostic only; no causal effect, interval claim, qualification or private-period acceptance"
+  }
 }

@@ -88,6 +88,24 @@ def invention_prompt(generation):
     # grid, old reports, full cards or arbitrary generation metadata crosses.
     brief=generation['brief']
     context={key:brief[key] for key in ('market','observations','constraints','recent_questions')}
+    if 'experiment_feasibility' in brief:
+        feasibility=brief['experiment_feasibility']
+        context['experiment_feasibility']={key:feasibility.get(key)
+            for key in ('plan_hash','round_id','remaining_configurations','scope')}
+        context['experiment_feasibility']['questions']=[{key:row.get(key)
+            for key in ('feature','question','state','minimum_counted_configurations')}
+            for row in feasibility.get('questions',[])[:5]]
+    if 'sample_profile' in brief:
+        # Only neutral availability facts, never prior recipes or performance.
+        profile=brief['sample_profile']
+        context['sample_profile']={k:profile.get(k) for k in ('development_dates','development_data_ready',
+            'historical_exception','available_inputs','unavailable_inputs','sample_traits','recorded_profiles','limitations')}
+        context['sample_profile']['recorded_profiles']=[
+            {k:row.get(k) for k in ('run_id','report_sha256','signal_currency','scope')}|{'traits':{
+                name:{k:value.get(k) for k in ('observations','total','minimum','maximum')}
+                for name,value in row.get('traits',{}).items() if name in ('age_minutes','initial_physical_depth_sol',
+                    'current_physical_depth_account','price_log_change')}}
+            for row in (profile.get('recorded_profiles') or [])[:3]]
     context['mode']=generation['mode']
     context['source_observations']=[{k:r[k] for k in ('source_id','url','claim','excerpt','sha256') if k in r}
         for r in brief['source_observations'][:4]] if generation['mode']=='research_seeded' else []
@@ -105,6 +123,13 @@ def invention_prompt(generation):
             'Use the exact reviewed input names causal_prices, graduation_age, physical_quote_depth and '
             'age_depth_controls when they accurately describe the required observations. Keep genuinely additional '
             'inputs explicit under their own names; a canonical name does not authorize a new derived feature. '
+            'experiment_feasibility lists the exhaustive currently reviewed calculation types and complete minimum '
+            'configuration costs. It is an engineering constraint, not evidence for a mechanism or a strategy template. '
+            'After stating each independent core, check that its discriminating test is faithfully expressible using '
+            'an available calculation within remaining capacity. Prefer such a coherent informative test when one '
+            'exists; do not stop after choosing an unsupported draft without considering materially different '
+            'affordable alternatives from the plan. Never reinterpret a core to fit a convenient primitive. '
+            'Retain unsupported ideas as source-review questions, not immediately executable experiments. '
             'Keep unsupported inputs explicit; do not substitute reserve changes for volume, buyers or order flow. '
             'New primitives may be retained as source-review questions; drafts authorize no code or compute.'}
 

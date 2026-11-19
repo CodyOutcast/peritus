@@ -1,12 +1,17 @@
 <section id="collection-daily" class="panel" aria-labelledby="collection-daily-title">
-  <div class="panel-heading"><h2 id="collection-daily-title">Daily collection summary</h2><span id="collection-daily-state" class="badge warning">CHECKING</span></div>
+  <div class="panel-heading"><h2 id="collection-daily-title">Collection health</h2><span id="collection-daily-state" class="badge warning">CHECKING</span></div>
   <h3 id="collection-daily-verdict" class="daily-verdict" aria-live="polite">Checking collection status…</h3>
   <p id="collection-daily-freshness" class="daily-updated">Waiting for the latest scheduled check.</p>
   <div id="collection-daily-actions" class="daily-actions"></div>
+  <div id="collection-daily-checks" class="daily-checks" aria-label="Evidence safeguards"></div>
   <div id="collection-daily-metrics" class="daily-metrics"></div>
   <div id="collection-daily-comparison" class="table-scroll"></div>
   <p id="collection-daily-context" class="daily-context"></p>
-  <details id="collection-daily-details" class="daily-details"><summary>Technical evidence &amp; recent history</summary>
+  <details class="daily-details"><summary>Storage cleanup</summary>
+    <p class="muted prose">Recent market data stays local when space permits; verified older originals remain in COS. Active work and unverified evidence stay protected.</p>
+    <div id="cleanup-status" aria-live="polite"><p>Waiting for scheduled cleanup evidence.</p></div>
+  </details>
+  <details id="collection-daily-details" class="daily-details"><summary>Collection history &amp; technical evidence</summary>
     <div id="collection-daily-days"></div>
     <p class="muted prose">Summary calendar: Asia/Shanghai. Research acceptance uses full UTC days separately. Resource extrema cover observed samples only; unobserved intervals remain unknown. This same-host page is inaccessible during a host outage and provides no independent outage notification.</p>
   </details>

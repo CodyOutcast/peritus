@@ -2,6 +2,9 @@
 {% set study=run.summary.get('study',{}) %}
 <p class="muted prose">Development comparison and stress study · {{ study.get('protocol',{}).get('roles',['candidate','simple_momentum','uniform_top_n'])|length }} independent top-{{ run.config.top_n }} books · ten mandatory execution cases. Each book starts with the same cash and position budgets. Central candidate and fixed references share eligible cohorts. Realized exposure can differ; comparison returns do not establish an edge at identical exposure.</p>
 <p class="muted prose">Uniform top-N uses one fixed seed. Full-cohort equal weighting appears only in the separate gross price diagnostic. Cash reference net P&amp;L: {{ study.get('cash_reference',{}).get('modeled_net_pnl_account','—') }} {{ account_currency }}. Results across books or cases are never added together.</p>
+{% if study.get('protocol',{}).get('depth_matching') %}
+<p class="muted prose">The stable-depth candidate is compared with its pre-entry matched deficient names, using age, initial physical SOL depth and prior price change. Four configurations count against the shared ten-configuration cap. The matched-depth contrast is descriptive and has no adjusted interval or causal interpretation.</p>
+{% endif %}
 {% if study.get('cases') %}
 <div class="table-scroll"><table class="study-table">
 <caption>Modeled net results in {{ account_currency }} · all costs use frozen research assumptions</caption>
@@ -18,7 +21,11 @@
 <p class="muted prose">Candidate excess subtracts the reference book's net result from the candidate's. Exposure equality compares held counts and deployed entry notional over time. Retained positions still consume slots and may have zero recoverable value. A treatment being exercised is not a pass.</p>
 {% if study.get('insufficient_reasons') %}<p class="muted prose">Insufficient evidence: {{ study.insufficient_reasons|join(', ')|replace('_',' ') }}.</p>{% endif %}
 {% set diagnostic=study.get('full_cohort_factor_diagnostic',{}).get('summary',{}) %}
+{% include 'sample_diagnostics.html' %}
 <p class="muted prose">Separate full-cohort gross diagnostic: {{ diagnostic.get('complete_decisions',0) }} complete horizon decisions. It uses sampled prices and has no execution costs or traded full-cohort portfolio.</p>
+{% if diagnostic.get('depth_matching') %}{% set depth=diagnostic.depth_matching %}
+<p class="muted prose">Matched gross endpoint diagnostic: {{ depth.get('counts',{}).get('formed_pairs',0) }} pairs across formation decisions; {{ depth.get('counts',{}).get('complete_decisions',0) }} complete cohorts. Mean stable-minus-deficit gross return: {{ depth.descriptive_mean_gross_stable_minus_deficit if depth.descriptive_mean_gross_stable_minus_deficit is not none else 'Unavailable' }}. Repeated names and overlapping horizons are dependent; missing matured outcomes suppress this mean. This diagnostic excludes execution costs.</p>
+{% endif %}
 <p class="muted prose">Minute snapshots can map 5/15/30-second delays to the same endpoint. Liquidity loss, a ten-minute feed outage and seeded post-entry unsellability are hypothetical faults. Seven-day capture gate {{ 'passed' if quality.get('capture_seven_day_gate') else 'pending' }}. Sealed tests, calibrated execution, verified ownership and shadow evidence remain required.</p>
 
 {% set baseline=study.get('cases',{}).get('baseline',{}) %}

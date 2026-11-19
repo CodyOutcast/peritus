@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **17 November 2026**. Product rules/workflow:
+Updated **19 November 2026**. Product rules/workflow:
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -8,12 +8,28 @@ review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
 
-The last recorded production deployment has the reviewed research runtime and
-all **109 additive migrations**. Research is source-approved and manually enabled
-under the exact historical exception. The first full-window replay completed with
-insufficient evidence; original results/trials remain. Model/tool brokers and
-serial scheduler/job timers run under systemd. Trading is disabled, capital zero,
-and funded services/delegate are absent. Checkout defaults remain collection-only.
+The last recorded production deployment has the research agenda/learning upgrade,
+the dense-prompt repair and all **112 additive migrations**. Current source is
+`1c52f838b0738537ac8e1116dc2fa58611f0508e024ce3dd6b6cdfa6d948d41c`,
+approved at revision76 and authenticated enablement recorded at revision77 under the unchanged
+historical exception. This repair accommodates the full grounded card as well
+as initial invention prompts without increasing the 24,000-byte bound.
+The first full depth study published on its first attempt at 12:40:37 Shanghai on
+18 November; the graph recorded its conclusion at 12:41:17, and publication
+admitted the next bounded cycle. The result is `insufficient_evidence`: no eligible
+matched pairs, sparse opportunities and the original incomplete-history gate.
+This is a completed research result, without qualification or funded authority.
+The 19 November replay also completed on attempt one, publishing 294 trades,
+its own statistics and an `insufficient_evidence` verdict for incomplete coverage.
+The next task consumed its recorded lessons and neutral sample traits. At least
+three subsequent scheduled checks waited cleanly on the already-processed
+backlog, without repeated model calls or new trials. The shared round is now
+**ten used/zero remaining**; this is a policy limit, not an engineering failure.
+Do not reset or extend it to keep the scheduler busy. New experiments still need
+a separately eligible round and all admission gates. The last observed
+19 November search usage is zero of two. Brokers and serial timers remain
+supervised; live verification is complete. Trading is disabled, capital zero, and
+funded services/delegate are absent. Checkout defaults remain collection-only.
 
 Production serves **https://43.156.23.137** from `/opt/peritus/app`, separately from
 this checkout `/home/ubuntu/peritus`; its database is `peritus`. Use fresh checks
@@ -27,11 +43,36 @@ is not a scoped collection/research repair procedure.
 | Optional baseline factor-screen timer | Disabled |
 | Research scheduler/job timers and model/tool brokers | Supervised after deliberate enablement; each admission still needs fresh source/data/health/resources/budget evidence |
 | Signer, executor, funded dashboard delegate | Unprovisioned/off |
-| Control | Research enabled at the recorded handoff; execution disabled, authorized capital 0 |
+| Control | Reviewed research enabled at revision77; execution disabled, authorized capital 0 |
 
 A service success is not data acceptance. Historical discovery gaps and unproved
 receipts remain visible even when current collection works. Missing/stale checks
 mean unavailable. Same-host dashboard loss provides no independent outage alert.
+
+### Broker source freshness
+
+`peritus-research.service` runs `deploy/research-brokers-current.py` before its
+normal graph turn. It reads only installed source/config mtimes and fixed systemd
+properties. Both inference and tool brokers must be active and newer than those
+inputs; missing, invalid or future evidence refuses the turn before provider I/O.
+Restart both reviewed brokers after source/config deployment, verify this precheck
+as `peritus_agent`, then resume the normal schedule. Original source approval,
+authenticated enablement, trial and data gates still apply. No paid request is an
+engineering preflight.
+
+Systemd's Unix timestamp projection can omit fractional seconds. Start reviewed
+brokers in a later whole second than the final installed source/config write;
+the conservative precheck correctly refuses an ambiguous same-second start.
+
+The 18 November stuck task retained a completed decision from a stale inference
+schema. Its exact original payload validated unchanged under the reviewed current
+schema. An audited operator delivery appended a checkpoint at the original
+proposal node; ordinary scope/card/tool checks then ran. Original result, request,
+contract provenance and charges were preserved, with no repeat provider request.
+The dated, exact-hash recovery is retained in
+`local_work/loop-completion-cleanup-20261118/` and the corresponding
+`/opt/peritus/recovery/` directory. It is not a generic bypass or a reusable model
+contract migration. Permanent decision/checkpoint evidence remains available.
 
 ## Daily inspection
 
@@ -87,8 +128,9 @@ provider submissions count; local quota refusals do not consume receipt attempts
 Current-state RPC cannot reconstruct missed historical account states. Fresh
 budget waits may be warnings; missing/stale/unknown pauses remain critical.
 
-Archive and cache eviction run independently of research. Normal market retention
-is 28 days, with a protected **eight-day minimum** under pressure and **10 GiB
+Archive and cache eviction run independently of research. The operations policy
+in `deploy/cleanup.toml` targets 30 local market-data days when capacity permits;
+completed research bulk retention remains 28 days. There is a protected **eight-day minimum** under pressure and **10 GiB
 free-disk floor**. Only verified remote copies can be evicted with both reader
 fences. Open, corrupt, unarchived, unfinished or recently hydrated evidence stays
 pinned. Permanent records and COS evidence have no TTL.
@@ -100,6 +142,56 @@ compression/output/scratch plus ongoing capture reserve. The recorded fifteen-da
 original set was about 35.5 GB. Old 49-GiB-host projections are historical, not
 current capacity acceptance. Use fresh samples; do not lower floors or purchase
 capacity implicitly.
+
+### Automatic cleanup
+
+The scoped cleanup entry point is `/opt/peritus/app/deploy/cleanup.py`, run with
+the installed `.venv/bin/python -B`. Its normal commands default to preview;
+`--apply` is explicit. Archive, backup, maintenance and monitor units invoke it
+with their existing identities. `peritus-scratch-cleanup.timer` runs daily at
+11:40 Asia/Shanghai as ubuntu under the shared test lock. No model/search
+requests, source approval, research enablement or funded activation are involved.
+
+- Market target: 30 days subject to the existing 40 GiB deployed cache target,
+  eight-day protected minimum, reader locks and disk reserve. A target is not a
+  capacity guarantee. Verified COS originals and permanent records have no TTL.
+- Local dumps: keep at least seven recent successful copies, seven available
+  daily recovery points and the latest restore-tested dump. At most eight older dumps per run can be
+  removed only after local checksum and complete COS dump/manifest readback.
+  Missing/corrupt tested recovery evidence prevents pruning. Local manifests
+  and remote backups remain; cleanup shares the test/restore lock.
+- Test scratch: a successful pytest session writes an external completion receipt
+  with per-test outcomes to `local_work/scratch-receipts/`. Only receipt-bound
+  `pytest-*` basetemps older than seven days are eligible. Modified, failed,
+  unmarked, symlink-containing or replaced workspaces stay protected. Generated
+  checkout `.pyc` and known pytest cache entries can expire after seven days.
+  Existing unmarked evidence directories are never inferred disposable. Ubuntu
+  writes a bounded status file at `/var/lib/peritus/cleanup/scratch.json`; the
+  existing monitor publishes it. Ubuntu receives no production database access.
+- Interrupted downloads: only unregistered `.hydrate-<32 hex>` files older than
+  seven days under market roots qualify, under both reader locks. Unknown `.tmp`,
+  staging directories and original evidence stay protected.
+- Journal: 1 GiB persistent cap, 128 MiB runtime cap and maximum 30-day retention;
+  existing package log rotation and application 7/14/30-day retention continue.
+
+Overview → **Storage cleanup** shows fresh/missing/failed checks, last removal
+counts/bytes, protected reasons and disk headroom. Research bulk byte counts are
+unknown because its original task records file counts only. Cleanup receipts
+use existing `service_status`/`activity_log`; monitor checks mark missing or stale
+cleanup evidence unavailable. The whole page still depends on this host.
+
+For historical market data, first inventory all required artifacts and total
+research copy/output/capture headroom. Then use the root-only bounded helper:
+
+```sh
+sudo /opt/peritus/app/.venv/bin/python -B /opt/peritus/app/deploy/cleanup.py hydrate-market ARTIFACT_UUID --apply
+```
+
+It budgets the complete requested missing set before any transfer, preserves the
+10 GiB floor, uses original registered sizes/checksums and the existing research
+fence, and pins restored copies for 24 hours. It never starts research. A queued
+job still needs its original input/copy/output preflights; missing inputs wait.
+The existing exact packet-hydration commands below remain available.
 
 Queued development work first freezes its catalog and checks local originals
 before consuming an execution attempt. If raw cache was evicted, it may reuse a
@@ -147,6 +239,11 @@ original provisioning/verified archives. Start no restored funded services.
 
 | Rollout | Retained exact rollback |
 | --- | --- |
+| 18 November terminal-card backlog deferral | `/opt/peritus/recovery/strategy-loop-fix-20261118/rollback.py` (invoke with installed Python; `--check` verifies without mutation; applied migration110 remains) |
+| 18 November typed memory references and bounded correction feedback | `/opt/peritus/recovery/research-reference-repair-20261118/rollback.py` |
+| 18 November bounded task context and fresh retry admission | `/opt/peritus/recovery/research-context-repair-20261118/rollback.py` |
+| 18 November dashboard clarity refresh | `/opt/peritus/recovery/dashboard-refresh-20261118/rollback.py` (`--check` verifies without mutation; web files only, no restart) |
+| 18 November scoped cleanup policies | `/opt/peritus/recovery/cleanup-improvements-20261118/rollback.py` (`--check` verifies exact installed bytes; restores scoped assets/units/journal policy, never deleted cache data) |
 | 17 November live-observed selected-draft grounding correction | `/opt/peritus/recovery/strategy-grounding-20261117/rollback.py` |
 | 17 November mechanism-first strategy creation | `/opt/peritus/recovery/strategy-creation-20261117/rollback.py` |
 | 17 November research packet supervision and bounded incomplete-response recovery | `/opt/peritus/recovery/research-repair-20261117/rollback.py` |
@@ -169,17 +266,97 @@ refusal. Retain additive migrations, original capture, spend/trial/date allowanc
 journals, unresolved signatures, inventory and stops. Restore-compatible source
 for unfinished original jobs is permanent recovery material.
 
-## Delayed manual research startup
+## Reviewed research startup
 
-The 17 November mechanism-first creation workflow is deployed as source
-`a4306fc8eee3a30983b2cb4c679545affeecdc19038302d971791817179901af`,
-with approval revision 58 and authenticated enablement revision 59 after its
-first-cycle grounding correction. It adds no
+On 19 November the operator granted standing authority for the maintenance agent
+to review, approve and enable research source updates during requested research
+maintenance without another manual operator confirmation. Continue to retain
+verified backup/rollback and relevant checks, verify the installed exact hash,
+record key-free source approval and use the authenticated enablement form with
+its current revision/source/auditor/request identity. This changes who performs
+the operator step; it does not waive that step, accept unknown source, enable
+funded operation, increase quotas or reset trials. An explicit operator pause or
+cancellation overrides standing continuation. Collection-only defaults remain.
+
+The current plan-feasibility repair is
+`1c52f838b0738537ac8e1116dc2fa58611f0508e024ce3dd6b6cdfa6d948d41c`,
+approved at revision76 and enabled at revision77 at 10:00:28 Shanghai on
+19 November under standing delegated authority. Independent invention receives
+the original plan's reviewed calculation types, question states and minimum
+configuration costs. It must consider faithful affordable alternatives before
+deferring an unsupported source-review question; no recipe/performance priming,
+new primitive, trial reset or higher quota is added. Exact rollback and evidence:
+`/opt/peritus/recovery/research-feasibility-20261119/` and
+`local_work/research-feasibility-20261119/`.
+
+The preceding grounded-card prompt repair was
+`f5f91fe967a3733394be9035df520b87d396f3d603dde59a00abf277ef6a92b2`,
+approved at revision74 and enabled at revision75 at 09:50:00 Shanghai on
+19 November under standing delegated authority. It consolidates
+repeated rules, removes exact duplicate membership projections and narrows
+optional background while retaining full cards/drafts and all failed-job records.
+Exact rollback and verification: `/opt/peritus/recovery/research-grounding-20261119/`
+and `local_work/research-grounding-20261119/`.
+
+The preceding dense-prompt repair was
+`ef4c393e087c1eedea1bb19e48ef5f8ae9fd4dfdbc3f7ce9d0ca3c6d65853bfd`,
+approved at revision72 and authenticated enablement recorded at revision73.
+Its two Python files retain full original plans and narrow repeated prompt
+projections within 24,000 bytes. Essential evidence that cannot fit ends with a
+scoped limitation instead of an unchanged crash/retry. The preceding task's
+engineering disposition and original paid invention remain permanent; no trial
+or provider request was created by recovery. Exact rollback and evidence:
+`/opt/peritus/recovery/research-prompt-20261119/` and
+`local_work/research-prompt-20261119/`.
+
+The preceding agenda/learning source was
+`4c3d48adedfb060f2ec5c6b614275e74f8ad4a7e5668f809e678fa30b721c9b7`,
+approved at revision70 with migration112 and enabled at revision71 on 19 November.
+Do not reuse the following historical enablement as authority for a
+different source. Exact rollback and verification are retained in
+`/opt/peritus/recovery/research-learning-20261118/` and
+`local_work/research-learning-20261118/`. All new plans, digests and display
+projections preserve the original shared allowance and funded gates.
+
+The depth-research repair is deployed as
+`2ffa64f53921ac00c94cbc68a2cab2374ddf34f0acd00a20aa941dd143bf6325`,
+approved at revision68. All 111 migrations are applied. The operator then
+explicitly authorized authenticated enablement for this exact source; revision69
+records **Enable reviewed research** at 12:08:03 Shanghai on 18 November. The first
+scheduled task started at 12:08:30. No manual provider test was submitted. This
+source-bound enablement supersedes revision67 for normal research; later source
+changes again require deliberate authenticated enablement. Last verified
+operational/data blockers are empty. Trading remains
+disabled and capital zero. Collection, native audit and its source identity are
+unchanged. Receipts: `local_work/depth-research-20261118/`; exact rollback bytes and
+guarded helper: `/opt/peritus/recovery/depth-research-20261118/`.
+
+The reviewed `replay_depth_match` analysis reserves four configurations under the
+original conservative family/global cap and fixes its fifteen-minute horizon.
+Complete causal pairs support descriptive depth tests; missing matches or labels
+remain insufficient. The additional matched contrast has no uncertainty interval,
+causal acceptance, registered stability or qualification authority. No provider
+request or actual signal/performance preview was used for engineering. Do not
+submit a manual paid test: normal admitted research owns actual-data computation.
+
+The preceding backlog repair source was
+`dcace462dbb23c05b420fbf54a9167347cb6ebc780b35d0444a5c7f80493b945`,
+approved at revision66 and authenticated enablement recorded at revision67. The additive migration and context use the same pending-card
+rule: cards from terminal graph tasks remain in permanent memory without rearming
+paid work on their own. That source resumed research under existing limits;
+the newer source approval above again requires authenticated enablement.
+Restore compatibility and unchanged original evidence are recorded in
+`local_work/strategy-loop-fix-20261118/`.
+
+The 18 November context/reference repair retains the mechanism-first creation
+workflow as source
+`9b3154ee575fbc95ae3e074946728992fe613c9929099761d41e7649f8242f9d`,
+with approval revision 64 and authenticated enablement revision 65. It adds no
 service, migration, grant or quota. Before a later rollout, finish any active
 graph with its original source or retain an explicit terminal operator disposition;
 never reuse its model-operation ID with another response contract. Preserve its
 drafts, checkpoints, spend and trials. Then follow exact source approval and
-manual enablement below; copying local source never authorizes model work.
+authenticated enablement below; copying local source never authorizes model work.
 
 Enough elapsed data never starts research. For a fresh/repaired deployment, or
 later reapproval, follow the sequence below. The recorded 12 November startup
@@ -243,6 +420,17 @@ It reads the original trusted admission on a later turn. A refusal can be correc
 within the same eight-decision budget; an unchanged refusal stops. Missing receipt
 status gets at most eight bounded waits with no extra model call. The worker owns
 all admission, original job priority and attempt/trial gates.
+
+Task admission keeps the original full context in its immutable tool receipt and
+fits a working projection under the existing 32,768-byte JSONB limit. Optional
+note bodies and memory summaries may be omitted with their original receipt
+reference; invention, data scope and operational constraints remain. A cached
+context supplies original facts, while fresh source/revision/health checks own
+admission. A retry never edits old health timestamps or creates another allowance.
+Memory receipts retain separate idea, note, source and run memberships. A card's
+`closest_ideas` must use retrieved `idea_id` values. Local mismatch feedback can
+refuse and show the original allowed IDs; the trusted broker still checks every
+corrected proposal. It never replaces references automatically.
 
 A length-truncated inference response remains charged and cannot advance a
 candidate. It may use only the remaining original primary/primary/fallback slots,
@@ -322,8 +510,15 @@ Calendar-gated skips remain skips. Run checks relevant to the actual change.
 
 Completed pytest workspaces and generated checkout caches are disposable; retain
 their test logs, handoffs, checkpoints and rollback/source evidence. The 17 November
-cleanup archived these workspaces outside the checkout at
-`/home/ubuntu/peritus-cleanup-archive/20261117/`, verifying every archived file
-before removing working copies under the shared test lock. Inventory, archive
-checksum and cleanup receipt are in `local_work/codebase-cleanup-20261117/`.
+cleanup verified a temporary archive before removing working copies under the
+shared test lock. The operator subsequently requested disposal of that unused
+archive; `/home/ubuntu/peritus-cleanup-archive/` was removed after confirming
+that no runtime, service or scheduled job used it. Inventory, original archive
+checksum, cleanup and disposal receipts remain in
+`local_work/codebase-cleanup-20261117/`; the disposable files are no longer archived.
+The operator-requested 19 November cleanup additionally released 21 successful
+test workspaces and nine generated bytecode caches, with their external test
+reports and source/rollback evidence retained. Inventory and checksum verification
+are in `local_work/health-cleanup-20261119/`. This one-time disposal did not change
+the scheduled seven-day retention rule or admit failed/unverified scratch.
 Do not use blanket `git clean` or remove old migrations/readers to reclaim scratch.

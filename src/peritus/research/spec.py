@@ -6,13 +6,31 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator, AliasChoices
 
 
+class DepthProtocol(BaseModel):
+    """One reviewed, non-tunable causal matching design; no outcome fitting."""
+    model_config=ConfigDict(extra='forbid',frozen=True,strict=True)
+    version: Literal['age_depth_deficit_pairs_v1']='age_depth_deficit_pairs_v1'
+    baseline: Literal['initial_half_median_sol']='initial_half_median_sol'
+    age_depth_adjustment: Literal['current_log_change_ols_age_initial_depth']='current_log_change_ols_age_initial_depth'
+    persistence: Literal['last_third_all_observations']='last_third_all_observations'
+    deficit_ratio: Literal[0.9]=0.9
+    stable_ratio: Literal[0.95]=0.95
+    minimum_pre_entry_price_ratio: Literal[0.99]=0.99
+    log_age_caliper: Literal[0.2]=0.2
+    log_initial_depth_caliper: Literal[0.2]=0.2
+    log_price_change_caliper: Literal[0.01]=0.01
+    minimum_pairs: Literal[5]=5
+    matching: Literal['stable_score_then_nearest_unused_deficit']='stable_score_then_nearest_unused_deficit'
+
+
 class MomentumSpec(BaseModel):
     model_config=ConfigDict(extra='forbid',frozen=True)
     name: str=Field(pattern=r'^[a-z][a-z0-9_]{1,63}$')
     mechanism: str=Field(min_length=20,max_length=2000)
     falsifier: str=Field(min_length=20,max_length=2000)
     signal_currency: Literal['USDC','SOL']='USDC'
-    feature: Literal['residual_momentum','momentum','price_reversal','steady_return_fraction']
+    feature: Literal['residual_momentum','momentum','price_reversal','steady_return_fraction','depth_deficit_avoidance']
+    depth_protocol: DepthProtocol | None=Field(default=None,exclude_if=lambda value:value is None)
     lookback_minutes: int=Field(ge=1,le=240)
     horizon_minutes: int=Field(ge=5,le=60)
     warmup_minutes: int=Field(ge=1,le=240)
@@ -29,6 +47,11 @@ class MomentumSpec(BaseModel):
 
     @model_validator(mode='after')
     def causal_history(self):
+        if self.feature=='depth_deficit_avoidance':
+            if self.depth_protocol is None or self.signal_currency!='SOL' or self.lookback_minutes<15 or self.horizon_minutes!=15:
+                raise ValueError('Depth matching requires the reviewed protocol, native SOL, at least fifteen-minute history and the fixed fifteen-minute horizon')
+        elif self.depth_protocol is not None:
+            raise ValueError('Depth protocol belongs only to the reviewed depth feature')
         if self.warmup_minutes<self.lookback_minutes:
             raise ValueError('Warmup must include the complete lookback')
         if 60%self.decision_minutes:
@@ -80,6 +103,8 @@ class ReplaySpec(MomentumSpec):
 
     @model_validator(mode='after')
     def paper_budget(self):
+        if self.feature=='depth_deficit_avoidance' and self.cost_model!='native_sol_rank_budget_v2':
+            raise ValueError('Depth books require the reviewed native SOL cost and allocation model')
         if self.cost_model=='native_sol_rank_budget_v2':
             if self.account_currency!='SOL' or self.signal_currency!='SOL' or self.conversion_spread_bps!=0:
                 raise ValueError('Native SOL books require SOL cash and zero conversion spread')
@@ -98,11 +123,17 @@ class ReplaySpec(MomentumSpec):
 
 class StudySpec(ReplaySpec):
     kind: Literal['replay_study']
-    study_version: Literal['matched_replay_stress_v1','matched_replay_stability_v2']
-    selection_role: Literal['candidate','simple_momentum','uniform_top_n','shorter_lookback','longer_lookback']
+    study_version: Literal['matched_replay_stress_v1','matched_replay_stability_v2','matched_depth_replay_v1']
+    selection_role: Literal['candidate','simple_momentum','uniform_top_n','shorter_lookback','longer_lookback','matched_depth_deficit']
 
     @model_validator(mode='after')
     def fixed_study_baseline(self):
+        if self.study_version=='matched_depth_replay_v1':
+            if (self.feature!='depth_deficit_avoidance' or self.maximum_trials<4
+                or self.selection_role in ('shorter_lookback','longer_lookback')):
+                raise ValueError('Depth study requires its reviewed feature and all four counted books')
+        elif self.feature=='depth_deficit_avoidance' or self.selection_role=='matched_depth_deficit':
+            raise ValueError('Depth study/reference requires the registered matched depth protocol')
         if self.rejection_bps!=0 or self.depth_bps!=10000:
             raise ValueError('Study requires an unstressed baseline')
         if self.maximum_trials<3:

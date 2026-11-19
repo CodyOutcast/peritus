@@ -1,0 +1,7 @@
+# Operations-only policy. Research admission/risk/financial policy is unchanged.
+market_target_days = 30
+backup_minimum_copies = 7
+backup_minimum_days = 7
+backup_batch_files = 8
+scratch_days = 7
+batch_files = 1000

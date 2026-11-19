@@ -93,7 +93,7 @@ def form_decision(history,when,spec):
         return result|{'reason':'capture_policy_changed'}
     if spec.signal_currency=='USDC' and any(row['marks'].get('state')!='valid' for row in window):
         return result|{'reason':'missing_currency_history'}
-    excluded=Counter();cohort=[]
+    excluded=Counter();cohort=[];depth_paths={}
     for point in current['observations']:
         mint=point['mint']
         if not point['selected']:
@@ -111,6 +111,9 @@ def form_decision(history,when,spec):
             excluded['invalid_price_or_depth']+=1;continue
         cohort.append({'mint':mint,'pool':point['pool'],'log_momentum':math.log(price/old),
             'age_minutes':age,'physical_depth_account':depth,'controls_reviewed':point['controls_reviewed']})
+        if spec.feature=='depth_deficit_avoidance':
+            depth_paths[mint]=[float(row['_points'][mint]['quote_reserve'])/1e9 for row in window
+                if previous['_due']<=row['_due']<=current['_due']]
         if spec.feature=='steady_return_fraction':
             # Complete minute history and availability were checked above. Count
             # flat minutes too: a single jump is not fifteen steady increases.
@@ -119,9 +122,25 @@ def form_decision(history,when,spec):
             if len(prices)<2:raise ValueError('Reviewed path primitive needs a complete lookback')
             cohort[-1]['steady_return_fraction']=sum((b>a)-(b<a) for a,b in zip(prices,prices[1:]))/(len(prices)-1)
     result['excluded']=dict(excluded);result['capture_candidates']=current['candidate_count']
+    result['sample_diagnostics']={'version':'causal_sample_funnel_v1',
+        'capture_candidates':current['candidate_count'],'eligible_names':len(cohort),'pre_entry_traits':{}}
+    if cohort:
+        for name,key in (('age_minutes','age_minutes'),('current_physical_depth_account','physical_depth_account'),
+            ('price_log_change','log_momentum')):
+            values=[point[key] for point in cohort]
+            result['sample_diagnostics']['pre_entry_traits'][name]={'observations':len(values),'total':sum(values),
+                'minimum':min(values),'maximum':max(values)}
     if len(cohort)<spec.minimum_names:
         return result|{'reason':'insufficient_cross_section','eligible_names':len(cohort)}
-    if spec.feature=='residual_momentum':scores=residuals(cohort)
+    if spec.feature=='depth_deficit_avoidance':
+        from peritus.engine.depth import form
+        diagnostics=result['sample_diagnostics']
+        matched,reason=form(cohort,depth_paths,spec.depth_protocol,spec.minimum_names,spec.top_n,diagnostics)
+        result['sample_diagnostics']=diagnostics
+        if reason:return result|{'reason':reason,'eligible_names':len(cohort)}
+        cohort=matched['cohort'];result['depth_matching']=matched['depth_matching']
+        scores=[p['score'] for p in cohort]
+    elif spec.feature=='residual_momentum':scores=residuals(cohort)
     elif spec.feature=='momentum':scores=[row['log_momentum'] for row in cohort]
     elif spec.feature=='price_reversal':scores=[-row['log_momentum'] for row in cohort]
     elif spec.feature=='steady_return_fraction':scores=[row['steady_return_fraction'] for row in cohort]
@@ -131,7 +150,8 @@ def form_decision(history,when,spec):
         row['score']=float(score)
         if not math.isfinite(row['score']):raise ValueError('Non-finite factor score')
     count=min(spec.top_n,len(cohort))
-    selected={row['mint'] for row in sorted(cohort,key=lambda row:(-row['score'],row['mint']))[:count]}
+    candidates=[r for r in cohort if r.get('depth_group','stable')=='stable']
+    selected={row['mint'] for row in sorted(candidates,key=lambda row:(-row['score'],row['mint']))[:count]}
     simple={row['mint'] for row in sorted(cohort,key=lambda row:(-row['log_momentum'],row['mint']))[:count]}
     for row in cohort:
         row.update(selected=row['mint'] in selected,simple_momentum_selected=row['mint'] in simple,
@@ -162,21 +182,39 @@ def finish_decision(decision):
     selected=[row for row in cohort if row['selected']]
     decision['selected_zero_recovery_scenario_mean']=(sum(row['gross_reference_return'] if row['label_status']=='observed' else -1 for row in selected)/len(selected)) if mature and selected else None
     decision['status']='complete' if complete else ('right_censored' if not mature else 'incomplete_outcomes')
+    if 'depth_matching' in decision:
+        points={p['mint']:p for p in cohort};pairs=decision['depth_matching']['pairs']
+        paired=[]
+        for pair in pairs:
+            left,right=points[pair['stable_mint']],points[pair['deficit_mint']]
+            if left['label_status']=='observed' and right['label_status']=='observed':
+                paired.append(left['gross_reference_return']-right['gross_reference_return'])
+        decision['depth_matching'].update(observed_pairs=len(paired),
+            gross_stable_minus_deficit_mean=sum(paired)/len(paired) if complete and paired else None,
+            return_scope='gross_sampled_endpoints_only_no_cost_or_causal_acceptance')
     return decision
 
 
 def evaluate(rounds,spec,emit):
     from peritus.research.calendar import round_window,entry_cutoff
     history=deque();pending=[];counts=Counter();outcomes=Counter();stats=[];next_decision=None;last_time=None;segment=None
+    from peritus.engine.sampling import SampleFunnel
+    depth_counts=Counter();depth_gross=[];sampling=SampleFunnel()
     retain=timedelta(minutes=max(spec.warmup_minutes,spec.lookback_minutes)+5)
     def publish(decision):
         counts[decision['status']]+=1
         if decision.get('reason'):counts['reason_'+decision['reason']]+=1
+        sampling.observe(decision)
         if decision['cohort']:
             outcomes.update(decision['outcome_counts'])
             if decision['complete_outcomes']:
                 stats.append({k:decision[k] for k in ('rank_ic','selected_gross_reference_mean','benchmark_gross_reference_mean',
                     'simple_momentum_gross_reference_mean','selection_excess')})
+        if 'depth_matching' in decision:
+            paired=decision['depth_matching'];depth_counts['formed_decisions']+=1
+            depth_counts['formed_pairs']+=len(paired['pairs']);depth_counts['observed_pairs']+=paired['observed_pairs']
+            if decision['complete_outcomes']:
+                depth_counts['complete_decisions']+=1;depth_gross.append(paired['gross_stable_minus_deficit_mean'])
         emit(decision)
     for raw in rounds:
         row=index_round(raw);now=row['_time']
@@ -235,10 +273,16 @@ def evaluate(rounds,spec,emit):
         publish(finish_decision(decision))
     summary={'account_currency':spec.signal_currency,'decision_counts':dict(counts),'outcome_counts':dict(outcomes),'complete_decisions':len(stats),
              'missing_matured_outcomes':sum(n for name,n in outcomes.items() if name not in ('observed','right_censored'))}
+    summary['sample_funnel']=sampling.summary()
     for key in ('rank_ic','selected_gross_reference_mean','benchmark_gross_reference_mean','simple_momentum_gross_reference_mean','selection_excess'):
         values=[row[key] for row in stats if row[key] is not None]
         # Missing losers cannot disappear into a profitable complete-case mean.
         summary['descriptive_mean_'+key]=sum(values)/len(values) if values and summary['missing_matured_outcomes']==0 else None
+    if spec.feature=='depth_deficit_avoidance':
+        summary['depth_matching']={'version':spec.depth_protocol.version,'counts':dict(depth_counts),
+            'descriptive_mean_gross_stable_minus_deficit':sum(depth_gross)/len(depth_gross)
+                if depth_gross and summary['missing_matured_outcomes']==0 else None,
+            'scope':'Complete pre_entry_matched_cohorts_only; no p_value, causal effect, net return or financial acceptance'}
     return summary
 
 

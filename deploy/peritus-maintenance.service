@@ -11,6 +11,7 @@ WorkingDirectory=/opt/peritus/app
 EnvironmentFile=/etc/peritus/evaluate.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/peritus/app/.venv/bin/peritus maintain-research
+ExecStartPost=/opt/peritus/app/.venv/bin/python -B /opt/peritus/app/deploy/cleanup.py maintenance-report --apply
 UMask=0027
 Nice=10
 IOSchedulingClass=idle

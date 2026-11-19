@@ -23,6 +23,10 @@ from peritus.research.spec import ReplaySpec, ScreenSpec, StudySpec
 
 ROLES=('candidate','simple_momentum','uniform_top_n')
 NEIGHBORS=('shorter_lookback','longer_lookback')
+
+
+def comparison_roles(spec):
+    return ROLES[1:]+(('matched_depth_deficit',) if spec.study_version=='matched_depth_replay_v1' else ())
 CASE_NAMES=('baseline','double_friction','delay_5s','delay_15s','delay_30s',
             'reject_20pct','half_depth','liquidity_loss','stale_feed','unsellable_inventory')
 UNIFORM_SEED='peritus-uniform-reference-v1'
@@ -34,7 +38,7 @@ def digest(value):
 
 
 def reference_specs(spec):
-    values={role:StudySpec.model_validate(spec.model_dump()|{'selection_role':role}) for role in ROLES}
+    values={role:StudySpec.model_validate(spec.model_dump()|{'selection_role':role}) for role in ('candidate',*comparison_roles(spec))}
     if spec.study_version=='matched_replay_stability_v2':
         for role,delta in zip(NEIGHBORS,(-5,5),strict=True):
             values[role]=StudySpec.model_validate(spec.model_dump()|{
@@ -80,6 +84,10 @@ def plan(spec):
                 for role,s in references.items()},
             'reference_rule':'Simple momentum and uniform references keep the central lookback. All three candidate lookbacks run every case.',
             'scope':'Development stability diagnostics only; no automatic winning configuration, horizon change or promotion.'}
+    if spec.study_version=='matched_depth_replay_v1':
+        result['depth_matching']={'protocol':spec.depth_protocol.model_dump(),
+            'selection':'Stable-depth long-only candidate and its without-replacement deficient mates; identical initial budgets and score priorities, actual fills/exposure may differ.',
+            'inference_scope':'Matched contrast is descriptive only, outside the three legacy interval endpoints; no causal identification, p-value, qualification or parameter-stability claim.'}
     result['protocol_hash']=digest(result)
     return result
 
@@ -159,6 +167,14 @@ def insufficiency(summary,spec):
             if any(p['state']=='overdue_inventory' for p in result['positions']):reasons.append(role+'_overdue_inventory')
             reasons.extend('unexercised_'+name+'_'+role for name in CASE_NAMES[1:]
                 if not summary['cases'][name]['books'][role]['treatment_exercised'])
+    if spec.study_version=='matched_depth_replay_v1':
+        reference=summary['cases']['baseline']['books']['matched_depth_deficit']['summary']
+        if reference['counts'].get('round_trips',0)<spec.minimum_round_trips:reasons.append('matched_depth_deficit_round_trips')
+        if reference['distinct_closed_mints']<20:reasons.append('matched_depth_deficit_mint_diversity')
+        if reference['positions']:reasons.append('matched_depth_deficit_retained_inventory')
+        diagnostic=summary['full_cohort_factor_diagnostic']['summary'].get('depth_matching',{})
+        if not diagnostic.get('counts',{}).get('complete_decisions',0):reasons.append('complete_depth_pairs_unavailable')
+        if summary['full_cohort_factor_diagnostic']['summary']['missing_matured_outcomes']:reasons.append('matched_depth_missing_outcomes')
     return reasons
 
 
@@ -202,7 +218,7 @@ def validate_study_report(report,spec,manifest):
     for name,case in cases.items():
         if case['definition']!=expected['cases'][name] or set(case['books'])!=set(references):
             raise ValueError('Study case/reference set rejected')
-        if len({case['books'][r]['formation_hash'] for r in ROLES})!=1:
+        if len({case['books'][r]['formation_hash'] for r in ('candidate',*comparison_roles(spec))})!=1:
             raise ValueError('Study references have different formation cohorts')
         for role,book in case['books'].items():
             result=book['summary']
@@ -226,7 +242,7 @@ def validate_study_report(report,spec,manifest):
                 or type(book['treatment_exercised']) is not bool
                 or book['treatment_exercised']!=exercised(name,result,book['exercise'])):
                 raise ValueError('Study book identity/accounting rejected')
-        comparisons={role:difference(case['books']['candidate'],case['books'][role]) for role in ROLES[1:]}
+        comparisons={role:difference(case['books']['candidate'],case['books'][role]) for role in comparison_roles(spec)}
         if case['comparisons']!=comparisons:raise ValueError('Study comparison arithmetic rejected')
     if any(cases[name]['books'][role]['formation_hash']!=cases['baseline']['books'][role]['formation_hash']
            for name in CASE_NAMES if name!='stale_feed' for role in references):
@@ -313,6 +329,7 @@ def evaluate(rounds,spec,emit):
                 for key,decision in decisions.items():
                     record={'decision_at':decision['decision_at'],'status':decision['status'],'reason':decision['reason'],
                         'eligible_mints':sorted(p['mint'] for p in decision['cohort'])}
+                    if 'depth_matching' in decision:record['depth_matching']=decision['depth_matching']
                     # Reasons explain feature availability, not cohort identity.
                     # Two skipped decisions can have different diagnostic causes.
                     formation_hashes[key].update(canonical({k:v for k,v in record.items() if k!='reason'})+b'\n')
@@ -361,7 +378,7 @@ def evaluate(rounds,spec,emit):
                 'identity_hash':digest([protocol['protocol_hash'],name,references[role].digest,
                     group['effective_hash']])}
         cases[name]={'definition':protocol['cases'][name],'books':books,
-            'comparisons':{role:difference(books['candidate'],books[role]) for role in ROLES[1:]}}
+            'comparisons':{role:difference(books['candidate'],books[role]) for role in comparison_roles(spec)}}
     result={'protocol':protocol,'account_currency':currency(),'cases':cases,
         'analysis':study_analysis(cases),
         'logical_books':len(CASE_NAMES)*len(references),'physical_books':len(groups),

@@ -23,6 +23,7 @@ from peritus.engine import risk
 from peritus.research.metrics import TradeStatistics
 from peritus.engine.analytics import Attribution
 from peritus.engine.screen import clock, index_round, form_decision
+from peritus.engine.sampling import SampleFunnel
 from peritus.research.files import canonical, checksum, write_json
 from peritus.research.spec import ReplaySpec
 
@@ -109,14 +110,17 @@ class Book:
         self.cash_asset = spec.account_currency
         self.attribution = Attribution(spec.observation_max_age_seconds, self.cash_asset)
         self.statistics = TradeStatistics()
+        self.sampling = SampleFunnel()
         self.entry_pause = False
         self.maximum_allocation_used = 0
         def publish(event):
             self.attribution.observe(event)
             emit(event)
         self.emit = publish
-        if selection_role not in ('candidate','simple_momentum','uniform_top_n'):
+        if selection_role not in ('candidate','simple_momentum','uniform_top_n','matched_depth_deficit'):
             raise ValueError('Unsupported selection role')
+        if selection_role=='matched_depth_deficit' and spec.feature!='depth_deficit_avoidance':
+            raise ValueError('Matched depth reference requires the reviewed depth feature')
         self.selection_role, self.selection_seed = selection_role, selection_seed
         self.ledger = Ledger()
         self.entries = {}
@@ -146,6 +150,13 @@ class Book:
 
     def select(self, decision):
         cohort = decision['cohort']
+        if self.selection_role=='matched_depth_deficit':
+            points={p['mint']:p for p in cohort}
+            stable=sorted((p for p in cohort if p['selected']),key=lambda p:(-p['score'],p['mint']))
+            # Copy each original pair's allocation priority/weight. The actual
+            # deficit score remains explicit and full-cohort traces are intact.
+            return [dict(points[p['matched_mint']],selected=True,score=p['score'],
+                matched_original_signal_score=points[p['matched_mint']]['score'],matched_to=p['mint']) for p in stable]
         if self.selection_role=='candidate':
             return sorted((p for p in cohort if p['selected']), key=lambda p: (-p['score'],p['mint']))
         if self.selection_role=='simple_momentum':
@@ -193,6 +204,7 @@ class Book:
                    released_units=entry.remaining, spent_units=entry.spent)
 
     def decide(self, decision):
+        self.sampling.observe(decision)
         at = clock(decision['decision_at'])
         self.counts['decisions_'+decision['status']] += 1
         chosen = self.select(decision)
@@ -560,6 +572,7 @@ class Book:
             daily.append({'utc_date': day, 'closing_nav_account': money(nav), 'change_account': money(nav-previous)})
             previous = nav
         return {'config_hash':self.spec.digest,'account_currency':self.cash_asset,'account_unit_scale':scale(),
+            'sample_funnel':self.sampling.summary(),
             'trade_statistics':self.statistics.summary(),
             'entry_drawdown_latched':self.entry_pause,
             'token_allocation_bps':self.spec.token_allocation_bps,
@@ -613,6 +626,7 @@ def evaluate(rounds, spec, emit):
                 emit({'type':'formation','stream':'normal','lookback_minutes':spec.lookback_minutes,
                     'decision_at':decision['decision_at'],'status':decision['status'],'reason':decision['reason'],
                     'eligible_mints':sorted(point['mint'] for point in decision['cohort']),
+                    **({'depth_matching':decision['depth_matching']} if 'depth_matching' in decision else {}),
                     'cohort_signal':{'version':'causal_cohort_signal_v1','scores':[
                         {'mint':point['mint'],'score':point['score']} for point in decision['cohort']]}})
                 book.decide(decision)

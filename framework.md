@@ -13,8 +13,14 @@ Versioned configuration freezes numerical policy for each experiment; later
 changes never rewrite old commitments or verdicts.
 
 Checkout defaults are collection-only. The recorded production repair on
-**17 November 2026** retains manually enabled bounded research under the 12 November historical
-exception below, with execution disabled and capital zero. Engineering completion,
+**19 November 2026** retains bounded research under the 12 November historical
+exception below; source approval pauses it until authenticated enablement, with
+execution disabled and capital zero. On 19 November the operator delegated
+reviewed research-source approval and authenticated enablement to the maintenance
+agent for requested research maintenance. No repeated manual operator approval
+is required; exact-source audit, relevant checks, verified backup/rollback,
+data/resource/provider/trial gates and later explicit operator pauses still apply.
+This does not permit model self-approval or funded activation. Engineering completion,
 a profitable backtest and permission to trade are separate facts.
 
 ## 1. Whole-system workflow
@@ -317,6 +323,37 @@ balance is unknown and submitted sells do not establish liquidation.
 
 ## 7. Evidence-grounded research loop
 
+### Round agenda and scoped learning
+
+Each admitted task retains a bounded research agenda in its immutable context.
+It states observable questions, complete comparison costs, dependencies, the
+current development scope and conditions for continuing, deferring or stopping.
+Its experiment receipt links the original hypothesis, competing explanation,
+discriminating test, reviewed measurement, configuration and relevant results.
+Plans reserve no trial and their amendments never rewrite a draft or verdict.
+Original serial admission and the two-exploration/one-improvement policy remain
+authoritative. A question whose complete comparison set exceeds capacity waits.
+The fixed depth protocol remains exploratory pending a separately reviewed
+qualification protocol.
+
+Published development reports produce an append-only, report-bound factual
+digest. It retains each book's own identity, measured sample support, original
+insufficiency reasons and numerical outcome. Technical failure, unsupported
+measurement, insufficient observations, negative evidence and exact reuse have
+different dispositions. A lesson applies to its original calculation, protocol
+and development scope; it does not ban an economic mechanism. Historical model
+limitations remain opinions under their original capabilities. Current reviewed
+measurements determine present implementation support.
+
+Retain sampling and matching diagnostics even when formation fails. Report
+eligible groups, fixed matching exclusions, required/observed pair counts,
+causal age/depth/price traits, dates, formed tokens and missing outcomes. Repeated
+tokens and overlapping horizons are dependent. Missing historical diagnostics
+remain unknown. Generic data availability may guide invention; detailed
+signal-specific support comes only from counted experiments, without free
+threshold searches or previews. Original results are reused before another
+admission; unchanged facts lead to quiet waiting without another paid cycle.
+
 ### Independent invention, then grounding
 
 Each newly admitted task first invents mechanisms in a separate bounded context.
@@ -368,9 +405,14 @@ names; it cannot rewrite the thesis after seeing outcomes. Name actual reviewed
 inputs explicitly (`causal_prices`, `graduation_age`, `physical_quote_depth`,
 `age_depth_controls`). Name binding is not evidence of data availability. Missing
 inputs or new primitives remain explicit source-review questions; do not disguise
-order flow, volume or buyers as price/reserve proxies. The current four reviewed
-price primitives limit executable breadth; a creative explanation cannot enlarge
-that menu or bypass deterministic review.
+order flow, volume or buyers as price/reserve proxies. The reviewed menu contains
+four price primitives and one fixed physical-SOL depth-deficit matching protocol.
+The depth protocol requires complete causal histories, age/initial-depth/price
+matching, its fifteen-minute horizon, four counted development books and all
+mandatory execution stresses. Reserve changes establish no LP-withdrawal or flow
+claim. The matched contrast is descriptive, without causal or financial acceptance.
+New mechanisms outside this finite menu still require reviewed implementation;
+a creative explanation cannot enlarge it or bypass deterministic review.
 
 A newly created card is retrieved with its original receipt and remains the
 working card in the same task, allowing a justified experiment without another
@@ -444,6 +486,15 @@ jobs; an orchestration-only recovery requires the narrow reviewed hash-bound
 exception in CONTRACTS, never a new trial. Checkpoints are bounded JSON context,
 not another permanent evidence store. Full broker, memory and recovery contracts
 are in [CONTRACTS.md](CONTRACTS.md#research-runtime).
+
+A terminal graph task durably defers its own unproposed hypothesis cards. Those
+cards and all drafts remain untested permanent memory; they do not themselves
+authorize another paid invention cycle. Failed tasks grant no replacement
+allowance. Externally supplied original cards, real results and newly audited
+development scope still advance the backlog. Within the original decision budget,
+an unsupported selected mechanism may lead to an exact retrieved alternative draft
+or a scoped limitation. Revisiting deferred material needs a justified opportunity
+under current admission; it never rewrites its original thesis or verdict.
 
 ## 8. Validation, qualification and releases
 
@@ -617,7 +668,8 @@ no OOM, fresh held state, bounded compute, reliable confirmation and preemption.
 If insufficient, review resizing the same host to at least 4 vCPU/8 GiB.
 
 Default local artifact-cache target is **20 GiB**; the free-disk floor is separate.
-Normal market/bulk cache retention is 28 days. Under pressure, only remotely
+The operations policy targets 30 local market-data days when capacity permits;
+completed bulk research retention is 28 days. Under pressure, only remotely
 verified market copies older than the protected **eight days** can be evicted,
 with both reader fences. Recently hydrated copies are pinned 24 hours. Never evict
 open, corrupt, unarchived or unfinished evidence. Small source/config/manifests/
@@ -631,6 +683,15 @@ issue context stays until resolved plus retention. Checkpoint/scratch cleanup ma
 remove disposable completed context, never permanent conclusions or failures.
 Keep database, backups and evidence growth visible. No new host/database platform,
 replication layer or automatic purchase is implied.
+
+Local backup cleanup retains at least seven recent copies and seven available
+daily recovery points plus the latest restore-tested dump. Only older dumps with
+verified COS dump/manifest copies qualify; manifests and remote backups remain.
+Successful test scratch needs an external completion receipt and seven-day age;
+active/unmarked work, original failures and rollback/source evidence stay pinned.
+Interrupted hydration temporary files need seven-day age, no registration and
+both reader locks. System journals are bounded to 1 GiB and 30 days. Cleanup
+evidence and stale/failure status appear on the existing daily dashboard.
 
 During collection/research, scheduled dumps and verified COS uploads operate
 without Codex. Restore claims need an actual isolated drill. Before funding, add
@@ -665,6 +726,13 @@ audits and recovery detail are expandable. Charts are bounded recorded observati
 not continuous history or current executable valuation. Retain failed/reverted/
 unknown effects and gaps. Pages never run models, audits, imports, qualification,
 wallet revaluation or full-journal replay.
+
+Research rows identify the actual hypothesis, experiment, candidate/comparison
+role, history window and frozen configuration. A shared historical registry name
+is not a strategy identity or proof of independence. Display each book's verified
+original statistics, including zero trades where recorded; explain unavailable,
+untested, preliminary and failed results explicitly. Resolve the shown records
+directly rather than hiding evidence outside a recent-publication window.
 
 Poll lightweight stored snapshots about every five seconds. Failed refresh,
 stale/missing checks and database/API loss show **UNAVAILABLE**, even with an older

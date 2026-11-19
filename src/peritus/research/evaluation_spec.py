@@ -41,6 +41,8 @@ class EvaluationSpec(BaseModel):
     @model_validator(mode='after')
     def frozen_candidate(self):
         source=self.source_spec
+        if isinstance(source,StudySpec) and source.study_version=='matched_depth_replay_v1':
+            raise ValueError('Matched depth protocol is exploratory development only; no registered stability/promotion evidence')
         development_end=datetime.combine(self.batch_start,datetime.min.time(),timezone.utc)+timedelta(days=14)
         if self.version=='chronological_execution_v2':
             if self.stage=='holdout' and self.forward_shadow_start is None:raise ValueError('Actual shadow dates are required')

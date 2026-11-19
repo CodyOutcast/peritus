@@ -89,7 +89,7 @@ def test_execution_renderer_escapes_stored_strings_and_clears_missing_projection
     harness.write_text('''const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const nodes={};class Node{constructor(text=''){this.textContent=text;this.children=[];}append(...x){this.children.push(...x)}replaceChildren(){this.children=[]}set innerHTML(x){throw Error('unsafe HTML')}}
 for(const key of ['#connection','#updated','#execution-view','#execution-view-state'])nodes[key]=new Node();nodes['#updated'].dateTime=new Date().toISOString();
-const context={document:{querySelector:key=>nodes[key]||null,createElement:()=>new Node()},Date,window:{setTimeout:()=>{}}};
+const context={document:{querySelector:key=>nodes[key]||null,querySelectorAll:()=>[],createElement:()=>new Node()},Date,window:{setTimeout:()=>{}}};
 vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),context);
 const attack='<img src=x onerror=alert(1)>';
 vm.runInContext('renderExecution',context)({as_of:'fixture',authority:{mode:'funded',capital_lamports:'1000000000',revision:2,wallet:attack},

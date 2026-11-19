@@ -1,0 +1,147 @@
+"""Small deterministic agendas and scoped lessons over published development.
+
+No signal previews, model calls, new scheduler or allowance. The immutable task
+manifest and experiment receipt retain every plan version and its original facts.
+"""
+import hashlib
+
+from peritus.research.files import canonical
+
+QUESTIONS={
+    'momentum':'Does recent repricing persist after the frozen costs and holding period?',
+    'residual_momentum':'Does price persistence contain information beyond observed age and depth?',
+    'price_reversal':'Does recent repricing reverse rather than persist?',
+    'steady_return_fraction':'Does a sustained price path distinguish persistence from a single jump?',
+    'depth_deficit_avoidance':'Do price-stable physical-depth groups supply comparable pre-entry pairs?',
+}
+
+
+def lesson(value):
+    """Compact facts; never convert insufficient support into alpha rejection."""
+    sample=value.get('sample') or {}
+    return {k:value.get(k) for k in ('run_id','calculation_hash','dataset_hash','report_sha256','configuration',
+        'disposition','numeric_outcome','applicability','next_action')}|{
+        'insufficient_reasons':value.get('insufficient_reasons',[])[:8],
+        'sample':{k:sample.get(k) for k in ('decision_counts','complete_decisions','detail_state')},
+        'funnel':{k:(sample.get('funnel') or {}).get(k) for k in ('measured_decisions','maximum_per_decision','pre_entry_traits')}}
+
+
+def agenda(health,allowance,digests,primitives):
+    data=health.get('data',{});remaining=allowance.get('remaining')
+    tracks=[]
+    for feature in primitives:
+        books=4 if feature=='depth_deficit_avoidance' else 1
+        state=('awaiting_data' if data.get('development_data_ready') is not True else
+            'capacity_unknown' if type(remaining) is not int else 'awaiting_capacity' if remaining<books else 'question_available')
+        tracks.append({'feature':feature,'question':QUESTIONS[feature],'state':state,
+            'minimum_counted_configurations':books,
+            'comparison_plan':'stable, matched deficient, momentum and uniform books' if books==4 else
+                'one discriminating development book; required references and stability neighbors count before advancement',
+            'qualification_path':'requires_separate_reviewed_protocol' if books==4 else 'original_stability_and_future_gates_required'})
+    recorded=[]
+    for digest in digests[:3]:
+        traits=((digest.get('sample') or {}).get('funnel') or {}).get('pre_entry_traits') or {}
+        if traits:
+            recorded.append({'run_id':digest['run_id'],'report_sha256':digest['report_sha256'],
+                'signal_currency':digest['sample'].get('signal_currency'),
+                'traits':{name:traits[name] for name in ('age_minutes','initial_physical_depth_sol',
+                    'current_physical_depth_account','price_log_change') if name in traits},
+                'scope':'Original tested causal eligible cohorts; conditions may differ from a new question.'})
+    profile={'version':'research_sample_profile_v1','development_dates':data.get('development_dates',[]),
+        'auditor_hash':data.get('auditor_hash'),'development_data_ready':data.get('development_data_ready') is True,
+        'historical_exception':bool(data.get('history_exception')),
+        'available_inputs':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls'],
+        'unavailable_inputs':['exact_swap_volume','distinct_buyers','order_flow','verified_LP_withdrawals'],
+        'sample_traits':'recorded_for_prior_tested_cohorts' if recorded else 'unknown_until_recorded_by_a_counted_experiment',
+        'recorded_profiles':recorded,
+        'limitations':'Capture selection and missing histories limit inference to observed eligible pools.'}
+    value={'version':'bounded_research_agenda_v1','round_id':allowance.get('round_id'),
+        'remaining_configurations':remaining,'sample_profile':profile,'questions':tracks,
+        'lessons':[lesson(d) for d in digests[:3]],
+        'selection_rule':'Choose causal coherence, faithful measurement and information gained within remaining capacity; never rank predicted profits.',
+        'dependencies':['original jobs first','review relevant original lessons','bind an original draft and its discriminating test',
+            'reserve all mandatory configurations atomically','publish an evidence digest before any justified follow-up'],
+        'revisit_when':'New admissible observations or reviewed evidence addressing the specific limitation; clocks, names and restarts grant no new opportunity.',
+        'stop_when':'No faithful affordable unanswered test exists; waiting is successful and creates no paid cycle.',
+        'scope':'planning_only_no_trial_or_data_authority'}
+    return value|{'plan_hash':hashlib.sha256(canonical(value)).hexdigest()}
+
+
+async def recent(conn):
+    return (await (await conn.execute('SELECT research_learning_recent() AS value')).fetchone())['value']
+
+
+def prompt_agenda(value,*,minimal=False):
+    """Narrow repeated planning prose, retaining original scoped evidence and costs.
+
+    The task manifest retains the complete plan under its original plan_hash.
+    This is only a prompt view; it cannot change the plan or an admission gate.
+    """
+    if not isinstance(value,dict):return value
+    result={key:value[key] for key in ('version','plan_hash','round_id','remaining_configurations',
+        'scope','revisit_when','stop_when') if key in value}
+    result['projection_narrowed']=True
+    result['questions']=[{key:row[key] for key in ('feature','question','state',
+        'minimum_counted_configurations') if key in row} for row in value.get('questions',[])]
+    result['sample_profile']={key:item for key,item in value.get('sample_profile',{}).items()
+        if key not in ('development_dates','auditor_hash','development_data_ready','historical_exception')}
+    result['lessons']=[{key:item for key,item in row.items()
+        if key not in ('applicability','next_action') and item is not None}
+        for row in value.get('lessons',[])]
+    result['lesson_scope']='Each original calculation, protocol and dataset only; insufficient support does not reject a mechanism. Retrieve original evidence before advancement.'
+    if minimal:
+        result['questions']=[{key:row[key] for key in ('feature','state','minimum_counted_configurations')
+            if key in row} for row in result['questions']]
+        result['lessons']=[{key:item for key,item in row.items() if key in ('run_id','calculation_hash',
+            'dataset_hash','configuration','disposition','numeric_outcome','insufficient_reasons')}|{
+                'sample':{key:item for key,item in row.get('sample',{}).items()
+                    if key in ('detail_state','complete_decisions')}} for row in result['lessons']]
+        result['projection_mode']='identities_costs_and_limitations'
+    return result
+
+
+def experiment_plan(body,spec,request,counted,lessons):
+    card=body['hypothesis'];invention=body['evidence'].get('invention') or {}
+    return {'version':'question_experiment_plan_v1','hypothesis_card_id':str(request.hypothesis_card_id),
+        'question':card['title'],'prediction':card['prediction'],'falsifier':card['falsifier'],
+        'competing_explanation':invention.get('competing_explanation','not_recorded_in_original'),
+        'discriminating_test':invention.get('discriminating_test',request.unresolved_question),
+        'measurement':spec.feature,'horizon_minutes':spec.horizon_minutes,'counted_configurations':counted,
+        'configuration_hash':spec.digest,'analysis':request.analysis,'required_inputs':card['required_inputs'],
+        'measurement_limitations':'Physical reserves do not identify LP withdrawals or order flow; matched contrasts are observational.'
+            if spec.feature=='depth_deficit_avoidance' else 'Sampled price paths do not identify independent buyers or transaction flow.',
+        'qualification_path':'requires_separate_reviewed_protocol' if spec.feature=='depth_deficit_avoidance' else
+            'original_stability_and_future_gates_required',
+        'related_evidence':[d['run_id'] for d in lessons if d.get('configuration',{}).get('feature')==spec.feature][:3],
+        'continue_when':'Original input, scope, sample, comparison and resource gates allow an informative test.',
+        'defer_when':'Measurement is unsupported, capacity unavailable or observations insufficient.',
+        'stop_when':'Existing calculation already answers this request on the same development scope.',
+        'amendments':'Create a new receipt; preserve original draft, tested scope and verdict.'}
+
+
+async def preflight(conn,health,calculation,counted):
+    """Exact reuse precedes capacity checks. Never fit or preview a new signal."""
+    from peritus.research.admission import development_window
+    if not health.get('data',{}).get('development_begins_at'):return None
+    latest=await (await conn.execute('SELECT starts_at,development_end FROM research_round ORDER BY starts_at DESC LIMIT 1')).fetchone()
+    try:window=development_window(health,latest)
+    except (ValueError,KeyError,TypeError):return None
+    existing=await (await conn.execute('''SELECT d.value FROM research_learning_digest d
+        JOIN research_run r ON r.id=d.run_id JOIN research_batch b ON b.id=r.batch_id
+        WHERE b.starts_at=%s AND b.development_end=%s AND d.value->>'calculation_hash'=%s
+        ORDER BY r.finished_at DESC,r.id LIMIT 1''',(window['begins_at'],window['ends_at'],calculation))).fetchone()
+    if existing:
+        return {'state':'evidence_reused','existing_evidence':lesson(existing['value']),
+            'reason':'same_calculation_and_development_scope','compute_admitted':False,'trials_reserved':0}
+    failed=await (await conn.execute('''SELECT j.id,j.attempt,j.error_code FROM research_run_job j
+        JOIN strategy_variant v ON v.id=j.variant_id JOIN research_batch b ON b.id=j.batch_id
+        WHERE b.starts_at=%s AND b.development_end=%s AND research_calculation_hash_v1(v.config)=%s
+          AND j.state='technical_failure' AND j.attempt>=2 ORDER BY j.created_at DESC LIMIT 1''',
+        (window['begins_at'],window['ends_at'],calculation))).fetchone()
+    if failed:return {'state':'blocked_evidence','blockers':['original_technical_attempts_exhausted'],
+        'original_job_id':str(failed['id']),'technical_failure_is_not_alpha_rejection':True}
+    allowance=(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value']
+    if not window['advances_round'] and type(allowance.get('remaining')) is int and counted>allowance['remaining']:
+        return {'state':'blocked_evidence','blockers':['complete_comparison_set_exceeds_remaining_capacity'],
+            'required_configurations':counted,'remaining_configurations':allowance['remaining']}
+    return None

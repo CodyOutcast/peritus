@@ -65,12 +65,22 @@ async def research_context(conn,settings):
     from peritus.research.ideation import agenda
     generation=await agenda(conn)
     primitive_review=json.loads((settings.config_file.parent/'research/feature_review.json').read_text())
+    from peritus.research import learning
+    round_allowance=(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value']
+    research_plan=learning.agenda(health,round_allowance,await learning.recent(conn),primitive_review['primitives'])
+    generation['brief']['sample_profile']=research_plan['sample_profile']
+    generation['brief']['experiment_feasibility']={
+        'plan_hash':research_plan['plan_hash'],'round_id':research_plan['round_id'],
+        'remaining_configurations':research_plan['remaining_configurations'],
+        'questions':[{key:row[key] for key in ('feature','question','state','minimum_counted_configurations')}
+            for row in research_plan['questions']],
+        'scope':'Reviewed calculation availability and cost only; no recipe, predictive evidence or admission authority.'}
+    generation['brief']['constraints'].append('Current round remaining counted configurations: '+str(round_allowance.get('remaining'))+
+        '; mandatory comparison books must fit together. Unsupported or unaffordable drafts may be retained but not computed.')
     from peritus.research.admission import pending,progress,development_window
     hypothesis_cards=await (await conn.execute('''SELECT n.id AS note_id,n.created_at,c.result_hash AS original_tool_result_hash
         FROM research_note n JOIN research_tool_call c ON c.id=n.tool_call_id
-        WHERE n.kind='hypothesis_card' AND original_hypothesis_card(n.id)
-          AND NOT EXISTS(SELECT FROM research_tool_call p WHERE p.action='propose_experiment'
-            AND p.request->>'hypothesis_card_id'=n.id::text)
+        WHERE n.kind='hypothesis_card' AND research_hypothesis_pending(n.id)
         ORDER BY n.created_at DESC,n.id LIMIT 8''')).fetchall()
     opportunities=[]
     for row in (await pending(conn,source_hash))[:8]:
@@ -90,8 +100,8 @@ async def research_context(conn,settings):
                 next_data=json_value(window|{'accepted_dates':data.get('accepted_dates',[]) if exception else data['development_dates'],
                     'development_dates':data['development_dates'],'history_exception':exception,
                     'auditor_hash':data['auditor_hash']})
-    # Ordinary notes/clock movement do not create paid work. Original grounded
-    # untested cards and approved weekly audited data can, without a fresh cap.
+    # Terminal tasks' own untested cards stay in memory, not the paid-work
+    # frontier. External cards and substantive evidence still advance it.
     backlog=json_value({'source_hash':source_hash,'policy_hash':load_policy(settings.config_file.parent).digest,
         'idea_id':identity,'variants':variants,'batches':batches,'published_runs':evidence,'recent_development_jobs':jobs,'opportunities':opportunities,
         'admissible_next_development':next_data,'unproposed_hypothesis_cards':hypothesis_cards})
@@ -102,8 +112,9 @@ async def research_context(conn,settings):
         'revision':(await (await conn.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision'],
         'notes':notes,'source_reviews':reviewed,'shared_memory':json_value(shared),
         'idea_generation':json_value(generation),
+        'research_plan':research_plan,
         'search_quota':(await (await conn.execute('SELECT research_search_quota() AS value')).fetchone())['value'],
-        'round_allowance':(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value'],
+        'round_allowance':round_allowance,
         'queue_order':await progress(conn),'capabilities':capabilities(settings.config_file.parent),
         'scope':'scoped_untrusted_research_context'}
 
@@ -119,8 +130,12 @@ async def review_packet(conn,settings,run_id):
     scratch=directory(settings,'evaluation/source-review')
     async with run.pinned_kernel(settings.config_file.parent.parent,original,row['source_hash'],scratch) as frozen:
         declarations={}
-        for relative,names in (('src/peritus/engine/screen.py',('residuals','form_decision')),
-            ('src/peritus/engine/allocation.py',('allocate',))):
+        functions=[('src/peritus/engine/screen.py',('residuals','form_decision')),
+            ('src/peritus/engine/allocation.py',('allocate',))]
+        if row['config'].get('feature')=='depth_deficit_avoidance':
+            functions[0]=('src/peritus/engine/screen.py',('form_decision',))
+            functions.append(('src/peritus/engine/depth.py',('form',)))
+        for relative,names in functions:
             text=(frozen/relative).read_text();tree=ast.parse(text);lines=text.splitlines(keepends=True);parts=[]
             for name in names:
                 function=next((n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name==name),None)
@@ -131,9 +146,20 @@ async def review_packet(conn,settings,run_id):
     summary=value['summary']
     if row['kind']=='replay_study':
         cases=summary['cases'];metrics=cases['baseline']['books']['candidate']['summary']
+        def stress_view(case):
+            original=case['books']['candidate'];value=book_view(original['summary'])
+            stats=value.get('trade_statistics',{})
+            return {key:value.get(key) for key in ('counts','modeled_net_pnl_account','maximum_drawdown_bps','costs_account')}|{
+                'trade_statistics':{key:stats.get(key) for key in ('n','mints','sqn','utc_trade_days','positive_trade_day_fraction')},
+                'treatment_exercised':original['treatment_exercised']}
         evidence={'candidate':book_view(metrics),'numeric_gate':summary.get('numeric_gate'),
-            'stress_candidates':{name:book_view(case['books']['candidate']['summary']) for name,case in cases.items()},
+            'stress_candidates':{name:stress_view(case) for name,case in cases.items()},
             'insufficient_reasons':summary.get('insufficient_reasons',[])}
+        if row['config'].get('feature')=='depth_deficit_avoidance':
+            evidence['depth_comparison']={'matched_deficit':book_view(cases['baseline']['books']['matched_depth_deficit']['summary']),
+                'budget_matched_contrast':summary['baseline_comparisons']['matched_depth_deficit'],
+                'gross_matched_diagnostic':summary['full_cohort_factor_diagnostic']['summary'].get('depth_matching'),
+                'scope':summary['protocol']['depth_matching']['inference_scope']}
     else:evidence={'candidate':book_view(summary),'numeric_gate':summary.get('numeric_gate')}
     packet=json_value({'run_id':run_id,'variant_id':row['variant_id'],'config_hash':row['config_hash'],'source_hash':row['source_hash'],
         'report_sha256':report_hash,'dataset_hash':row['dataset_hash'],'configuration':row['config'],

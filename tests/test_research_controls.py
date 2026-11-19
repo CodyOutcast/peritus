@@ -213,7 +213,7 @@ def test_control_polling_keeps_original_form_revision_and_disables_stale_or_disc
       const script=process.argv[1];
       async function scenario(control,fail=false) {
         const buttons=[{disabled:false},{disabled:false}], form={elements:{revision:{value:'1'},source_hash:{value:'a'}}};
-        const nodes={'#connection':{},'#updated':{dateTime:'2026-10-24T00:00:00Z'},'#research-control-state':{},
+        const nodes={'#connection':{dataset:{}},'#updated':{dateTime:'2026-10-24T00:00:00Z'},'#research-control-state':{},
           '#research-control-blockers':{},'#research-control-revision':{},'#research-source-state':{},
           '#research-control-form':form,'#enable-research':buttons[0],'#pause-research':buttons[1]};
         let refresh;

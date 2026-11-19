@@ -13,14 +13,23 @@ Their old pending statements and window-ownership language are not instructions.
 ## Operating boundaries
 
 - Preserve collection-only defaults, existing capture, permanent evidence, applied
-  migrations, restore compatibility and concurrent work. Research requires manual
-  source-bound enablement plus audited data/engineering/resource gates. Funded
+  migrations, restore compatibility and concurrent work. Research requires audited
+  source-bound enablement plus data/engineering/resource gates. On 19 November
+  the operator granted standing authority to the maintenance agent to review,
+  approve and enable future research source updates through the existing audited
+  controls without requesting another manual operator approval. Complete relevant
+  checks, retain exact rollback bytes and a verified backup, verify the installed
+  source, and use authenticated enablement after source approval. This delegates
+  the operator step; it does not approve arbitrary disk changes or permit model
+  self-approval, gate bypasses, larger budgets or trial resets. An explicit later
+  operator pause/cancellation overrides standing research continuation. Funded
   execution requires separate explicit operator activation and accepted evidence.
 - The operator approved local implementation/review/cleanup and the scoped
   collection/dashboard production repairs, necessary reviewed additive migrations,
   grants and controlled service/timer changes/restarts on 26 October. Retain exact
   rollback bytes and a verified backup. Do not request this same approval again.
-  This does not authorize unrelated full deployment, research/model enablement,
+  This does not authorize unrelated full deployment, research/model enablement
+  outside the standing research-source authority above,
   purchases, higher quotas, real signing/submission or funded operation.
 - Collection, archive, backups, monitoring, integrity and retention must operate
   independently of Codex or dashboard visits. Collection-only notification is the

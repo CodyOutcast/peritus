@@ -155,7 +155,7 @@ def test_daily_api_is_authenticated_read_only_and_missing_checks_unavailable(cli
     response=client.get('/api/collection-summary')
     assert response.status_code==200 and response.json()['available'] is False
     assert response.headers['cache-control']=='no-store'
-    assert 'Daily collection summary' in client.get('/').text
+    assert 'Collection health' in client.get('/').text
     client.portal.call(client.app.state.pool.close)
     assert client.get('/api/collection-summary').status_code==503
 
@@ -164,7 +164,7 @@ def test_browser_refresh_failure_and_local_expiry_clear_healthy_state(tmp_path):
     script=tmp_path/'daily-browser.cjs'
     script.write_text('''const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const nodes={};class Node{constructor(){this.children=[];this.textContent='';this.dataset={};}querySelectorAll(){return []}append(...x){this.children.push(...x)}replaceChildren(){this.children=[]}addEventListener(event,fn){this[event]=fn}set innerHTML(x){throw Error('Unsafe HTML')}}
-for(const id of ['#collection-daily','#collection-daily-state','#collection-daily-freshness','#collection-daily-days','#collection-daily-verdict','#collection-daily-actions','#collection-daily-metrics','#collection-daily-comparison','#collection-daily-context','#collection-daily-details'])nodes[id]=new Node();
+for(const id of ['#collection-daily','#collection-daily-state','#collection-daily-freshness','#collection-daily-days','#collection-daily-verdict','#collection-daily-actions','#collection-daily-metrics','#collection-daily-comparison','#collection-daily-checks','#collection-daily-context','#collection-daily-details'])nodes[id]=new Node();
 let now=0,fail=false,timeout,interval;
 const data=JSON.parse(fs.readFileSync('tests/fixtures/collection_summary.json','utf8'));
 const context={document:{querySelector:k=>nodes[k],createElement:()=>new Node()},Date,Number,performance:{now:()=>now},AbortSignal:{timeout:()=>null},

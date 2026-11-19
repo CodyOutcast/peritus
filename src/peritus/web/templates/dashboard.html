@@ -3,34 +3,34 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Peritus · {{ page|capitalize }}</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/workspace.js" defer></script><script src="/static/app.js" defer></script>
-  <script src="/static/daily.js" defer></script><script src="/static/execution_controls.js" defer></script>
+  <link rel="stylesheet" href="/static/app.css?v=20261118">
+  <script src="/static/workspace.js?v=20261118" defer></script><script src="/static/app.js?v=20261118" defer></script>
+  <script src="/static/daily.js?v=20261118" defer></script><script src="/static/execution_controls.js?v=20261118" defer></script>
 </head>
 <body data-page="{{ page }}">
 <a class="skip-link" href="#workspace">Skip to content</a>
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="Peritus overview"><span class="brand-mark" aria-hidden="true">P</span> PERITUS</a>
-  <span class="sidebar-caption">OPERATOR WORKSPACE</span>
   <nav aria-label="Main navigation">
     {% for key,url,label in [('overview','/','Overview'),('research','/research','Research'),('performance','/performance','Account')] %}
-    <a href="{{ url }}" {% if page==key %}aria-current="page"{% endif %}>{{ label }} <span aria-hidden="true">{{ '%02d'|format(loop.index) }}</span></a>
+    <a href="{{ url }}" {% if page==key %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true">{% if key=='overview' %}<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>{% elif key=='research' %}<path d="M9 3h6M10 3v6L4 19a1.3 1.3 0 0 0 1 2h14a1.3 1.3 0 0 0 1-2L14 9V3M7 15h10"/>{% else %}<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-6 5h3M6 5V3h12"/>{% endif %}</svg>{{ label }}</a>
     {% endfor %}
   </nav>
-  <div class="sidebar-bottom"><span class="network-label">SOLANA / SOL</span><p>Evidence before execution.</p>
-    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out ↗</button></form>
+  <div class="sidebar-bottom"><span class="network-label">Solana · SOL accounting</span>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out →</button></form>
   </div>
 </aside>
 <main class="workspace" id="workspace" tabindex="-1">
-  <header class="topbar"><span>PERITUS / {{ 'ACCOUNT' if page=='performance' else page|upper }}</span>
+  <header class="topbar"><span>Workspace <span class="breadcrumb-divider">/</span> <strong>{{ 'Account' if page=='performance' else page|capitalize }}</strong></span>
     <div><span id="connection" class="badge">STORED SNAPSHOT</span><time id="updated" datetime="{{ data.as_of }}"></time></div>
   </header>
   <div id="refresh-notice" class="refresh-notice" role="status" hidden>Connection unavailable. Values below are retained observations; management actions are paused.</div>
-  <section class="heading"><p class="eyebrow">{{ 'YOUR DAILY CHECK' if page=='overview' else 'IDEAS TO EVIDENCE' if page=='research' else 'CAPITAL & PERFORMANCE' }}</p>
-    <h1>{{ {'overview':'A clear view of the lab.','research':'Research workspace','performance':'Account & performance'}[page] }}</h1>
-    <p class="muted">{{ {'overview':'Operations, account protection and the next useful action.','research':'Follow the pipeline. Inspect the strategy. Review the evidence.','performance':'Recorded SOL accounting, positions and execution activity.'}[page] }}</p>
+  <section class="heading"><div>
+    <h1>{{ {'overview':'Overview','research':'Research','performance':'Account'}[page] }}</h1>
+    <p class="muted">{{ {'overview':'Collection health and what needs your attention.','research':'Follow progress. Compare strategies. Inspect evidence.','performance':'Recorded balances, performance and wallet activity.'}[page] }}</p>
+    </div><a class="section-link" href="{{ '#collection-daily-details' if page=='overview' else '#research-settings' if page=='research' else '#account-controls' }}">{{ 'Collection history' if page=='overview' else 'Research controls' if page=='research' else 'Manage account' }} <span aria-hidden="true">→</span></a>
   </section>
-  <div class="mode-strip"><span id="execution-mode-label" class="badge">Execution {{ data.control.execution_mode|replace('_',' ') }}</span>
+  <div class="mode-strip" aria-label="Operating authority"><span id="execution-mode-label" class="badge" data-tone="{{ 'neutral' if data.control.execution_mode=='disabled' else 'info' }}">Execution {{ data.control.execution_mode|replace('_',' ') }}</span>
     <span>Research <strong id="mode-research">{{ 'enabled' if data.research_control.enabled else 'paused' }}</strong></span>
     <span>Authorized <strong id="mode-capital">{{ data.workspace.account.capital_sol if data.workspace.account.capital_sol is not none else '—' }} SOL</strong></span>
     <details class="mode-details"><summary>Authority details</summary><p id="execution-capital-label">Authorized capital: {{ data.control.authorized_capital }} lamports. Current release, wallet and risk gates remain required.</p></details>
@@ -38,7 +38,7 @@
   {% if page=='overview' %}
     {% include 'collection_daily.html' %}
     {% include 'overview_workspace.html' %}
-    <details class="panel overview-details"><summary>Collection evidence &amp; service diagnostics</summary>{% include 'operations_details.html' %}</details>
+    <details class="panel overview-details"><summary>Service health &amp; collection evidence</summary>{% include 'operations_details.html' %}</details>
     {% include 'activity_details.html' %}
   {% elif page=='research' %}
     {% include 'run_evidence.html' %}
@@ -53,7 +53,7 @@
     <details class="panel overview-details" id="simulation-evidence"><summary>Simulation &amp; published shadow evidence</summary>{% include 'performance_evidence.html' %}</details>
   {% endif %}
   <noscript><p class="notice">Live updates and interactive tools require JavaScript. These are stored observations; reload to check for changes. Account charts and recent activity load with JavaScript.</p></noscript>
-  <footer>PERITUS <span>Private workspace · Shanghai operator clock · UTC evidence windows</span></footer>
+  <footer>Peritus <span>Shanghai time · Research windows in UTC</span></footer>
 </main>
 <dialog id="action-review" aria-labelledby="action-review-title" aria-describedby="action-review-description">
   <form method="dialog"><button class="dialog-close" aria-label="Cancel review">×</button></form>

@@ -14,6 +14,14 @@
   }).format(new Date(value)) + ' CST' : 'Time unavailable';
   const text = (selector, value) => { const target = $(selector); if (target) target.textContent = value; };
   const amount = value => value === null || value === undefined ? '—' : String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  const valueTone = value => value === null || value === undefined ? 'value-unavailable' : Number(value) > 0 ? 'value-positive' : Number(value) < 0 ? 'value-negative' : '';
+  const stateTone = state => state === 'active' ? 'healthy' : ['qualified','release_proposed'].includes(state) ? 'info' : state === 'technical_failure' ? 'warning' : 'neutral';
+  const statistic = (value, places) => {
+    if (value === null || value === undefined) return '—';
+    const numeric=Number(value);if (!Number.isFinite(numeric)) return shown(value);
+    const rounded=numeric.toFixed(places);
+    return Number(rounded) === numeric ? amount(rounded) : '≈ '+rounded;
+  };
   function definitions(target, values) {
     target.replaceChildren();
     for (const [label, value] of values) target.append(node('dt', label), node('dd', shown(value)));
@@ -38,7 +46,17 @@
     : !account.accounting_complete ? 'Reconciliation or complete history required. Realized P&L is unavailable.'
     : 'Original accounting recorded. Marks and all financial gates are checked again before an action.';
   let model = null, range = 'all', visiblePoints = [], selectedIndex = -1, available = true;
-  let strategyKey = '', accountKey = '';
+  let strategyKey = '', accountKey = '', planKey = '';
+  function researchPlan(plan) {
+    const target=$('#research-agenda-content');if(!target || !plan || plan.plan_hash===planKey)return;
+    planKey=plan.plan_hash;target.replaceChildren(node('p',`Choose a faithful unanswered question within ${shown(plan.remaining_configurations)} remaining configurations. Comparisons count together. Waiting for evidence is a valid result.`,'prose'));
+    for(const question of plan.questions || []) target.append(node('p',`${question.question} · ${words(question.state)} · minimum ${question.minimum_counted_configurations} configurations · ${words(question.qualification_path)}`,'prose'));
+    for(const lesson of plan.lessons || []) {
+      const row=node('p',`${words(lesson.disposition)} · ${lesson.next_action} Sample detail: ${words(lesson.sample?.detail_state)}. `,'prose');
+      if(lesson.run_id)row.append(link('/research/'+encodeURIComponent(lesson.run_id),'Original result →'));
+      target.append(row);
+    }
+  }
   function strategies(items) {
     const target = $('#strategy-table'); if (!target) return;
     const focused = target.contains(document.activeElement);
@@ -46,7 +64,7 @@
     const open = new Set([...target.querySelectorAll('details[open]')].map(item => item.dataset.identity));
     const query = $('#strategy-search').value.trim().toLowerCase(), filter = $('#strategy-filter').value;
     const filtered = items.filter(item => {
-      const match = `${item.title} ${item.family} ${item.config_hash} ${item.id}`.toLowerCase().includes(query);
+      const match = `${item.title} ${item.registry_title || ''} ${item.role || ''} ${item.family} ${item.config_hash} ${item.id}`.toLowerCase().includes(query);
       const state = filter === 'all' || filter === 'active' && item.status === 'active'
         || filter === 'release' && ['qualified','release_proposed'].includes(item.status)
         || filter === 'research' && ['research_only','legacy_research'].includes(item.status)
@@ -61,8 +79,13 @@
     for (const item of filtered) {
       const row = node('tr'), name = node('td');
       const inspect = detail(item.title, [
+        ['Research question',item.hypothesis_id],['Experiment',item.experiment_id],['Book',words(item.role || 'candidate')],
+        ['Original registry label',item.registry_title],['Evidence',item.evidence_reason],
+        ['Original job',item.job_id],['Job error',item.job_error],['Attempts',item.job_attempt],
         ['Family', words(item.family)], ['Configuration', item.config_hash], ['Variant', item.id],
         ['Published source', item.source_hash], ['Qualification', item.qualification_outcome],
+        ['Exact published net P&L',item.net_pnl === null || item.net_pnl === undefined ? null : `${item.net_pnl} ${item.currency ?? ''}`],
+        ['Exact published SQN',item.sqn],['Published trades',item.trades],['Published max drawdown · bps',item.drawdown_bps],
       ], item.id);
       inspect.open = open.has(item.id);
       const config = node('pre', JSON.stringify(item.config, null, 2), 'configuration');
@@ -71,15 +94,21 @@
         const costs = node('details'); costs.append(node('summary', 'Original recorded costs'), node('pre', JSON.stringify(item.costs, null, 2))); inspect.append(costs);
       }
       const actions = node('div', undefined, 'row-actions');
-      if (item.run_id) actions.append(link('/research/'+encodeURIComponent(item.run_id), 'Inspect original run ↗'));
-      if (item.qualification_id) actions.append(link('/published/qualification/'+encodeURIComponent(item.qualification_id)+'/report.json', 'Qualification ↗'));
+      if (item.run_id) actions.append(link('/research/'+encodeURIComponent(item.run_id), 'Inspect original run →'));
+      if (item.qualification_id) actions.append(link('/published/qualification/'+encodeURIComponent(item.qualification_id)+'/report.json', 'Qualification →'));
       if (item.release_id) {
-        actions.append(link('/published/release/'+encodeURIComponent(item.release_id)+'/report.json', 'Release manifest ↗'));
+        actions.append(link('/published/release/'+encodeURIComponent(item.release_id)+'/report.json', 'Release manifest →'));
         actions.append(link('/performance#account-controls', 'Review release controls →'));
       }
-      inspect.append(actions);name.append(inspect, node('small', words(item.family)));row.append(name);
-      row.append(node('td', words(item.status)), node('td', item.net_pnl === null || item.net_pnl === undefined ? '—' : `${item.net_pnl} ${item.currency ?? ''}`),
-        node('td', shown(item.sqn)), node('td', shown(item.trades)), node('td', item.drawdown_bps === null || item.drawdown_bps === undefined ? '—' : `${item.drawdown_bps} bps`));
+      const description=[item.config?.lookback_minutes ? `${item.config.lookback_minutes} min history` : null,item.config?.top_n ? `${item.config.top_n} picks` : null,item.config?.horizon_minutes ? `${item.config.horizon_minutes} min hold` : null,'Config '+String(item.config_hash || item.id).slice(0,8)].filter(Boolean).join(' · ');
+      inspect.append(actions);name.append(inspect, node('small',description));row.append(name);
+      const status=node('td'),badge=node('span',words(item.status),'badge');badge.dataset.tone=stateTone(item.status);status.append(badge);
+      if (item.evidence_reason) status.append(node('small',item.evidence_reason));
+      const missing=item.evidence_state==='factor_diagnostic' ? 'Not applicable' : item.evidence_state==='untested' ? 'Not tested'
+        : item.evidence_state==='technical_failure' ? 'Failed before publication' : 'Unavailable';
+      row.append(status, node('td', item.net_pnl === null || item.net_pnl === undefined ? missing : `${statistic(item.net_pnl,4)} ${item.currency ?? ''}`, 'numeric '+valueTone(item.net_pnl)),
+        node('td', item.sqn==null ? (item.trades===0 ? 'Unavailable · no trades' : missing) : statistic(item.sqn,2)),
+        node('td', item.trades==null ? missing : shown(item.trades)), node('td', item.drawdown_bps==null ? missing : `${(Number(item.drawdown_bps)/100).toFixed(2)}%`));
       body.append(row);
     }
     target.append(result);
@@ -128,7 +157,7 @@
     for (const point of visiblePoints) { const row = node('tr'); for (const value of [time(point.at),shown(point.nav_sol),point.drawdown_pct === null ? '—' : point.drawdown_pct+'%',point.usable ? 'Recorded' : 'Incomplete']) row.append(node('td', value)); body.append(row); }
     exact.replaceChildren(result);
     if (usable.length < 2) {
-      const empty = node('div', undefined, 'chart-empty');empty.append(node('span', '↗', 'empty-symbol'), node('h3', points.length ? 'More complete observations needed' : 'Your account curve will appear here'),
+      const empty = node('div', undefined, 'chart-empty');empty.append(node('span', '→', 'empty-symbol'), node('h3', points.length ? 'More complete observations needed' : 'Your account curve will appear here'),
         node('p', points.length ? 'Choose a wider range or inspect the original observation table.' : 'At least two original, complete risk observations are needed. Trading is currently '+words(model.account.mode)+'.', 'muted'));
       target.append(empty);
     } else {
@@ -201,9 +230,11 @@
     if (!$('#account-workspace')) return;
     text('#account-nav',amount(account.nav_sol));text('#account-pnl',amount(account.realized_sol));
     text('#account-native',amount(account.native_sol));text('#account-drawdown',account.drawdown_pct === null ? '—' : account.drawdown_pct+'%');
+    $('#account-pnl').className=valueTone(account.realized_sol);
     text('#account-observation',`Risk valuation recorded ${time(account.risk_at)} · underlying observation ${time(account.risk_observed_at)}`);
     text('#account-protection',protection(account));
     $('#account-protection').classList.toggle('needs-review',account.stops.length>0 || !account.accounting_complete || account.risk_reconciliation_required !== false);
+    $('#account-protection').dataset.tone=account.stops.length ? 'danger' : !account.risk_available ? 'unavailable' : 'neutral';
     definitions($('#account-accounting'),[
       ['Wallet',account.wallet],['Activated release',account.release_id],['Ledger observed',time(account.observed_at)],
       ['Authorized capital · SOL',account.capital_sol],['External deposits · SOL',account.deposits_sol],['External withdrawals · SOL',account.withdrawals_sol],
@@ -215,6 +246,7 @@
   function render(data) {
     if (!data.workspace) return;
     model=data.workspace;
+    researchPlan(data.research_plan);
     const account=model.account;
     if (data.research_control) text('#mode-research',data.research_control.enabled ? 'enabled' : 'paused');
     text('#mode-capital',shown(account.capital_sol)+' SOL');
@@ -223,13 +255,15 @@
     if (currentStrategies!==strategyKey) {strategyKey=currentStrategies;strategies(model.strategies);}
     const summary=$('#overview-account');
     if (summary) {
-      summary.replaceChildren(node('p',account.nav_sol === null ? 'Awaiting wallet evidence' : amount(account.nav_sol)+' SOL','summary-value'),node('p',`${shown(account.position_count)} positions · ${shown(account.pending_count)} pending effects`,'muted'));
+      summary.replaceChildren(node('p',account.nav_sol === null ? 'Wallet data unavailable' : amount(account.nav_sol)+' SOL','summary-value'),node('p',`${shown(account.position_count)} positions · ${shown(account.pending_count)} pending effects`,'muted'));
       text('#overview-protection',protection(account));
+      $('#overview-protection').dataset.tone=account.stops.length ? 'danger' : !account.risk_available ? 'unavailable' : account.risk_reconciliation_required !== false || !account.accounting_complete ? 'warning' : 'neutral';
     }
     const stage=data.lifecycle?.[0];
     if (stage) {
       const pipeline=$('#overview-pipeline');if (pipeline) pipeline.replaceChildren(node('p',words(stage.state),'summary-value'),node('p',stage.reason,'muted'));
-      text('#pipeline-state',words(stage.state).toUpperCase());text('#pipeline-reason',stage.reason);
+      text('#pipeline-state',words(stage.state));text('#pipeline-reason',stage.reason);
+      if ($('#pipeline-state')) $('#pipeline-state').dataset.tone=/fail|block|insufficient/.test(stage.state) ? 'warning' : /wait|paused/.test(stage.state) ? 'neutral' : 'info';
       for (const [index,step] of [...document.querySelectorAll('.pipeline-steps li')].entries()) {
         const state=stage.state;
         const active=state.startsWith('validation') ? 1 : state.startsWith('calibration') ? 2 : state.startsWith('shadow') ? 3
@@ -261,6 +295,9 @@
   function availability(fresh) {
     available=fresh;const notice=$('#refresh-notice');if(notice) notice.hidden=fresh;
     document.body.classList.toggle('snapshot-unavailable',!fresh);
+    if (!fresh && $('#pipeline-state')) {text('#pipeline-state','Research status unavailable');$('#pipeline-state').dataset.tone='unavailable';}
+    if (!fresh && $('#research-agenda-content')) {text('#research-agenda-content','Research agenda unavailable. Refresh to retrieve current readiness and recorded lessons.');planKey='';}
+    if (!fresh) for (const step of document.querySelectorAll('.pipeline-steps li')) {step.classList.remove('current-step');step.removeAttribute('aria-current');}
     if (!fresh && dialog?.open) dialog.close('cancel');
     window.dispatchEvent(new CustomEvent('peritus-availability',{detail:{available:fresh}}));
   }
