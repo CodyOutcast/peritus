@@ -1,6 +1,7 @@
 """Causal, streaming factor diagnostics. No portfolio execution or signing tools."""
 from bisect import bisect_right
 from collections import Counter,deque
+from dataclasses import dataclass
 from datetime import datetime,timedelta,timezone
 import gzip
 import hashlib
@@ -21,12 +22,36 @@ def clock(value):
     return result.astimezone(timezone.utc)
 
 
-def index_round(row):
+@dataclass(frozen=True)
+class _SignalReferences:
+    currency: str
+    prices: dict
+    eligible: frozenset
+
+
+def index_round(row,*,signal_currency=None):
     row=dict(row)
+    row.pop('_signal_references',None)
     row['_time']=clock(row['available_at']);row['_due']=clock(row['due_at'])
     row['_points']={point['mint']:point for point in row['observations']}
     if len(row['_points'])!=len(row['observations']):raise ValueError('Duplicate mint in a round')
+    if signal_currency is not None:
+        if signal_currency not in ('SOL','USDC'):raise ValueError('Unsupported signal currency')
+        # Replay frames come from immutable, checksum-bound observations. Cache
+        # their scalar references once, bounded by the existing history deque.
+        # Malformed values retain the original lazy validation/error ordering.
+        try:
+            prices={p['mint']:reference(row,p,signal_currency) for p in row['observations']}
+            eligible=frozenset(p['mint'] for p in row['observations'] if p['selected'] and prices[p['mint']] is not None)
+        except (ValueError,TypeError,KeyError,OverflowError):pass
+        else:row['_signal_references']=_SignalReferences(signal_currency,prices,eligible)
     return row
+
+
+def signal_reference(row,mint,currency):
+    cache=row.get('_signal_references')
+    if isinstance(cache,_SignalReferences) and cache.currency==currency:return cache.prices.get(mint)
+    return reference(row,row['_points'].get(mint),currency)
 
 
 def asof(history,when,maximum_age):
@@ -79,6 +104,8 @@ def residuals(rows):
 
 
 def form_decision(history,when,spec):
+    from peritus.engine.path_features import PATH_FEATURES,path_score
+    features={c.feature for c in spec.components} if spec.feature=='rank_blend' else {spec.feature}
     current=asof(history,when,spec.observation_max_age_seconds)
     previous=asof(history,when-timedelta(minutes=spec.lookback_minutes),spec.observation_max_age_seconds)
     start=asof(history,when-timedelta(minutes=spec.warmup_minutes),spec.observation_max_age_seconds)
@@ -93,6 +120,13 @@ def form_decision(history,when,spec):
         return result|{'reason':'capture_policy_changed'}
     if spec.signal_currency=='USDC' and any(row['marks'].get('state')!='valid' for row in window):
         return result|{'reason':'missing_currency_history'}
+    cached=[row.get('_signal_references') for row in window]
+    prepared=bool(cached) and all(isinstance(value,_SignalReferences) and value.currency==spec.signal_currency for value in cached)
+    continuous=None
+    if prepared:
+        continuous=set(cached[0].eligible)
+        for value in cached[1:]:continuous.intersection_update(value.eligible)
+    sample=[row for row in window if previous['_due']<=row['_due']<=current['_due']] if features&(PATH_FEATURES|{'steady_return_fraction','depth_deficit_avoidance'}) else []
     excluded=Counter();cohort=[];depth_paths={}
     for point in current['observations']:
         mint=point['mint']
@@ -103,22 +137,29 @@ def form_decision(history,when,spec):
         age=(when-clock(point['graduated_at'])).total_seconds()/60
         if age<spec.minimum_age_minutes:
             excluded['age']+=1;continue
-        if not all((p:=row['_points'].get(mint)) is not None and p['selected'] and reference(row,p,spec.signal_currency) is not None for row in window):
+        complete=(mint in continuous) if prepared else all((p:=row['_points'].get(mint)) is not None and p['selected'] and reference(row,p,spec.signal_currency) is not None for row in window)
+        if not complete:
             excluded['incomplete_continuous_history']+=1;continue
-        price=reference(current,point,spec.signal_currency);old=reference(previous,previous['_points'].get(mint),spec.signal_currency)
+        price=signal_reference(current,mint,spec.signal_currency);old=signal_reference(previous,mint,spec.signal_currency)
         depth=float(point['quote_reserve'])/1e9*(float(current['marks']['sol_usdc']) if spec.signal_currency=='USDC' else 1)
         if price is None or old is None or depth<=0 or not math.isfinite(depth):
             excluded['invalid_price_or_depth']+=1;continue
         cohort.append({'mint':mint,'pool':point['pool'],'log_momentum':math.log(price/old),
             'age_minutes':age,'physical_depth_account':depth,'controls_reviewed':point['controls_reviewed']})
+        if features&PATH_FEATURES:
+            prices=[signal_reference(row,mint,spec.signal_currency) for row in sample]
+            depths=[float(row['_points'][mint]['quote_reserve'])/1e9 for row in sample] if 'physical_depth_growth' in features else []
+            if depths and any(d<=0 or not math.isfinite(d) for d in depths):
+                cohort.pop();excluded['invalid_physical_depth_history']+=1;continue
+            scores={feature:path_score(feature,prices,depths) for feature in sorted(features&PATH_FEATURES)}
+            if spec.feature=='rank_blend':cohort[-1]['path_scores']=scores
+            else:cohort[-1]['path_score']=scores[spec.feature]
         if spec.feature=='depth_deficit_avoidance':
-            depth_paths[mint]=[float(row['_points'][mint]['quote_reserve'])/1e9 for row in window
-                if previous['_due']<=row['_due']<=current['_due']]
-        if spec.feature=='steady_return_fraction':
+            depth_paths[mint]=[float(row['_points'][mint]['quote_reserve'])/1e9 for row in sample]
+        if 'steady_return_fraction' in features:
             # Complete minute history and availability were checked above. Count
             # flat minutes too: a single jump is not fifteen steady increases.
-            prices=[reference(row,row['_points'][mint],spec.signal_currency) for row in window
-                if previous['_due']<=row['_due']<=current['_due']]
+            if not features&PATH_FEATURES:prices=[signal_reference(row,mint,spec.signal_currency) for row in sample]
             if len(prices)<2:raise ValueError('Reviewed path primitive needs a complete lookback')
             cohort[-1]['steady_return_fraction']=sum((b>a)-(b<a) for a,b in zip(prices,prices[1:]))/(len(prices)-1)
     result['excluded']=dict(excluded);result['capture_candidates']=current['candidate_count']
@@ -144,6 +185,19 @@ def form_decision(history,when,spec):
     elif spec.feature=='momentum':scores=[row['log_momentum'] for row in cohort]
     elif spec.feature=='price_reversal':scores=[-row['log_momentum'] for row in cohort]
     elif spec.feature=='steady_return_fraction':scores=[row['steady_return_fraction'] for row in cohort]
+    elif spec.feature in PATH_FEATURES:scores=[row['path_score'] for row in cohort]
+    elif spec.feature=='rank_blend':
+        scores=np.zeros(len(cohort),dtype=float)
+        for component in spec.components:
+            feature=component.feature
+            if feature=='residual_momentum':raw=residuals(cohort)
+            elif feature=='momentum':raw=[row['log_momentum'] for row in cohort]
+            elif feature=='price_reversal':raw=[-row['log_momentum'] for row in cohort]
+            elif feature=='steady_return_fraction':raw=[row['steady_return_fraction'] for row in cohort]
+            else:raw=[row['path_scores'][feature] for row in cohort]
+            if raw is None:return result|{'reason':'rank_deficient_controls','eligible_names':len(cohort)}
+            scores+=component.weight*(2*rank_values(raw)/(len(cohort)-1)-1)
+        scores/=sum(abs(component.weight) for component in spec.components)
     else:raise ValueError('Unreviewed signal primitive')
     if scores is None:return result|{'reason':'rank_deficient_controls','eligible_names':len(cohort)}
     for row,score in zip(cohort,scores,strict=True):
@@ -217,7 +271,7 @@ def evaluate(rounds,spec,emit):
                 depth_counts['complete_decisions']+=1;depth_gross.append(paired['gross_stable_minus_deficit_mean'])
         emit(decision)
     for raw in rounds:
-        row=index_round(raw);now=row['_time']
+        row=index_round(raw,signal_currency=spec.signal_currency);now=row['_time']
         if last_time is not None and now<=last_time:raise ValueError('Research input is not chronological')
         current=round_window(raw)
         if last_time is not None and current!=segment:
@@ -296,9 +350,10 @@ def run(input_dir,output_dir):
     if manifest.get('scope')=='supplied_exposed_development':
         from peritus.research.files import development_scope
         if not development_scope(manifest):raise ValueError('Supplied screen needs original unqualified development provenance')
-    with gzip.open(input_dir/'rounds.jsonl.gz','rt') as source, (output_dir/'decisions.jsonl.gz').open('xb') as target:
+    from peritus.engine.frames import read_frames
+    with (output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='',fileobj=target,mode='wb',mtime=0) as result:
-            summary=evaluate((json.loads(line) for line in source if line.strip()),spec,
+            summary=evaluate(read_frames(input_dir/'rounds.jsonl.gz'),spec,
                              lambda row:result.write(canonical(row)+b'\n'))
     enough=(manifest['acceptance']['capture_seven_day_gate'] and summary['complete_decisions']>=spec.minimum_complete_decisions
             and summary['missing_matured_outcomes']==0)

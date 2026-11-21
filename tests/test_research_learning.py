@@ -132,7 +132,7 @@ async def test_three_cycles_publish_learn_reuse_and_wait_without_another_trial(s
         for _ in range(6):
             second=await graph.step(settings,tools=client,inference=model)
             if second['state']=='completed':break
-        assert second['state']=='completed' and second['reason']=='existing_evidence_reused',second
+        assert second['state']=='completed' and second['reason']=='record_note',second
         assert second['task_id']!=first_task
         # A third scheduled cycle is quiet on unchanged substantive evidence.
         calls=len(model.calls)

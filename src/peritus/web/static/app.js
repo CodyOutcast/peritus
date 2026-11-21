@@ -248,7 +248,7 @@ async function refresh() {
       document.querySelector("#development-dates").textContent = `14-day development data gate: ${readiness.development_data_ready ? "ready" : "waiting"}. Research requires passing engineering and operational gates plus deliberate operator enablement.`;
       const historyException = document.querySelector("#history-exception");
       if (historyException) historyException.textContent = readiness.history_exception
-        ? `Exploratory history exception: ${readiness.history_exception.first_date} through ${readiness.history_exception.last_date} UTC. Discovery gaps remain unresolved; complete-history acceptance and strategy qualification are unchanged. Future dates require normal coverage.`
+        ? `Exploratory history exception: ${readiness.history_exception.first_date} through ${readiness.history_exception.last_date} UTC. Discovery gaps remain unresolved; complete-history acceptance and strategy qualification are unchanged. ${readiness.history_exception.version === 'near_complete_discovery_v2' ? 'Rolling recent windows require complete audited snapshots and at least 99% discovery connection coverage per day.' : 'Future dates require normal coverage.'}`
         : "";
       document.querySelector("#audit-identity").textContent = "Audit " + (readiness.auditor_hash || "unavailable");
       const coverage = document.querySelector("#coverage-days");

@@ -126,7 +126,11 @@ class CreativeModel:
                 result=batch() if self.empty else batch(draft(),alternative)
             else:
                 working=prompt.get('working_card')
-                if working:
+                if prompt.get('resolved_experiments'):
+                    result={'request':{'action':'record_note','idea_id':prompt['backlog']['idea_id'],'kind':'limitation',
+                        'text':'Labelled fixture: the original calculation is resolved and no distinct measurement is justified.'},
+                        'rationale':'Reuse is not another trial; this fixture chooses a scoped limitation within the same allowance.'}
+                elif working:
                     from test_experiment_proposals import request
                     data=working['data'];result={'request':request(data['note_id'],data['memory_call_id']),
                         'rationale':'Test the grounded original conjecture without claiming novel lineage or financial acceptance.'}

@@ -219,6 +219,7 @@ GRANT SELECT ON checkpoint_migrations TO peritus_agent;
 GRANT SELECT ON research_graph_task TO peritus_evaluator;
 GRANT SELECT,DELETE ON checkpoints,checkpoint_blobs,checkpoint_writes TO peritus_evaluator;
 GRANT EXECUTE ON FUNCTION research_graph_health() TO peritus_agent,peritus_evaluator;
+REVOKE ALL ON FUNCTION research_frozen_discovery_available_v1() FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 GRANT EXECUTE ON FUNCTION research_graph_admitted(text) TO peritus_agent,peritus_evaluator,peritus_model;
 GRANT EXECUTE ON FUNCTION research_graph_job(text,uuid) TO peritus_agent;
 

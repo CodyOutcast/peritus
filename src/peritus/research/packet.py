@@ -41,16 +41,31 @@ def reuse(input_dir,output_dir):
     root=Path(input_dir);request=read_json(root/'reuse.json');plan=reuse_plan(root)
     if plan is None:
         write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'incompatible'});return
-    if request.get('plan_only'):
+    registered=request['original'].get('inputs') is not None
+    if request.get('plan_only') and registered:
         write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'compatible','receipt':plan});return
-    configuration=read_json(root/'original/spec.json')
-    model={'portfolio_replay':ReplaySpec,'replay_study':StudySpec}[configuration['kind']]
-    spec=model.model_validate(configuration)
-    if spec.digest!=request['original']['config_hash']:raise ValueError('Original cached configuration rejected')
-    manifest,_=verify_input(root/'original',request['original'],spec,
-        request['original']['inputs'],request['original']['dataset_hash'])
-    if (manifest.get('schema_version')!=2 or manifest.get('scope')!='development_observed_cohort'
-        or digest(manifest['sources'])!=plan['proof_hash']):raise ValueError('Reuse native provenance rejected')
+    try:
+        configuration=read_json(root/'original/spec.json')
+        model={'portfolio_replay':ReplaySpec,'replay_study':StudySpec}[configuration['kind']]
+        spec=model.model_validate(configuration)
+        if spec.digest!=request['original']['config_hash']:raise ValueError('Original cached configuration rejected')
+        manifest,metadata=verify_input(root/'original',request['original'],spec,
+            request['original']['inputs'],request['original']['dataset_hash'])
+        if (manifest.get('schema_version')!=2 or manifest.get('scope')!='development_observed_cohort'
+            or digest(manifest['sources'])!=plan['proof_hash']):raise ValueError('Reuse native provenance rejected')
+    except (ValueError,KeyError):
+        if registered:raise
+        # An unregistered interrupted preparation is only a candidate cache.
+        # Never promote partial/corrupt bytes or consume a scientific attempt.
+        write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1',
+            'state':'unavailable_prepared_input'});return
+    plan['original_dataset_hash']=manifest['dataset_hash']
+    if request.get('plan_only'):
+        write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'compatible',
+            'receipt':plan,'verified_original':{'dataset_hash':manifest['dataset_hash'],'inputs':metadata}});return
+    plan['original_input_metadata_state']=('verified_prepared_packet' if request['original'].get(
+        'input_metadata_from_verified_prepared_packet') else 'registered_input')
+    plan['original_job_state']=request['original'].get('original_job_state')
     manifest['source_hash']=request['current']['source_hash'];manifest.pop('dataset_hash')
     manifest['dataset_hash']=digest(manifest)
     write_json(Path(output_dir)/'manifest.json',manifest)

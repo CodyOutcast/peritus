@@ -1,6 +1,6 @@
 # Implementation status and verification
 
-Last recorded handoff: **19 November 2026**. This is dated evidence, not a live
+Last recorded handoff: **21 November 2026**. This is dated evidence, not a live
 health check. [RUNBOOK.md](RUNBOOK.md) owns current inspection/recovery procedures;
 [framework.md](framework.md) owns product rules and
 [CONTRACTS.md](CONTRACTS.md) owns implementation contracts.
@@ -8,6 +8,60 @@ health check. [RUNBOOK.md](RUNBOOK.md) owns current inspection/recovery procedur
 The bounded backend goal (27 October) and separate dashboard UI/UX goal
 (30 October) are complete locally. No implementation goal is active. Subsequent
 operator-requested repairs/startup do not reopen those goals.
+
+The 20 November efficiency review found three completed jobs over eight days,
+all financially insufficient; old scope exhaustion, small discovery outages,
+idea anchoring/hidden primitives, lost note inventory IDs and repeated native
+input auditing limited productive throughput. The scoped repair is deployed;
+[its historical handoff](local_work/research-maintenance-20261120-evening/HANDOFF.md) owns exact
+source, controls, tests, backup/restore, rollback and timestamped live evidence.
+No historical evidence, trial ledger, quotas or financial gates were reset.
+
+## Bounded research continuation — 21 November
+
+The duplicate-to-alternate repair is deployed and research is enabled at revision
+104 (source approval103), retaining 119 migrations and the replay speedup. A
+reused proposal can continue within the same eight-decision creative task when
+capacity remains, and an original grounded alternate keeps its own draft. Exact
+repeats, exhausted/unknown allowances and unchanged-backlog waiting remain bounded.
+Ten recent configurations are visible, including rank-blend components and top-N.
+All 119 relevant checks passed. A connected real checkpoint/admission/publication
+fixture reused one result and published a distinct original alternate in six
+existing decisions with exactly one new trial. Real saved continuation prompts
+fit under24KB and checkpoints under64KB. A fresh remotely verified backup was
+actually restored across all119 guards, preserving original evidence and learning.
+[The current handoff](local_work/research-continuation-20261121/HANDOFF.md) owns exact
+source, rollback and dated live observations. The normal agent independently
+proposed a distinct rank blend; its actual backtest published on attempt1 in
+365.220seconds (6m05s), with the append-only learning digest. Outcome remains
+insufficient evidence; the next distinct job is running on attempt1, current
+round10/10 committed, zero qualifications. This live timing
+includes preparation and publication; fixture success alone proves mechanics.
+
+The final grown-context admission fix is source-approved106 and enabled107.
+It losslessly stores repeated job fields as columns/rows, retaining all ten
+configurations and the full context receipt. All120 cases pass. The next actual
+research task started02:29:06UTC with the new published run as its latest lesson;
+both invention and grounding decisions completed normally. Exact rollback,
+backup/restore and retained transient failure history are in
+[the final handoff](local_work/research-continuation-context-20261121/HANDOFF.md).
+
+## Backtest efficiency — 21 November
+
+The five-file replay/input efficiency repair is installed and authenticated
+research is enabled at revision101 (source approval100), with 119 migrations.
+The complete original two-week packet ran in 191.493 seconds versus 229.816
+seconds under the same single-CPU/768 MiB sandbox: 16.68% less wall time and
+19.47% less CPU. All three reports/decision artifacts are byte-identical to the
+original publication. Preparation avoids an unnecessary raw-path inventory on
+verified reuse and redundant checksum reads inside each full validation.
+Independent cryptographic checks, causal arithmetic, costs, gates and allowances
+remain. This is replay timing. The later live job under revision104 took6m05s
+queue-to-publication, as recorded above; it used a different configuration.
+All 199 distinct relevant checks passed, alongside a fresh verified-backup actual
+restore preserving 22 original tables, learning and daily capture facts. Exact
+source, timings, live control and rollback are in
+[the current handoff](local_work/backtest-speed-20261120/HANDOFF.md).
 
 ## Readiness and operating boundary
 
@@ -34,9 +88,9 @@ DB access; a bounded file handoff to the existing monitor preserves that ACL.
 | Area | Last recorded result and practical limit |
 | --- | --- |
 | Local engineering | Collection, deterministic research, bounded discovery, private evaluation, shadow/qualification/release/revalidation and disabled execution/control paths are implemented and tested |
-| Deployment | Reviewed agenda/learning runtime and all 112 additive migrations deployed; full authenticated Overview/Research/Account application present |
+| Deployment | Reviewed efficiency/rolling-cohort/rank-blend runtime and all 119 additive migrations deployed; full authenticated Overview/Research/Account application present |
 | Native data | All 21,600 original rounds across 15 UTC dates, 28 October–11 November, passed the current native auditor; every date retains discovery gaps, and complete-history development acceptance remains zero |
-| Research | Plan-feasibility source approved at revision76 and enabled at revision77 under the existing historical exception; actual replay, learning-consuming follow-up and subsequent clean scheduled checks verified. Round now 10/10; normal waiting, no remaining observed engineering blocker. Future reviewed source updates use standing delegated authority, with existing audited gates intact |
+| Research | Source approved at revision 106 and enabled at revision 107; 119 migrations. Rolling near-complete data, twelve calculation types, input reuse and bounded context/reporting repairs deployed. Seven tests completed on 20 November in 8.18–10.88 minutes; the evening test published on attempt 1 in 8.34 minutes and the next task started automatically. Prior round stays 10/10; current round 10/10 after the 21 November publication and automatic next-job admission. Qualification is zero; no counter or budget reset |
 | First full replay | Completed on its first attempt with `insufficient_evidence`; published result and three counted configurations remain permanent |
 | Storage | Fifteen-day originals total 35,523,432,506 bytes; deployed cache target 40 GiB, protected minimum eight days, free-disk floor 10 GiB; every job still checks input/copy/output headroom |
 | Search | S3-pro only, two submissions per Shanghai day, maximum depth three; count/depth authorization replaces the search billing-ceiling prerequisite; reported CNY usage and unknown USD cost remain explicit |
@@ -47,6 +101,28 @@ neither repairs gaps/unproved receipts nor establishes financial qualification.
 A successful service, audit, fixture or elapsed calendar interval cannot supply
 missing market evidence. Collection/backup/monitoring do not depend on Codex or
 browser visits; the same-host dashboard supplies no independent host-loss alert.
+
+## Current operation review and disposable cleanup — 20 November evening
+
+The evening review found a four-hour planner stall after accumulated results
+pushed the prompt to 24,355 bytes, and retained intermittent monitor timeouts.
+A lossless uniform-row prompt projection fits the actual checkpoint in 22,845
+bytes without dropping evidence or raising limits. Migration 119 evaluates the
+same native identity inline in the bounded daily report; original facts and
+changed-input rejection remain identical. All 92 relevant checks passed.
+A fresh remotely verified backup was actually restored under the shared test
+lock in 89.6 seconds, preserving 22 original tables, learning and daily facts.
+Research source approval/enablement advanced through revisions 97/98; collector
+PID 534781/restart count 4 remained unchanged and recent capture stayed 60/60.
+The normal new test published after 8.342 minutes on attempt 1, and the next task
+started automatically. The current handoff above owns timestamped final evidence.
+
+Operator-requested cleanup removed 51 directories, 46,696 files and 2,790,779,821
+logical bytes (2.60 GiB) of disposable completed test/audit scratch and obsolete
+November 3 QA dependencies. Exact inventories and successful/failed reports were
+retained; large inventories were losslessly compressed and readback verified.
+Original data/results, source fixtures, applied migrations, recovery and backups
+remain. Normal seven-day successful-receipt cleanup defaults were not changed.
 
 ## Current operation review and disposable cleanup — 19 November
 

@@ -1,5 +1,6 @@
 """Serial original-input research jobs. Trusted evaluator only; no model I/O."""
 import asyncio
+import errno
 from datetime import datetime,timezone
 import hashlib
 import json
@@ -54,6 +55,20 @@ def validate_output(report,spec,manifest,source_hash):
 
 
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def share_packet(source,target):
+    """Reuse immutable bytes inside the same trusted storage identity only."""
+    info=source.stat()
+    if source.is_symlink() or not source.is_file():raise ValueError('Original packet must be a regular file')
+    compatible=not info.st_mode&0o222 and info.st_uid==os.geteuid() and info.st_gid==target.parent.stat().st_gid
+    if compatible:
+        try:os.link(source,target,follow_symlinks=False)
+        except OSError as exc:
+            if exc.errno!=errno.EXDEV:raise
+            shutil.copyfile(source,target)
+    else:shutil.copyfile(source,target)
+    target.chmod(0o440)
 
 
 def validate_assignment(job,row):
@@ -249,28 +264,46 @@ async def packet_reuse(pool,guard,settings,job,assignment,candidate,output,*,pla
 async def input_plan(pool,guard,settings,job,assignment,stopped):
     original=path(settings,'research/jobs/'+str(job['id'])+'/input')
     if all((original/name).is_file() and not (original/name).is_symlink() for name in run.INPUTS):return None,{}
-    inventory=await threaded(native_inventory,pool,guard,settings,stopped,settings,assignment,stopped)
-    if not inventory['missing_artifacts']:return None,inventory
-    assignment.pop('catalog',None)
     if job['period']=='development' and job['calendar_version']=='prospective_v2':
-        rows=await (await guard.execute('''SELECT j.id,j.source_hash,j.config_hash,a.catalog_hash,a.dataset_hash,a.inputs
+        rows=await (await guard.execute('''SELECT j.id,j.source_hash,j.config_hash,j.state AS original_job_state,a.catalog_hash,a.dataset_hash,a.inputs
             FROM research_run_job j JOIN research_job_assignment a ON a.job_id=j.id
-            WHERE j.state='completed' AND j.period='development' AND j.begins_at=%s AND j.ends_at=%s
-              AND a.dataset_hash IS NOT NULL ORDER BY j.finished_at DESC,j.id LIMIT 4''',
-            (job['begins_at'],job['ends_at']))).fetchall()
+            WHERE ((j.state='completed' AND a.dataset_hash IS NOT NULL)
+              OR (j.state='technical_failure' AND j.error_code=ANY(%s)))
+              AND j.period='development' AND j.begins_at=%s AND j.ends_at=%s
+            ORDER BY j.finished_at DESC,j.id LIMIT 4''',
+            (list(RETRYABLE),job['begins_at'],job['ends_at']))).fetchall()
         base=directory(settings,'research/jobs/'+str(job['id']))
         for candidate in rows:
             folder=path(settings,'research/jobs/'+str(candidate['id']))
-            if not (folder/'catalog.json').is_file() or not all((folder/'input'/name).is_file()
+            if not (folder/'catalog.json').is_file():continue
+            if candidate['inputs'] is None:
+                if not all((folder/'input'/name).is_file() and not (folder/'input'/name).is_symlink()
+                    for name in run.INPUTS):continue
+            elif not all((folder/'input'/name).is_file()
                 and not (folder/'input'/name).is_symlink() and (folder/'input'/name).stat().st_size==meta['byte_size']
                 for name,meta in candidate['inputs'].items()):continue
+            # Reuse is useful while raw originals are still local too. Do not
+            # decode/re-audit an unchanged multi-week packet for every alpha.
+            assignment.pop('catalog',None)
             with tempfile.TemporaryDirectory(prefix='.plan-',dir=base) as scratch:
                 value=await packet_reuse(pool,guard,settings,job,assignment,candidate,Path(scratch),plan_only=True)
             if value['state']=='compatible':
+                if value.get('verified_original'):
+                    candidate=candidate|value['verified_original']|{'input_metadata_from_verified_prepared_packet':True}
                 needed=settings.policy['collection']['local_disk_floor_bytes']+PACKET_HEADROOM+3*candidate['inputs']['rounds.jsonl.gz']['byte_size']
                 if shutil.disk_usage(settings.data_dir).free<needed:
-                    return None,inventory|{'required_free_bytes':needed,'copy_headroom_unavailable':True}
-                return candidate,inventory
+                    return None,{'required_free_bytes':needed,'copy_headroom_unavailable':True}
+                return candidate,{}
+    # A compatible verified packet already supplies the exact frozen native
+    # evidence. Enumerate raw cache paths only when reuse fails and hydration /
+    # native auditing actually needs that inventory. Never retain two catalogs.
+    if 'catalog' not in assignment:
+        assignment['catalog']=await threaded(read_json,pool,guard,settings,stopped,
+            path(settings,'research/jobs/'+str(job['id'])+'/catalog.json'),CATALOG_LIMIT)
+        validate_assignment(job,assignment)
+    inventory=await threaded(native_inventory,pool,guard,settings,stopped,settings,assignment,stopped)
+    # work() reloads/registers the original assignment before auditing. Planning
+    # may precede DB registration, so keep its existing on-disk catalog binding.
     return None,inventory
 
 
@@ -302,7 +335,7 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
                 write_json(staging/'spec.json',spec.model_dump(mode='json'))
                 shutil.copyfile(path(settings,job['source_path']),staging/'source.tar.gz')
                 previous=path(settings,'research/jobs/'+str(reuse_plan['id'])+'/input/rounds.jsonl.gz')
-                await threaded(shutil.copyfile,pool,guard,settings,stopped,previous,staging/'rounds.jsonl.gz')
+                await threaded(share_packet,pool,guard,settings,stopped,previous,staging/'rounds.jsonl.gz')
                 (staging/'packet.json').unlink()
             else:
                 await threaded(audit_input,pool,guard,settings,stopped,settings,job,assignment,spec,frozen,staging,stopped)
@@ -319,6 +352,9 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
     # Both callers share this assignment; a local del alone would retain it.
     assignment.pop('catalog',None)
     manifest,metadata=await verify_packet(pool,guard,settings,job,spec,original,expected,assignment['dataset_hash'])
+    # Publication/reuse can share only the verified completed packet; mutable
+    # legacy inputs retain the independent-copy fallback until verified here.
+    (original/'rounds.jsonl.gz').chmod(0o440)
     identity=manifest['dataset_hash']
     if not expected:
         await guard.check()
@@ -342,14 +378,23 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
 
 def verify_input(original,job,spec,expected,dataset_hash):
     """Full original verification, performed by the isolated packet child."""
+    def stamps():
+        if any((original/name).is_symlink() or not (original/name).is_file() for name in run.INPUTS):
+            raise ValueError('Original input is not a complete regular-file packet')
+        return {name:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+            for name in run.INPUTS for s in [(original/name).stat()]}
+    before=stamps()
     metadata=file_map(original,run.INPUTS);manifest=read_json(original/'manifest.json',MANIFEST_LIMIT)
-    if checksum(original/'source.tar.gz')!=job['source_hash'] or read_json(original/'spec.json')!=spec.model_dump(mode='json'):
+    if metadata['source.tar.gz']['sha256']!=job['source_hash'] or read_json(original/'spec.json')!=spec.model_dump(mode='json'):
         raise ValueError('Original input source/configuration differs')
     unsigned=manifest.copy();identity=unsigned.pop('dataset_hash')
-    if digest(unsigned)!=identity or manifest.get('source_hash')!=job['source_hash'] or checksum(original/'rounds.jsonl.gz')!=manifest['rounds_sha256']:
+    if digest(unsigned)!=identity or manifest.get('source_hash')!=job['source_hash'] or metadata['rounds.jsonl.gz']['sha256']!=manifest['rounds_sha256']:
         raise ValueError('Original input dataset checksum differs')
     if expected:
         if expected!=metadata or dataset_hash!=identity:raise ValueError('Original input identity changed')
+    # Every file is still hashed in full at this boundary. Reuse those hashes
+    # inside this one check instead of rereading the multi-GB packet twice.
+    if stamps()!=before:raise ValueError('Original input changed during verification')
     return manifest,metadata
 
 
@@ -474,7 +519,8 @@ async def publish(pool,guard,settings,job,assignment,result):
             for folder,names,source in (('input',run.INPUTS,original),('output',run.OUTPUTS,output)):
                 target=published_directory(staged/folder)
                 for name in names:
-                    await io(shutil.copyfile,source/name,target/name)
+                    await io(share_packet if folder=='input' and name=='rounds.jsonl.gz' else shutil.copyfile,
+                        source/name,target/name)
                     (target/name).chmod(0o440)
             await io(verify_files,staged/'input',assignment['inputs'])
             await io(verify_files,staged/'output',result['outputs'])
@@ -633,10 +679,13 @@ async def work(settings,identity=None,*,scheduled=False):
                 await guard.execute("UPDATE research_run_job SET state='running',attempt=attempt+1,error_code=NULL WHERE id=%s",(job['id'],))
                 job=await load_job(guard.connection,job['id'])
                 raise
-            if inventory.get('missing_artifacts') and reuse_plan is None:
-                receipt={'state':'waiting','reason':'original_input_cache_unavailable','job_id':str(job['id']),
+            if reuse_plan is None and (inventory.get('missing_artifacts') or inventory.get('copy_headroom_unavailable')):
+                headroom=inventory.get('copy_headroom_unavailable') is True
+                receipt={'state':'waiting','reason':'original_input_copy_headroom_unavailable' if headroom else 'original_input_cache_unavailable','job_id':str(job['id']),
                     'attempt':job['attempt'],**inventory,'trading_authorized':False}
-                await status(pool,'research_job','waiting','Original input cache is unavailable; no execution attempt consumed.',receipt)
+                await status(pool,'research_job','waiting',
+                    'Verified original packet awaits copy/output headroom; no execution attempt consumed.' if headroom else
+                    'Original input cache is unavailable; no execution attempt consumed.',receipt)
                 return receipt
             assignment.pop('catalog',None)
             del assignment
@@ -665,6 +714,7 @@ async def work(settings,identity=None,*,scheduled=False):
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
             receipt=await publish(pool,guard,settings,job,assignment,result)
             await resolve(pool,'research_job_failure')
+            await status(pool,'research_tools','completed','Original queued research result published; no qualification or trading.',receipt)
             await status(pool,'research_job','completed','Original queued research result published; no qualification or trading.',receipt)
             return receipt
         except BaseException as exc:

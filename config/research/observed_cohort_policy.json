@@ -1,0 +1,11 @@
+{
+  "version": "near_complete_discovery_v2",
+  "authorized_on": "2026-11-20",
+  "lookback_days": 28,
+  "maximum_discovery_gap_seconds_per_day": 864,
+  "required_snapshot_minutes": 1440,
+  "scope": "exploratory_observed_cohort",
+  "qualification_eligible": false,
+  "trading_authorized": false,
+  "operator_decision": "On 20 November the operator authorized ongoing exploratory research on nearly complete recent data rather than rejecting entire days for short discovery interruptions. Require original audited snapshot minutes and at least 99% discovery connection coverage per UTC day; retain every gap and strict financial qualification. Advance rounds only on genuinely new eligible dates under the unchanged shared ten-configuration cap."
+}

@@ -4,7 +4,36 @@ Peritus is a private Solana research lab for long-only, post-graduation canonica
 PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Last recorded status, 19 November 2026:** the research-learning upgrade is
+**Last recorded status, 21 November 2026:** all **119 additive migrations** and
+the reviewed backtest efficiency and bounded-continuation repairs are deployed,
+source approved at revision 106 and authenticated research enablement at revision 107. On the same complete
+two-week packet under the same CPU/memory limits, replay time fell from 3m50s to
+3m11s (16.68%); all reports and trading decisions are byte-identical to the original.
+Preparation also avoids redundant packet hashing and raw-file inventory on reuse.
+The first distinct live job under the repaired loop published on attempt 1 in
+**6m05s total**, including 2m09s preparation, with its factual learning digest.
+This is a different configuration from the older 8–10-minute jobs; the paired
+benchmark above supplies the controlled speed comparison. The engine repair
+passed 199 distinct checks; the final continuation regression passed 120 checks. Actual fresh verified-
+backup restores preserved original evidence and learning.
+The near-complete rolling data policy, twelve calculation types, bounded rank
+blends, creative independence and input reuse remain. Seven jobs completed on
+20 November in 8.18–10.88 minutes, with one new job on 21 November. Qualification
+remains zero. A second distinct backtest is running on attempt 1; the current
+round is 10/10 committed, with the ten-configuration cap and seven-day data-advance rule unchanged.
+Trading remains disabled and capital zero. Current receipts and exact rollback
+are in [the research continuation handoff](local_work/research-continuation-20261121/HANDOFF.md).
+A duplicate result now leaves the same task's remaining decisions available for
+a distinct retained hypothesis. Exact repeat guards, the eight-decision limit
+and quiet waiting on unchanged evidence remain; the planner sees ten recent
+calculations. The next cycle receives the new published lesson automatically;
+lossless admission compaction preserves all records within the original limit.
+The [backtest efficiency handoff](local_work/backtest-speed-20261120/HANDOFF.md)
+retains the full-window timing and output-identity evidence.
+The [20 November maintenance handoff](local_work/research-maintenance-20261120-evening/HANDOFF.md)
+retains the previous throughput review and 2.60 GiB disposable cleanup evidence.
+
+**Historical status, 19 November 2026:** the research-learning upgrade is
 deployed with all **112 migrations**. Bounded agendas and experiment plans retain
 their original questions and costs; published evidence supplies scoped factual
 lessons. Exact repeats reuse their original result before queueing. Sample

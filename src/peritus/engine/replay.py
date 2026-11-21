@@ -604,7 +604,7 @@ def evaluate(rounds, spec, emit):
     segment=None
     retain = timedelta(minutes=max(spec.warmup_minutes, spec.lookback_minutes)+5)
     for raw in rounds:
-        row = index_round(raw)
+        row = index_round(raw,signal_currency=spec.signal_currency)
         now = row['_time']
         if last is not None and now <= last:
             raise ValueError('Research input is not chronological')
@@ -650,9 +650,10 @@ def run(input_dir, output_dir):
     from peritus.research.files import development_scope
     if manifest.get('schema_version') != 2 or not development_scope(manifest):
         raise ValueError('Replay requires newly audited development input')
-    with gzip.open(input_dir/'rounds.jsonl.gz', 'rt') as source, (output_dir/'decisions.jsonl.gz').open('xb') as target:
+    from peritus.engine.frames import read_frames
+    with (output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='', fileobj=target, mode='wb', mtime=0) as result:
-            summary = evaluate((json.loads(line) for line in source if line.strip()), spec,
+            summary = evaluate(read_frames(input_dir/'rounds.jsonl.gz'), spec,
                                lambda row: result.write(canonical(row)+b'\n'))
     data_gate=manifest['acceptance'].get('native_sol_seven_day_gate',manifest['acceptance']['capture_seven_day_gate']) if spec.account_currency=='SOL' else manifest['acceptance']['capture_seven_day_gate']
     from peritus.research.gates import assess,development_coverage

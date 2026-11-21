@@ -4,7 +4,8 @@ from uuid import UUID
 from urllib.parse import urlsplit
 import ipaddress
 
-from pydantic import BaseModel,ConfigDict,Field,TypeAdapter,model_validator,model_serializer
+from pydantic import BaseModel,ConfigDict,Field,TypeAdapter,model_validator,model_serializer,field_serializer
+from peritus.research.spec import ReviewedFeature,BlendComponent,canonical_components
 
 
 class Request(BaseModel):
@@ -157,9 +158,22 @@ class RegisterCandidate(Request):
 
 
 class ExperimentParameters(Parameters):
-    feature:Literal['momentum','residual_momentum','price_reversal','steady_return_fraction','depth_deficit_avoidance']
+    feature:ReviewedFeature
+    components:tuple[BlendComponent,...]|None=Field(default=None,min_length=2,max_length=3,exclude_if=lambda value:value is None)
     lookback_minutes:Literal[5,10,15,20,30,60,120,240]
     horizon_minutes:PlanningHorizon
+
+    @field_serializer('components')
+    def serialized_components(self,value):
+        return [component.model_dump() for component in value] if value is not None else None
+
+    @model_validator(mode='after')
+    def blend(self):
+        if self.feature=='rank_blend':
+            if self.components is None:raise ValueError('Reviewed blend components required')
+            object.__setattr__(self,'components',canonical_components(self.components))
+        elif self.components is not None:raise ValueError('Components belong only to the reviewed rank blend')
+        return self
 
 
 class ProposeExperiment(Request):

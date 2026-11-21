@@ -13,6 +13,13 @@ QUESTIONS={
     'price_reversal':'Does recent repricing reverse rather than persist?',
     'steady_return_fraction':'Does a sustained price path distinguish persistence from a single jump?',
     'depth_deficit_avoidance':'Do price-stable physical-depth groups supply comparable pre-entry pairs?',
+    'low_volatility':'Does sampled price-path stability distinguish subsequent cross-sectional returns?',
+    'downside_resilience':'Does limited sampled downside distinguish subsequent cross-sectional returns?',
+    'trend_acceleration':'Does changing sampled trend speed contain information beyond total repricing?',
+    'price_path_efficiency':'Does directional path efficiency distinguish persistence from oscillation?',
+    'range_position':'Does position inside the observed price range distinguish subsequent returns?',
+    'physical_depth_growth':'Does observed physical SOL depth growth distinguish subsequent returns?',
+    'rank_blend':'Does a bounded weighted combination of reviewed causal ranks distinguish subsequent returns?',
 }
 
 
@@ -33,11 +40,11 @@ def agenda(health,allowance,digests,primitives):
         books=4 if feature=='depth_deficit_avoidance' else 1
         state=('awaiting_data' if data.get('development_data_ready') is not True else
             'capacity_unknown' if type(remaining) is not int else 'awaiting_capacity' if remaining<books else 'question_available')
-        tracks.append({'feature':feature,'question':QUESTIONS[feature],'state':state,
-            'minimum_counted_configurations':books,
-            'comparison_plan':'stable, matched deficient, momentum and uniform books' if books==4 else
-                'one discriminating development book; required references and stability neighbors count before advancement',
-            'qualification_path':'requires_separate_reviewed_protocol' if books==4 else 'original_stability_and_future_gates_required'})
+        track={'feature':feature,'question':QUESTIONS[feature],'state':state,
+            'minimum_counted_configurations':books}
+        if books==4:track.update(comparison_plan='stable, matched deficient, momentum and uniform books',
+            qualification_path='requires_separate_reviewed_protocol')
+        tracks.append(track)
     recorded=[]
     for digest in digests[:3]:
         traits=((digest.get('sample') or {}).get('funnel') or {}).get('pre_entry_traits') or {}
@@ -57,6 +64,8 @@ def agenda(health,allowance,digests,primitives):
         'limitations':'Capture selection and missing histories limit inference to observed eligible pools.'}
     value={'version':'bounded_research_agenda_v1','round_id':allowance.get('round_id'),
         'remaining_configurations':remaining,'sample_profile':profile,'questions':tracks,
+        'comparison_policy':'One discriminating book per ordinary primitive. All required references and stability neighbors count before advancement.',
+        'qualification_rule':'Original stability and future gates remain required; a single development book cannot qualify.',
         'lessons':[lesson(d) for d in digests[:3]],
         'selection_rule':'Choose causal coherence, faithful measurement and information gained within remaining capacity; never rank predicted profits.',
         'dependencies':['original jobs first','review relevant original lessons','bind an original draft and its discriminating test',
@@ -90,6 +99,12 @@ def prompt_agenda(value,*,minimal=False):
         for row in value.get('lessons',[])]
     result['lesson_scope']='Each original calculation, protocol and dataset only; insufficient support does not reject a mechanism. Retrieve original evidence before advancement.'
     if minimal:
+        profile=result['sample_profile']
+        if profile.get('recorded_profiles'):
+            result['sample_profile']={**profile,'recorded_profiles':[
+                {key:row[key] for key in ('run_id','report_sha256','signal_currency','scope') if key in row}
+                for row in profile['recorded_profiles']],
+                'traits_projection':'Full prior-cohort traits remain in the original plan and invention context; retrieve original runs if needed.'}
         result['questions']=[{key:row[key] for key in ('feature','state','minimum_counted_configurations')
             if key in row} for row in result['questions']]
         result['lessons']=[{key:item for key,item in row.items() if key in ('run_id','calculation_hash',

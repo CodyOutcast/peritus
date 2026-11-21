@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **19 November 2026**. Product rules/workflow:
+Updated **21 November 2026**. Product rules/workflow:
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -8,28 +8,79 @@ review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
 
-The last recorded production deployment has the research agenda/learning upgrade,
-the dense-prompt repair and all **112 additive migrations**. Current source is
-`1c52f838b0738537ac8e1116dc2fa58611f0508e024ce3dd6b6cdfa6d948d41c`,
-approved at revision76 and authenticated enablement recorded at revision77 under the unchanged
-historical exception. This repair accommodates the full grounded card as well
-as initial invention prompts without increasing the 24,000-byte bound.
-The first full depth study published on its first attempt at 12:40:37 Shanghai on
-18 November; the graph recorded its conclusion at 12:41:17, and publication
-admitted the next bounded cycle. The result is `insufficient_evidence`: no eligible
-matched pairs, sparse opportunities and the original incomplete-history gate.
-This is a completed research result, without qualification or funded authority.
-The 19 November replay also completed on attempt one, publishing 294 trades,
-its own statistics and an `insufficient_evidence` verdict for incomplete coverage.
-The next task consumed its recorded lessons and neutral sample traits. At least
-three subsequent scheduled checks waited cleanly on the already-processed
-backlog, without repeated model calls or new trials. The shared round is now
-**ten used/zero remaining**; this is a policy limit, not an engineering failure.
-Do not reset or extend it to keep the scheduler busy. New experiments still need
-a separately eligible round and all admission gates. The last observed
-19 November search usage is zero of two. Brokers and serial timers remain
-supervised; live verification is complete. Trading is disabled, capital zero, and
-funded services/delegate are absent. Checkout defaults remain collection-only.
+The 21 November backtest-efficiency and bounded-continuation repairs are deployed with all **119 additive
+migrations**. Current source is
+`52e9031fa4aac162030d34153544a5ab5fea2c5088c258603bb187c0f3f790ed`,
+approved at revision 106 and authenticated enablement recorded at revision 107.
+The rolling exploratory policy accepts the latest eligible fourteen UTC dates
+within 28 days, all 1440 native snapshot minutes/day and at least 99% discovery
+coverage, preserving original gaps, native/archive checks and financial gates.
+The current scope covers 6–19 November. Strict accepted history is unchanged.
+
+Independent invention sees all twelve reviewed calculation types, complete costs
+and canonical input names. The historical primary thesis is absent from creation.
+Finite rank blends support two or three causal ranks with bounded integer weights.
+No generated formulas, fitting, extra filters or matching claims are admitted.
+A reused proposal never queues another copy. A creative task with remaining
+capacity/decisions may retrieve a retained alternate draft, ground it unchanged
+and propose a distinct experiment inside the same eight-decision allowance.
+Exact repeated calculations stop before another tool call. Zero/unknown capacity,
+exhausted work and unchanged substantive evidence still wait quietly. The planner
+retains up to ten recent jobs with complete requested rank configurations.
+If the admission manifest grows, repeated field names become a lossless table;
+all original records and the full context receipt remain. The final 120 checks
+and actual next-cycle receipt are recorded in the handoff.
+
+
+Verified compatible packets can be reused while raw originals remain local,
+including complete immutable preparation left by exhausted engineering jobs.
+Exact catalog, scope, proof, native dependency and input checksums remain required;
+partial/corrupt caches use native auditing. This never resets an old trial/attempt.
+Immutable packet sharing recovered about 11.27 GiB while preserving every path
+and byte. Headroom waits do not consume attempts; reserve floors remain unchanged.
+Migrations 118–119 bound daily reporting I/O and retain exactly the original facts.
+The context tool also bounds optional background before its unchanged 48 KB
+envelope, preserving full plans, creative inputs, costs and operational jobs.
+
+The baseline was three completed jobs in eight days and zero qualified strategies.
+The old round remains 10/10; genuinely newer data admitted the Nov6–19 round.
+The cap remains ten configurations and needs at least seven days of data advance,
+a sustained ceiling near 10/7 configurations/day before comparator costs.
+
+Source checks, verified backup/actual locked restore, original evidence/learning
+invariance, exact rollback and production receipts are recorded in
+[the current research continuation handoff](local_work/research-continuation-20261121/HANDOFF.md).
+The first new job exhausted both engineering attempts on discovery interruption
+and a monitor query timeout; no scientific result was produced or attempt reset.
+The original failed job and its valid prepared data are retained. Known current
+out-of-window discovery outages/recovery have a scoped research availability
+classification; all other live capture, resource and data failures remain blocking.
+Seven distinct live tests completed on 20 November in 8.18–10.88 minutes. The evening
+repair removed an accumulated-result prompt overflow; the newly observed test
+completed on attempt 1 in 8.34 minutes and the next task started automatically.
+All results remain insufficient evidence and qualification is zero. The 20 November
+round snapshot was 8/10. A new 21 November job published in6m05s and the next
+cycle received its lesson and admitted another distinct job on attempt1. The
+current round is10/10 committed; further experiments require an eligible new
+round and actual seven-day data advance. Scoped research
+health is healthy; original raw discovery/verification warnings remain visible.
+The requested cleanup removed 51 disposable directories (2.60 GiB), preserving
+reports, original research evidence, rollback, backups and the Node24 runtime.
+The scheduled seven-day successful-receipt retention rule is unchanged.
+The full-window paired benchmark reduced replay from 229.816 to 191.493 seconds
+(16.68%), preserving all three output files byte for byte under the original
+single-CPU/768 MiB limits. Per-frame signal references and a numeric-safe buffered
+reader reduce CPU work; each input validation reuses its own full hashes, and
+verified reuse avoids the unnecessary raw-path inventory. Independent evidence
+boundaries still perform full checks. The benchmark excludes job preparation and
+publication, so 191.493 seconds is a replay-only timing. The first distinct live
+job under revision104 published on attempt1 in365.220seconds (6m05s), including
+129.076seconds preparation and236.145seconds compute/publication. Its append-only
+learning digest is published, with insufficient evidence and no qualification.
+This is a different configuration from the older jobs, rather than a controlled
+latency comparison. All 199
+distinct relevant checks and a fresh verified-backup restore passed.
+Trading remains disabled, authorized capital zero and defaults collection-only.
 
 Production serves **https://43.156.23.137** from `/opt/peritus/app`, separately from
 this checkout `/home/ubuntu/peritus`; its database is `peritus`. Use fresh checks
@@ -43,7 +94,7 @@ is not a scoped collection/research repair procedure.
 | Optional baseline factor-screen timer | Disabled |
 | Research scheduler/job timers and model/tool brokers | Supervised after deliberate enablement; each admission still needs fresh source/data/health/resources/budget evidence |
 | Signer, executor, funded dashboard delegate | Unprovisioned/off |
-| Control | Reviewed research enabled at revision77; execution disabled, authorized capital 0 |
+| Control | Reviewed research enabled at revision107; execution disabled, authorized capital 0 |
 
 A service success is not data acceptance. Historical discovery gaps and unproved
 receipts remain visible even when current collection works. Missing/stale checks
@@ -239,6 +290,10 @@ original provisioning/verified archives. Start no restored funded services.
 
 | Rollout | Retained exact rollback |
 | --- | --- |
+| 21 November final admission-context compaction | `/opt/peritus/recovery/research-continuation-context-20261121/rollback.py` (exact graph file only; pause/inactive work and source approval required; earlier fixes and all migrations remain) |
+| 21 November bounded duplicate continuation | `/opt/peritus/recovery/research-continuation-20261121/rollback.py` (`--check` verifies exact graph/context bytes; paused/inactive work and renewed source approval required; all 119 migrations and engine speedups remain) |
+| 21 November backtest efficiency repair | `/opt/peritus/recovery/backtest-speed-20261120/rollback.py` (`--check` verifies exact bytes; actual rollback removes newly introduced frames.py, preserves all 119 migrations, and requires paused/inactive work plus renewed source approval) |
+| 20 November evening prompt/monitor repair | `/opt/peritus/recovery/research-maintenance-20261120-evening/rollback.py` (`--check` verifies exact source bytes; source rollback preserves migration119 and its restore reader; pause/inactive work and fresh source approval required) |
 | 18 November terminal-card backlog deferral | `/opt/peritus/recovery/strategy-loop-fix-20261118/rollback.py` (invoke with installed Python; `--check` verifies without mutation; applied migration110 remains) |
 | 18 November typed memory references and bounded correction feedback | `/opt/peritus/recovery/research-reference-repair-20261118/rollback.py` |
 | 18 November bounded task context and fresh retry admission | `/opt/peritus/recovery/research-context-repair-20261118/rollback.py` |

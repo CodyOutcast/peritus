@@ -21,6 +21,41 @@ def capabilities(config):
             'Defer claims requiring unavailable external facts; never invent citations or retry an unchanged blocked search.'}
 
 
+def bounded_context(value,maximum=47000):
+    """Bound optional background before the unchanged 48KB tool envelope.
+
+    Keep the full plan, invention observations, all costs and operational jobs.
+    Note/source prose is permanently retrievable through its typed identity.
+    This projection supplies neither a retrieval receipt nor admission.
+    """
+    from peritus.research.tools import json_value
+    def fits(v):return len(canonical(json_value(v)))<=maximum
+    if fits(value):return value
+    result={**value,'projection_narrowed':True,
+        'background_retrieval':'Optional prose omitted; retrieve original typed IDs with read_research_memory/read_notes/read_source.'}
+    result['notes']=[{k:v for k,v in row.items() if k!='text'}|{'text_omitted':True}
+        for row in value.get('notes',[])]
+    if fits(result):return result
+    memory=value.get('shared_memory',{})
+    fields={
+        'ideas':('idea_id','title','dedup_hash'),
+        'notes':('note_id','kind','original_tool_result_hash'),
+        'development_evidence':('run_id','idea_id','config_hash','source_hash','dataset_hash','report_sha256','outcome'),
+        'technical_failures':('run_id','idea_id','config_hash','source_hash','dataset_hash','state','error_type'),
+        'sources':('source_id','url','title','sha256')}
+    result['shared_memory']={**{k:v for k,v in memory.items() if k not in fields},
+        **{name:[{k:v for k,v in row.items() if k in keys} for row in memory.get(name,[])]
+            for name,keys in fields.items()},'background_prose_omitted':True}
+    if fits(result):return result
+    # Operational failures and opportunities remain complete. Older optional
+    # comparison indexes are retrievable via their original permanent records.
+    backlog=value['backlog']
+    result['backlog']={**backlog,'variants':backlog.get('variants',[])[:3],
+        'batches':backlog.get('batches',[])[:1],'published_runs':backlog.get('published_runs',[])[:3],
+        'projection_narrowed':True}
+    return result
+
+
 async def research_context(conn,settings):
     project=settings.config_file.parent.parent
     health=(await (await conn.execute('SELECT research_graph_health() AS value')).fetchone())['value']
@@ -28,7 +63,7 @@ async def research_context(conn,settings):
     idea=registry.load_idea(settings.config_file.parent);identity=await registry.register_idea(conn,idea)
     variants=await (await conn.execute('''SELECT v.id AS variant_id,v.config_hash,
         v.config->>'kind' AS kind,v.config->>'feature' AS feature,v.config->>'lookback_minutes' AS lookback_minutes,
-        v.config->>'horizon_minutes' AS horizon_minutes,v.config->>'top_n' AS top_n
+        v.config->>'horizon_minutes' AS horizon_minutes,v.config->>'top_n' AS top_n,v.config->'components' AS components
         FROM strategy_variant v WHERE v.idea_id=%s AND NOT v.legacy ORDER BY v.created_at DESC,v.id LIMIT 10''',(identity,))).fetchall()
     batches=await (await conn.execute('''SELECT b.id AS batch_id,b.starts_at,b.development_end,b.calendar_version,
         (SELECT count(*) FROM strategy_trial t WHERE t.batch_id=b.id) AS trials,
@@ -44,9 +79,10 @@ async def research_context(conn,settings):
         ORDER BY r.finished_at DESC,r.id LIMIT 10''',(identity,))).fetchall()
     jobs=await (await conn.execute('''SELECT j.id AS job_id,j.state,j.attempt,j.error_code,j.run_id,
         j.begins_at,j.ends_at,v.config->>'feature' AS feature,v.config->>'lookback_minutes' AS lookback_minutes,
-        v.config->>'horizon_minutes' AS horizon_minutes,research_calculation_hash_v1(v.config) AS calculation_hash
+        v.config->>'horizon_minutes' AS horizon_minutes,v.config->>'top_n' AS top_n,
+        v.config->'components' AS components,research_calculation_hash_v1(v.config) AS calculation_hash
         FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id
-        WHERE v.idea_id=%s AND j.period='development' ORDER BY j.created_at DESC,j.id LIMIT 6''',(identity,))).fetchall()
+        WHERE v.idea_id=%s AND j.period='development' ORDER BY j.created_at DESC,j.id LIMIT 10''',(identity,))).fetchall()
     notes=await (await conn.execute('''SELECT id AS note_id,kind,left(text,800) AS text FROM research_note
         WHERE idea_id=%s AND kind<>'source_review' ORDER BY created_at DESC,id LIMIT 4''',(identity,))).fetchall()
     reviewed=[]
@@ -62,21 +98,15 @@ async def research_context(conn,settings):
     from peritus.research.tools import json_value
     from peritus.research.memory import retrieve
     shared=await retrieve(conn,'price demand liquidity market',5)
+    # Optional background is not a retrieval receipt. Keep original typed note
+    # identities/result hashes; fetch full immutable text through memory tools.
+    shared={**shared,'notes':[{k:v for k,v in row.items() if k!='text'} for row in shared.get('notes',[])],
+        'note_bodies_omitted':True,'note_retrieval':'read_research_memory then read_notes/read_hypothesis_card'}
     from peritus.research.ideation import agenda
     generation=await agenda(conn)
     primitive_review=json.loads((settings.config_file.parent/'research/feature_review.json').read_text())
     from peritus.research import learning
     round_allowance=(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value']
-    research_plan=learning.agenda(health,round_allowance,await learning.recent(conn),primitive_review['primitives'])
-    generation['brief']['sample_profile']=research_plan['sample_profile']
-    generation['brief']['experiment_feasibility']={
-        'plan_hash':research_plan['plan_hash'],'round_id':research_plan['round_id'],
-        'remaining_configurations':research_plan['remaining_configurations'],
-        'questions':[{key:row[key] for key in ('feature','question','state','minimum_counted_configurations')}
-            for row in research_plan['questions']],
-        'scope':'Reviewed calculation availability and cost only; no recipe, predictive evidence or admission authority.'}
-    generation['brief']['constraints'].append('Current round remaining counted configurations: '+str(round_allowance.get('remaining'))+
-        '; mandatory comparison books must fit together. Unsupported or unaffordable drafts may be retained but not computed.')
     from peritus.research.admission import pending,progress,development_window
     hypothesis_cards=await (await conn.execute('''SELECT n.id AS note_id,n.created_at,c.result_hash AS original_tool_result_hash
         FROM research_note n JOIN research_tool_call c ON c.id=n.tool_call_id
@@ -100,23 +130,44 @@ async def research_context(conn,settings):
                 next_data=json_value(window|{'accepted_dates':data.get('accepted_dates',[]) if exception else data['development_dates'],
                     'development_dates':data['development_dates'],'history_exception':exception,
                     'auditor_hash':data['auditor_hash']})
+    # A genuinely new eligible window can plan its next bounded round. Keep the
+    # existing ledger visible; projection grants no reservation or reset.
+    planning_allowance=round_allowance
+    if next_data is not None and round_allowance.get('round_id') is not None:
+        maximum=min(10,load_policy(settings.config_file.parent).maximum_trials)
+        planning_allowance={'round_id':None,'maximum_trials':maximum,'used':0,'remaining':maximum,
+            'scope':'eligible_next_development_unreserved','prior_round_id':round_allowance['round_id'],
+            'begins_at':next_data['begins_at'],'ends_at':next_data['ends_at'],
+            'reservation_required':True,'trading_authorized':False}
+    research_plan=learning.agenda(health,planning_allowance,await learning.recent(conn),primitive_review['primitives'])
+    generation['brief']['sample_profile']=research_plan['sample_profile']
+    generation['brief']['experiment_feasibility']={
+        'plan_hash':research_plan['plan_hash'],'round_id':research_plan['round_id'],
+        'remaining_configurations':research_plan['remaining_configurations'],
+        'questions':[{key:row[key] for key in ('feature','question','state','minimum_counted_configurations')}
+            for row in research_plan['questions']],
+        'scope':'Reviewed calculation availability and cost only; no recipe, predictive evidence or admission authority.'}
+    generation['brief']['constraints'].append('Planning capacity (requires trusted admission): '+str(planning_allowance.get('remaining'))+
+        '; mandatory comparison books must fit together. Unsupported or unaffordable drafts may be retained but not computed.')
     # Terminal tasks' own untested cards stay in memory, not the paid-work
     # frontier. External cards and substantive evidence still advance it.
     backlog=json_value({'source_hash':source_hash,'policy_hash':load_policy(settings.config_file.parent).digest,
         'idea_id':identity,'variants':variants,'batches':batches,'published_runs':evidence,'recent_development_jobs':jobs,'opportunities':opportunities,
         'admissible_next_development':next_data,'unproposed_hypothesis_cards':hypothesis_cards})
-    return {'source_hash':source_hash,'idea_id':identity,'program':idea.model_dump()|{
+    value={'source_hash':source_hash,'idea_id':identity,'program':{
             'role':'initial_baseline_reference_and_legacy_registry_anchor',
-            'reviewed_primitives':primitive_review['primitives'],'hypothesis_family_is_not_fixed_by_this_anchor':True},'health':health,
+            'anchor_idea_id':str(identity),'reviewed_primitives':primitive_review['primitives'],
+            'hypothesis_family_is_not_fixed_by_this_anchor':True},'health':health,
         'backlog':backlog,'backlog_hash':hashlib.sha256(canonical(backlog)).hexdigest(),
         'revision':(await (await conn.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision'],
         'notes':notes,'source_reviews':reviewed,'shared_memory':json_value(shared),
         'idea_generation':json_value(generation),
         'research_plan':research_plan,
         'search_quota':(await (await conn.execute('SELECT research_search_quota() AS value')).fetchone())['value'],
-        'round_allowance':round_allowance,
+        'round_allowance':round_allowance,'planning_round_allowance':planning_allowance,
         'queue_order':await progress(conn),'capabilities':capabilities(settings.config_file.parent),
         'scope':'scoped_untrusted_research_context'}
+    return bounded_context(value)
 
 
 async def review_packet(conn,settings,run_id):

@@ -12,10 +12,10 @@ point, [RUNBOOK.md](RUNBOOK.md) owns operating procedures,
 Versioned configuration freezes numerical policy for each experiment; later
 changes never rewrite old commitments or verdicts.
 
-Checkout defaults are collection-only. The recorded production repair on
-**19 November 2026** retains bounded research under the 12 November historical
-exception below; source approval pauses it until authenticated enablement, with
-execution disabled and capital zero. On 19 November the operator delegated
+Checkout defaults are collection-only. On **20 November 2026** the operator
+authorized ongoing exploration on nearly complete recent discovery data under
+the rolling policy below. Source approval pauses research until authenticated
+enablement; execution remains disabled and capital zero. On 19 November the operator delegated
 reviewed research-source approval and authenticated enablement to the maintenance
 agent for requested research maintenance. No repeated manual operator approval
 is required; exact-source audit, relevant checks, verified backup/rollback,
@@ -259,8 +259,24 @@ archives, one capture policy, untouched periods, source approval and operational
 admission still apply. Preserve the incomplete-history label and unresolved
 receipts. `accepted_dates` retains ordinary complete-history meaning;
 `history_exception` reports the separate exploratory scope. The exception cannot
-qualify a strategy or fund it. Future dates require normal acceptance. Exact
+qualify a strategy or fund it. Its original future-date requirement is superseded
+for exploration only by the separately authorized rolling policy below. Exact
 policy is in `config/research/history_exception.json`.
+
+**Rolling exploratory policy, 20 November 2026:** the latest eligible fourteen
+completed UTC days within the existing 28-day audit horizon may support research
+when all 1,440 snapshot minutes per day have passed the original native audit,
+archives are verified and capture policy is consistent. Closed global PumpPortal
+discovery interruptions may total at most **864 seconds per day** (at least 99%
+connection coverage), measured as the union of original outage intervals. Open
+or unknown gaps, pool-specific gaps, corrupt/unusable observations, missing
+snapshots, unknown controls and reserved untouched periods remain inadmissible.
+The exact policy is `config/research/observed_cohort_policy.json`, included in
+reviewed source approval. Daily measurements and all original gaps remain visible;
+`accepted_dates`, complete-history and financial qualification retain their strict
+meaning. No missing price, pool or receipt is inferred. A subsequent ten-slot
+round still needs genuinely newer eligible data and at least the existing
+seven-day step; clock passage, source changes and exhaustion cannot reset trials.
 
 ## 5. Evidence ownership and reproducibility
 
@@ -283,9 +299,25 @@ does not. Fees on failed landed transactions remain costs. Refundable rent stays
 locked until recovered. Deposits/withdrawals are flows, never profit or a drawdown
 reset. Simulated research books remain separate from actual wallet accounting.
 
+For collection-only historical research, a current discovery reconnect that
+starts after the frozen development window is an availability condition distinct
+from the integrity of that older dataset. The reviewed database classifier may
+permit only the fresh, explicitly identified global PumpPortal reconnect with
+the exact eligible rolling policy and native auditor, fourteen matching dates,
+complete fresh minute capture, and no other operational/resource failure.
+Missing, stale, malformed or unknown evidence and gaps overlapping the window
+still deny admission. A fresh confirmed recovery may supersede the preceding monitor observation; a
+known just-closed gap may bridge at most five seconds before the connected-status
+commit. Original live alarms remain degraded. Shadow/funded
+protection and financial qualification receive no exception. The model cannot
+approve or modify this classifier.
+
 ## 6. Strategies and portfolio policy
 
-The initial end-to-end benchmark is liquidity/age-conditioned momentum. Frozen
+The initial end-to-end benchmark is liquidity/age-conditioned momentum. It is a
+historical reference and registry anchor, without ownership of invention or a
+required hypothesis family. Its thesis is excluded from the creation program.
+Frozen
 configuration selects reviewed features, lookbacks/weights, eligibility, top-N,
 entry rules, planned holding/exit policy and normalization. A single feature or
 bounded weighted sum is supported; new primitives need reviewed source and
@@ -352,7 +384,11 @@ tokens and overlapping horizons are dependent. Missing historical diagnostics
 remain unknown. Generic data availability may guide invention; detailed
 signal-specific support comes only from counted experiments, without free
 threshold searches or previews. Original results are reused before another
-admission; unchanged facts lead to quiet waiting without another paid cycle.
+admission. Resolving a duplicate proposal does not consume a new trial. Within
+that same eight-decision task, remaining decisions and capacity may support a
+materially different retained hypothesis, retrieved and grounded without rewriting
+its original draft. Repeating the same calculation stops; exhausted tasks or
+unchanged substantive facts lead to quiet waiting without another paid cycle.
 
 ### Independent invention, then grounding
 
@@ -406,7 +442,21 @@ inputs explicitly (`causal_prices`, `graduation_age`, `physical_quote_depth`,
 `age_depth_controls`). Name binding is not evidence of data availability. Missing
 inputs or new primitives remain explicit source-review questions; do not disguise
 order flow, volume or buyers as price/reserve proxies. The reviewed menu contains
-four price primitives and one fixed physical-SOL depth-deficit matching protocol.
+momentum, residual momentum, reversal, steady return fraction, low volatility,
+downside resilience, trend acceleration, price-path efficiency, range position,
+physical SOL depth growth and one fixed physical-SOL depth-deficit matching protocol.
+The twelfth calculation, `rank_blend`, combines two or three distinct simple
+feature cross-sectional ranks with reviewed integer weights in {-2,-1,1,2}.
+It uses the shared complete causal cohort, centers ranks on [-1,1], and divides
+the weighted sum by total absolute weight. Order and common positive weight
+scale canonicalize to one configuration. It permits no nested blends, depth
+matching, fitted coefficients, extra filters or conditional/matched claims.
+Every component must declare its actual canonical predictor inputs.
+
+These twelve calculation types permit distinct cross-sectional price, risk, path
+and liquidity questions. Every available calculation and its complete configuration
+cost reaches independent invention; a short fixed prefix cannot hide later types.
+Shared lineage is a conservative accounting key, without a creative-family ban.
 The depth protocol requires complete causal histories, age/initial-depth/price
 matching, its fifteen-minute horizon, four counted development books and all
 mandatory execution stresses. Reserve changes establish no LP-withdrawal or flow

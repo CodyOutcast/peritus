@@ -282,7 +282,7 @@ def evaluate(rounds,spec,emit):
         nonlocal last,first,next_decision,withheld,segment
         from peritus.research.calendar import round_window,entry_cutoff
         for raw in rounds:
-            row=index_round(raw);now=row['_time']
+            row=index_round(raw,signal_currency=spec.signal_currency);now=row['_time']
             if last is not None and now<=last:raise ValueError('Research input is not chronological')
             current=round_window(raw)
             if last is not None and current!=segment:
@@ -316,7 +316,7 @@ def evaluate(rounds,spec,emit):
                 next_decision=datetime.fromtimestamp(math.ceil(now.timestamp()/cadence)*cadence,timezone.utc)
             start=first+timedelta(minutes=protocol['fault_after_minutes'])
             masked=start<=now<start+timedelta(minutes=protocol['stale_duration_minutes'])
-            stale=index_round(raw|{'observations':[],'marks':{'state':'scenario_feed_withheld'},'selected_pools':[]}) if masked else row
+            stale=index_round(raw|{'observations':[],'marks':{'state':'scenario_feed_withheld'},'selected_pools':[]},signal_currency=spec.signal_currency) if masked else row
             withheld+=int(masked)
             streams={'normal':row,'stale_feed':stale}
             for name,current in streams.items():histories[name].append(current)
@@ -401,9 +401,10 @@ def run(input_dir,output_dir):
     from peritus.research.files import development_scope
     if manifest.get('schema_version')!=2 or not development_scope(manifest):
         raise ValueError('Study requires newly audited development input')
-    with gzip.open(input_dir/'rounds.jsonl.gz','rt') as source,(output_dir/'decisions.jsonl.gz').open('xb') as target:
+    from peritus.engine.frames import read_frames
+    with (output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='',fileobj=target,mode='wb',mtime=0) as result:
-            summary=evaluate((json.loads(line) for line in source if line.strip()),spec,
+            summary=evaluate(read_frames(input_dir/'rounds.jsonl.gz'),spec,
                 lambda row:result.write(canonical(row)+b'\n'))
     if not (manifest['acceptance'].get('native_sol_seven_day_gate',manifest['acceptance']['capture_seven_day_gate']) if spec.account_currency=='SOL' else manifest['acceptance']['capture_seven_day_gate']):summary['insufficient_reasons'].insert(0,'capture_seven_day_gate')
     from peritus.research.gates import assess,development_coverage

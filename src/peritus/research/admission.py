@@ -136,10 +136,10 @@ async def review(conn,settings,proposal):
         return spec,body,proof,[{'state':'original_calculation_evidence_available','run_id':str(duplicate['id']),
             'source_hash':current_source,'actual_input_identity_requires_serial_worker':True,'fresh_family_allowance':False}],current_source
     definition=signal_definition(spec.model_dump())
-    clauses=' AND '.join("r.config->'"+name+"' IS NOT DISTINCT FROM %s::jsonb" for name in SIGNAL_FIELDS)
+    clauses=' AND '.join("r.config->'"+name+"' IS NOT DISTINCT FROM %s::jsonb" for name in definition)
     original=await (await conn.execute("""SELECT r.id FROM research_run r WHERE r.state='completed'
         AND r.kind IN ('factor_screen','portfolio_replay','replay_study') AND """+clauses+
-        ' ORDER BY r.finished_at DESC,r.id LIMIT 1',tuple(Jsonb(definition[name]) for name in SIGNAL_FIELDS))).fetchone()
+        ' ORDER BY r.finished_at DESC,r.id LIMIT 1',tuple(Jsonb(definition[name]) for name in definition))).fetchone()
     pairs=[]
     if original:
         pairs=[(original['id'],row['id']) for row in known if row['id']!=original['id']][:4]

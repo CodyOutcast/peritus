@@ -1,17 +1,25 @@
 {
-  "version": "reviewed_causal_price_primitives_v1",
-  "reviewed_on": "2026-10-24",
+  "version": "reviewed_causal_path_depth_primitives_v2",
+  "reviewed_on": "2026-11-20",
   "scope": "Finite development calculations, not measured predictiveness or financial acceptance",
   "primitives": {
     "momentum": "log(current causal price / causal lookback price)",
     "residual_momentum": "Original cross-sectional momentum residual after reviewed age/depth controls",
     "price_reversal": "Negative log(current causal price / causal lookback price); rank recent losers first",
     "steady_return_fraction": "(positive minute changes - negative minute changes) / all complete lookback minute changes; flats count in the denominator",
-    "depth_deficit_avoidance": "Fixed age/depth-adjusted persistent physical native-SOL reserve deficit, price-stable eligibility, and without-replacement age/initial-depth/pre-entry-price matched pairs. Stable-depth long-only candidate versus its matched deficient long-only reference; replay_depth_match only, fifteen-minute horizon, four counted configurations. Reserve changes do not establish LP withdrawal or flow."
+    "depth_deficit_avoidance": "Fixed age/depth-adjusted persistent physical native-SOL reserve deficit, price-stable eligibility, and without-replacement age/initial-depth/pre-entry-price matched pairs. Stable-depth long-only candidate versus its matched deficient long-only reference; replay_depth_match only, fifteen-minute horizon, four counted configurations. Reserve changes do not establish LP withdrawal or flow.",
+    "low_volatility": "Negative population standard deviation of complete sampled minute log returns.",
+    "downside_resilience": "Negative root mean square of negative sampled minute log returns, including nonnegative minutes in the denominator.",
+    "trend_acceleration": "Mean minute log return in the later half minus mean minute log return in the earlier half; the earlier half has floor(N/2) changes.",
+    "price_path_efficiency": "Signed endpoint log return divided by the sum of absolute minute log returns; a flat path scores zero.",
+    "range_position": "Twice the log position of the current price between complete-lookback minimum and maximum minus one; a flat range scores zero.",
+    "physical_depth_growth": "Log ratio of current to lookback physical SOL quote-vault reserves; complete positive depth history required, with no LP withdrawal or order-flow attribution.",
+    "rank_blend": "Two or three distinct reviewed simple calculations on one complete causal cohort/lookback; average their centered cross-sectional ranks with fixed integer weights -2,-1,1,2 normalized by absolute weight sum. Canonical order and common weight scale cannot create fresh configurations. No matched contrast, fitted interaction, generated formula or extra filter."
   },
   "required_inputs": {
     "causal_prices": "Existing point-in-time selected/valid/controls-reviewed pool prices, physically backed quote depth, complete warmup and lookback minute history, available before the decision",
-    "age_depth_controls": "Existing graduation clocks and physical account-denominated quote depth are shared eligibility inputs; residual_momentum additionally uses them as regression controls"
+    "age_depth_controls": "Existing graduation clocks and physical account-denominated quote depth are shared eligibility inputs; residual_momentum additionally uses them as regression controls",
+    "complete_path_controls": "All new path calculations reuse the original per-decision selection, supported controls, availability and complete minute-history checks. Physical depth is raw SOL quote-vault balance, with no synthetic flow."
   },
   "conservative_lineage": "reviewed_price_momentum_v1",
   "lineage_reason": "Historical registry key retained. All reviewed price and depth calculations share the original stricter family allowance and global ten-configuration round cap.",
@@ -21,5 +29,17 @@
     "version": "age_depth_deficit_pairs_v1",
     "authority": "Frozen source-owned thresholds in DepthProtocol; no model threshold editing, outcome fitting or unmatched substitution",
     "scope": "Observational development diagnostic only; no causal effect, interval claim, qualification or private-period acceptance"
+  },
+  "composition_protocol": {
+    "version": "bounded_cross_sectional_rank_blend_v1",
+    "minimum_components": 2,
+    "maximum_components": 3,
+    "weights": [
+      -2,
+      -1,
+      1,
+      2
+    ],
+    "scope": "Deterministic ranking only; one frozen configuration; shared lineage/cap unchanged."
   }
 }

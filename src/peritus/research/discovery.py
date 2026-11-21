@@ -29,7 +29,8 @@ def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 def signal_definition(configuration):
     # Outcome horizons, costs and portfolio top-N do not change the causal
     # full-cohort score. Eligibility/history inputs can change residual scores.
-    fields=SIGNAL_FIELDS+(('depth_protocol',) if configuration.get('depth_protocol') is not None else ())
+    fields=SIGNAL_FIELDS+(('depth_protocol',) if configuration.get('depth_protocol') is not None else ())+(
+        ('components',) if configuration.get('components') is not None else ())
     return {name:configuration.get(name) for name in fields}
 
 
@@ -38,6 +39,15 @@ def input_review(card):
     return {'bindings':bindings,'unbound_inputs':[row['name'] for row,binding in zip(card['required_inputs'],bindings) if binding is None],
         'canonical_names':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls'],
         'scope':'name_binding_only_not_data_acceptance','data_availability_accepted':False}
+
+
+def blend_inputs(spec):
+    required=set()
+    for component in spec.components or ():
+        if component.feature=='physical_depth_growth':required.add('physical_quote_depth')
+        else:required.add('causal_prices')
+        if component.feature=='residual_momentum':required.add('age_depth_controls')
+    return required
 
 
 def number(value):
@@ -97,6 +107,8 @@ async def propose(conn,settings,call_id,request,graph_task_id):
     bindings=input_review(card)['bindings']
     blockers=[];proofs=[];comparison=None
     if any(value is None for value in bindings):blockers.append('required_inputs_not_bound_to_reviewed_capture')
+    if spec.feature=='rank_blend' and not blend_inputs(spec).issubset(bindings):
+        blockers.append('rank_blend_component_inputs_not_declared')
     from peritus.engine.study import reference_specs
     from peritus.research.spec import StudySpec
     from peritus.research import learning

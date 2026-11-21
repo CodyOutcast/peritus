@@ -94,7 +94,7 @@ def invention_prompt(generation):
             for key in ('plan_hash','round_id','remaining_configurations','scope')}
         context['experiment_feasibility']['questions']=[{key:row.get(key)
             for key in ('feature','question','state','minimum_counted_configurations')}
-            for row in feasibility.get('questions',[])[:5]]
+            for row in feasibility.get('questions',[])]
     if 'sample_profile' in brief:
         # Only neutral availability facts, never prior recipes or performance.
         profile=brief['sample_profile']
@@ -111,6 +111,8 @@ def invention_prompt(generation):
         for r in brief['source_observations'][:4]] if generation['mode']=='research_seeded' else []
     return {'phase':'independent_mechanism_invention','context':context,
         'instruction':'Return zero to three concise, materially different causal hypotheses. '
+            'Prefer one or two well-formed drafts; each should target at most 1,600 UTF-8 bytes and every field must fit its schema bound. '
+            'Keep reference, essential_setup, trigger, directional_behavior and temporal_structure under 120 characters each. '
             'Keep each draft below 2,800 UTF-8 bytes using concise clauses. Choose a mechanism '
             'before a primitive, family, lookback or portfolio size. Select one by causal coherence, observability '
             'and a test that distinguishes a competing explanation, never predicted profit or familiarity. '
@@ -125,6 +127,14 @@ def invention_prompt(generation):
             'inputs explicit under their own names; a canonical name does not authorize a new derived feature. '
             'experiment_feasibility lists the exhaustive currently reviewed calculation types and complete minimum '
             'configuration costs. It is an engineering constraint, not evidence for a mechanism or a strategy template. '
+            'An ordinary one-book experiment ranks exactly one reviewed score. Extra filters, interactions, joint scores, '
+            'conditional regressions or matched contrasts are unsupported unless that exact reviewed protocol is supplied. '
+            'rank_blend is one reviewed score combining two or three distinct simple-feature cross-sectional ranks, '
+            'with fixed integer weights -2, -1, 1 or 2 and the same lookback/cohort. It supplies no conditional matching, '
+            'extra filter, fitted interaction or causal effect. A weighted ranking prediction must use that exact scope. '
+            'Declare causal_prices for price/path components, physical_quote_depth for physical_depth_growth, '
+            'and age_depth_controls for residual_momentum. Depth matching and another blend cannot be components. '
+            'State a discriminating prediction that the available experiment can actually measure; do not add unimplemented conditions. '
             'After stating each independent core, check that its discriminating test is faithfully expressible using '
             'an available calculation within remaining capacity. Prefer such a coherent informative test when one '
             'exists; do not stop after choosing an unsupported draft without considering materially different '

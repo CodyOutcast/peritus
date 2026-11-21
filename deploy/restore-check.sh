@@ -1358,6 +1358,66 @@ BEGIN
     END IF;
   END IF;
   -- research_learning_restore_v1_end
+  -- cross_sectional_path_primitives_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='113_cross_sectional_path_primitives.sql') THEN
+    IF EXISTS(SELECT FROM unnest(ARRAY['low_volatility','downside_resilience','trend_acceleration',
+      'price_path_efficiency','range_position','physical_depth_growth']) feature
+      WHERE research_reviewed_signal_lineage(feature) IS DISTINCT FROM 'reviewed_price_momentum_v1')
+      OR research_reviewed_signal_lineage('model_generated_formula') IS NOT NULL
+      OR NOT research_round_guards_intact() THEN
+      RAISE EXCEPTION 'Reviewed cross-sectional path calculations or shared guards missing';
+    END IF;
+  END IF;
+  -- cross_sectional_path_primitives_restore_v1_end
+  -- bounded_cross_sectional_blends_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='114_bounded_cross_sectional_blends.sql') THEN
+    IF research_reviewed_signal_lineage('rank_blend') IS DISTINCT FROM 'reviewed_price_momentum_v1'
+      OR research_reviewed_signal_lineage('generated_formula') IS NOT NULL
+      OR NOT research_round_guards_intact() THEN
+      RAISE EXCEPTION 'Reviewed bounded rank composition or shared guards missing';
+    END IF;
+  END IF;
+  -- bounded_cross_sectional_blends_restore_v1_end
+  -- frozen_scope_discovery_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='115_frozen_scope_discovery_availability.sql') THEN
+    IF NOT EXISTS(SELECT FROM pg_proc WHERE oid='public.research_frozen_discovery_available_v1()'::regprocedure
+        AND prosecdef AND provolatile='s' AND proconfig @> ARRAY['search_path=pg_catalog, public','TimeZone=UTC'])
+      OR position('889f2aa230526c05837fdd618c0850a97bd9672c9efe39064916770940c0212d' IN pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))=0
+      OR NOT research_round_guards_intact() THEN
+      RAISE EXCEPTION 'Frozen-scope discovery availability guards missing';
+    END IF;
+  END IF;
+  -- frozen_scope_discovery_restore_v1_end
+  -- confirmed_discovery_recovery_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='116_confirmed_discovery_recovery.sql') THEN
+    -- Both the reviewed recovery rule and its exact stricter rollback are valid.
+    IF md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure)) NOT IN
+      ('8a7eda8a9913cbe6320af8af4ad9d997','7928289c57a72d4fc5adb34a7a3ac998')
+      AND NOT (EXISTS(SELECT FROM schema_migration WHERE name='117_discovery_recovery_commit_order.sql')
+        AND md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))='92012478c7b85a1466884dc35a463fb3') THEN
+      RAISE EXCEPTION 'Confirmed discovery recovery or strict compatibility reader missing';
+    END IF;
+  END IF;
+  -- confirmed_discovery_recovery_restore_v1_end
+  -- bounded_daily_projection_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='118_bounded_daily_projection.sql') THEN
+    IF EXISTS(SELECT FROM (VALUES('artifact_created_daily'),('activity_issue_daily')) required(name)
+        WHERE NOT EXISTS(SELECT FROM pg_index WHERE indexrelid=to_regclass('public.'||required.name) AND indisvalid AND indisready))
+      OR position('archive_counts AS MATERIALIZED' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
+      OR position('ORDER BY s.due_at DESC LIMIT 1' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0 THEN
+      RAISE EXCEPTION 'Bounded daily projection or indexes missing';
+    END IF;
+  END IF;
+  IF EXISTS(SELECT FROM schema_migration WHERE name='119_collection_daily_inline_identity.sql') THEN
+    IF position('identities AS MATERIALIZED' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
+      OR position('a.input_hash=s.input_hash' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
+      OR position('a.id<>s.id' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0 THEN
+      RAISE EXCEPTION 'Daily collection identity proof projection is missing';
+    END IF;
+  END IF;
+  -- bounded_daily_projection_restore_v1_end
+
+
   -- fixed_library_revalidation_restore_v1_begin
   IF EXISTS(SELECT FROM schema_migration WHERE name='072_fixed_library_revalidation.sql') THEN
     IF EXISTS(SELECT FROM (VALUES('research_run_job','fixed_revalidation_job_guard'),

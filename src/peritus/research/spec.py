@@ -3,7 +3,33 @@ import hashlib
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator, AliasChoices
+from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator, field_serializer, AliasChoices
+
+SimpleFeature=Literal['residual_momentum','momentum','price_reversal','steady_return_fraction',
+    'low_volatility','downside_resilience','trend_acceleration',
+    'price_path_efficiency','range_position','physical_depth_growth']
+ReviewedFeature=Literal[SimpleFeature,'depth_deficit_avoidance','rank_blend']
+
+
+class BlendComponent(BaseModel):
+    model_config=ConfigDict(extra='forbid',frozen=True,strict=True)
+    feature:SimpleFeature
+    weight:Literal[-2,-1,1,2]
+
+    @field_validator('weight',mode='before')
+    @classmethod
+    def integer_weight(cls,value):
+        if type(value) is not int:raise ValueError('A fixed integer blend weight is required')
+        return value
+
+
+def canonical_components(components):
+    from math import gcd
+    if not 2<=len(components)<=3 or len({c.feature for c in components})!=len(components):
+        raise ValueError('A reviewed blend requires two or three distinct simple calculations')
+    divisor=0
+    for component in components:divisor=gcd(divisor,abs(component.weight))
+    return tuple(BlendComponent(feature=c.feature,weight=c.weight//divisor) for c in sorted(components,key=lambda c:c.feature))
 
 
 class DepthProtocol(BaseModel):
@@ -29,7 +55,8 @@ class MomentumSpec(BaseModel):
     mechanism: str=Field(min_length=20,max_length=2000)
     falsifier: str=Field(min_length=20,max_length=2000)
     signal_currency: Literal['USDC','SOL']='USDC'
-    feature: Literal['residual_momentum','momentum','price_reversal','steady_return_fraction','depth_deficit_avoidance']
+    feature: ReviewedFeature
+    components:tuple[BlendComponent,...]|None=Field(default=None,min_length=2,max_length=3,exclude_if=lambda value:value is None)
     depth_protocol: DepthProtocol | None=Field(default=None,exclude_if=lambda value:value is None)
     lookback_minutes: int=Field(ge=1,le=240)
     horizon_minutes: int=Field(ge=5,le=60)
@@ -45,8 +72,16 @@ class MomentumSpec(BaseModel):
     maximum_trials: int=Field(ge=1,le=10)
     development_only: Literal[True]
 
+    @field_serializer('components')
+    def serialized_components(self,value):
+        return [component.model_dump() for component in value] if value is not None else None
+
     @model_validator(mode='after')
     def causal_history(self):
+        if self.feature=='rank_blend':
+            if self.components is None:raise ValueError('Reviewed blend components required')
+            object.__setattr__(self,'components',canonical_components(self.components))
+        elif self.components is not None:raise ValueError('Components belong only to the reviewed rank blend')
         if self.feature=='depth_deficit_avoidance':
             if self.depth_protocol is None or self.signal_currency!='SOL' or self.lookback_minutes<15 or self.horizon_minutes!=15:
                 raise ValueError('Depth matching requires the reviewed protocol, native SOL, at least fifteen-minute history and the fixed fifteen-minute horizon')

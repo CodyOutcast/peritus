@@ -2,6 +2,7 @@
 import copy
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -111,3 +112,50 @@ async def test_essential_evidence_too_large_records_a_limitation_without_inferen
     result=await graph.Runtime(None,model,Guard(),None).propose(state)
     assert result=={'status':'record','reason':'scoped_context_exceeds_decision_bound','retry_at':None}
     assert not hasattr(model,'prompt') and state==before
+
+
+@pytest.mark.asyncio
+async def test_grounded_production_card_with_source_review_fits_without_losing_evidence():
+    """Reproduce Nov20's real post-card overflow using a credential-free checkpoint."""
+    from pathlib import Path
+    state=json.loads((Path(__file__).parent/'fixtures/research_grounded_prompt_bound.json').read_text())
+    before=copy.deepcopy(state);model=Inference()
+    answer=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert answer['reason']=='labelled_no_provider_fixture'
+    assert len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    assert state==before and model.prompt['working_card']==state['working_card']
+    assert model.prompt['recent']==state['recent']
+    assert model.prompt['memory_receipts']==state['memory_receipts']
+    assert model.prompt['backlog']['recent_development_jobs']==state['context']['backlog']['recent_development_jobs']
+    assert model.prompt['research_plan']['plan_hash']==state['context']['research_plan']['plan_hash']
+    assert len(model.prompt['research_plan']['questions'])==12
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('extra_evidence',[0,512,1024])
+async def test_accumulated_results_fit_losslessly_with_original_card_and_growth(extra_evidence):
+    state=json.loads((Path(__file__).parent/'fixtures/research_accumulated_prompt_bound.json').read_text())
+    state['working_card']['data']['card']['growth_fixture']='x'*extra_evidence
+    before=copy.deepcopy(state);model=Inference()
+    answer=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert answer['reason']=='labelled_no_provider_fixture'
+    assert len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    assert state==before and model.prompt['working_card']==state['working_card']
+    assert model.prompt['recent']==state['recent']
+    assert model.prompt['memory_receipts']==state['memory_receipts']
+    def expand(value):
+        return [dict(zip(value['columns'],row)) for row in value['rows']] if isinstance(value,dict) and set(value)=={'columns','rows'} else value
+    assert expand(model.prompt['backlog']['recent_development_jobs'])==state['context']['backlog']['recent_development_jobs']
+    original=learning.prompt_agenda(state['context']['research_plan'],minimal=True)
+    plan=model.prompt['research_plan']
+    for key in ('questions','lessons'):
+        assert expand(plan[key])==original[key]
+    assert expand(plan['sample_profile']['recorded_profiles'])==original['sample_profile']['recorded_profiles']
+    assert plan['plan_hash']==original['plan_hash']
+    assert len(expand(plan['questions']))==12
+
+
+@pytest.mark.parametrize('rows',[[],[{'a':1}],[{'a':1},{'b':2}],['scalar',{}]])
+def test_columnar_projection_keeps_small_or_nonuniform_records(rows):
+    before=copy.deepcopy(rows)
+    assert graph.columnar_rows(rows)==before and rows==before
