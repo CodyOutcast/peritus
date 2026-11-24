@@ -95,7 +95,7 @@ async def receipt(conn,proposal,value):
 
 async def review(conn,settings,proposal):
     """Revalidate original evidence; optional model diagnostics cannot skip this."""
-    from peritus.research import memory,similarity,tools
+    from peritus.research import learning,memory,similarity,tools
     from peritus.research.tool_contracts import TOOL_REQUEST
     if digest(proposal['result'])!=proposal['result_hash'] or digest(proposal['request'])!=proposal['request_hash']:
         raise ValueError('Original proposal receipt changed')
@@ -108,6 +108,8 @@ async def review(conn,settings,proposal):
         raise ValueError('Original reviewed experiment configuration changed')
     if body['hypothesis']['horizon_minutes']!=spec.horizon_minutes or any(v is None for v in value['declared_input_bindings']):
         raise ValueError('Original prediction or causal capture inputs unavailable')
+    follow_up=learning.follow_up(await learning.related(conn,spec),body,request,value['calculation_hash'])
+    if follow_up['blockers']:raise ValueError('; '.join(follow_up['blockers']))
     proof=[]
     if value['purpose']=='improvement':
         if not body['hypothesis']['development_run_ids']:raise ValueError('Original improvement evidence missing')
@@ -134,7 +136,7 @@ async def review(conn,settings,proposal):
         (current_source,value['calculation_hash']))).fetchone()
     if duplicate:
         return spec,body,proof,[{'state':'original_calculation_evidence_available','run_id':str(duplicate['id']),
-            'source_hash':current_source,'actual_input_identity_requires_serial_worker':True,'fresh_family_allowance':False}],current_source
+            'source_hash':current_source,'actual_input_identity_requires_serial_worker':True,'fresh_family_allowance':False}],current_source,follow_up
     definition=signal_definition(spec.model_dump())
     clauses=' AND '.join("r.config->'"+name+"' IS NOT DISTINCT FROM %s::jsonb" for name in definition)
     original=await (await conn.execute("""SELECT r.id FROM research_run r WHERE r.state='completed'
@@ -162,7 +164,7 @@ async def review(conn,settings,proposal):
         comparisons.append(measured)
     if any(row.get('incremental_prediction_required') for row in comparisons) and len(request.incremental_prediction.strip())<30:
         raise ValueError('Measured redundant signal requires an explicit incremental prediction')
-    return spec,body,proof,comparisons,current_source
+    return spec,body,proof,comparisons,current_source,follow_up
 
 
 def development_window(health,latest,*,now=None):
@@ -173,7 +175,20 @@ def development_window(health,latest,*,now=None):
     if latest and current<latest['starts_at']+timedelta(days=7):begins=latest['starts_at']
     if begins>current or begins+timedelta(days=14)>(now or datetime.now(timezone.utc))-timedelta(minutes=2):
         raise DevelopmentNotReady('Declared round awaits its actual observed development scope')
-    return {'begins_at':begins,'ends_at':begins+timedelta(days=14),
+    ends=latest['development_end'] if latest and begins==latest['starts_at'] else begins+timedelta(days=14)
+    exception=data.get('history_exception') or {}
+    if begins==current and exception.get('version')=='audited_good_days_v3':
+        ends=stamp(data['development_ends_at'])
+        if ends>(now or datetime.now(timezone.utc))-timedelta(minutes=2):
+            raise DevelopmentNotReady('Selected development days are not settled')
+    if latest and begins>latest['starts_at']:
+        dates=data.get('development_dates')
+        if dates is None:
+            # Historical pure calendar callers have a continuous scope.
+            new_days=max(0,int((ends-max(begins,latest['development_end'])).total_seconds()/86400))
+        else:new_days=sum(stamp(day+'T00:00:00+00:00')>=latest['development_end'] for day in dates)
+        if new_days<7:raise DevelopmentNotReady('Next round needs seven genuinely new audited days')
+    return {'begins_at':begins,'ends_at':ends,
         'advances_round':latest is None or begins>latest['starts_at']}
 
 
@@ -182,7 +197,10 @@ async def target_batch(conn,settings,health):
     latest=await (await conn.execute('SELECT starts_at,development_end FROM research_round ORDER BY starts_at DESC LIMIT 1')).fetchone()
     begins=development_window(health,latest)['begins_at']
     idea=await registry.register_idea(conn,registry.load_idea(settings.config_file.parent))
-    batch=await registry.create_batch(conn,idea,begins.date(),load_policy(settings.config_file.parent),calendar_version='prospective_v2')
+    exception=health['data'].get('history_exception') or {}
+    selected=exception.get('evidence_windows') if begins.isoformat()==health['data']['development_begins_at'] and exception.get('version')=='audited_good_days_v3' else None
+    batch=await registry.create_batch(conn,idea,begins.date(),load_policy(settings.config_file.parent),
+        calendar_version='prospective_v2',development_windows=selected)
     newest=await (await conn.execute('SELECT id FROM research_batch WHERE idea_id=%s ORDER BY starts_at DESC LIMIT 1',(idea,))).fetchone()
     if newest['id']!=batch['id']:raise ValueError('Original registry anchor cannot move backward to another allowance')
     return batch
@@ -220,7 +238,7 @@ async def one(guard,settings):
             try:
                 async with conn.transaction():
                     if value['policy_hash']!=load_policy(settings.config_file.parent).digest:raise ValueError('Original policy no longer current')
-                    spec,body,proof,comparisons,current_source=await review(conn,settings,proposal)
+                    spec,body,proof,comparisons,current_source,follow_up=await review(conn,settings,proposal)
                     batch=await target_batch(conn,settings,health)
                     # A source/name refresh is not a recovery of an exhausted
                     # unchanged failed calculation on the same observations.
@@ -257,6 +275,7 @@ async def one(guard,settings):
                         'configuration':spec.model_dump(),'config_hash':spec.digest,'source_hash':submitted['source_hash'],
                         'evidence_windows':tools.json_value(submitted['evidence_windows']),
                         'grounded_hypothesis':body,'original_improvement_evidence':proof,'signal_comparisons':comparisons,
+                        'follow_up_review':follow_up,
                         'signal_review':'original_development_only' if comparisons else 'no_observed_candidate_signal_conservative_lineage',
                         'incremental_prediction':value['incremental_prediction'],'unresolved_question':value['unresolved_question'],
                         'fallback_other_purpose':value['purpose']!=order['preferred_purpose']}

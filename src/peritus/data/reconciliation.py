@@ -12,6 +12,7 @@ from peritus.data.rpc import ReadOnlyRPC,RPCBudgetExceeded
 from peritus.data.segments import Segments,register
 from peritus.data.solana import Decoder,PUMP,DecodeError
 from peritus.data.verification import project_chain
+from peritus.data.receipts import retained_chain
 from peritus.operations.records import issue,resolve,status
 
 GLOBAL=str(Pubkey.find_program_address([b'global'],Pubkey.from_string(PUMP))[0])
@@ -87,15 +88,26 @@ async def reconcile_once(settings,pool,rpc,segments,decoder):
         state['pending']=[s for s in signatures if s.get('err') is None and
             (s.get('blockTime') is None or s['blockTime']>=floor.timestamp())]
         if signatures:state['before']=signatures[-1]['signature']
-    transactions=[];budget_error=None
-    for entry in state.get('pending',[])[:p['reconciliation_transactions_per_poll']]:
-        try:
-            tx=await rpc.call('getTransaction',[entry['signature'],{'encoding':'json',
-                'commitment':'finalized','maxSupportedTransactionVersion':1}])
-        except RPCBudgetExceeded as exc:
-            if not transactions:raise
-            budget_error=exc;break
-        transactions.append({'signature':entry['signature'],'transaction':tx})
+    # Reuse changes I/O only: cached and fetched transactions share the same
+    # original per-poll work bound, in the original chronological queue order.
+    pending=state.get('pending',[])[:min(p['reconciliation_page_size'],p['reconciliation_transactions_per_poll'])]
+    cached,cache_refusals=await retained_chain(pool,settings.data_dir,[e['signature'] for e in pending])
+    transactions=[];budget_error=None;fetched=0;reused=0
+    for entry in pending:
+        signature=entry['signature'];original=cached.get(signature)
+        if original is None:
+            if fetched>=p['reconciliation_transactions_per_poll']:break
+            try:
+                tx=await rpc.call('getTransaction',[signature,{'encoding':'json',
+                    'commitment':'finalized','maxSupportedTransactionVersion':1}])
+            except RPCBudgetExceeded as exc:
+                if not transactions:raise
+                budget_error=exc;break
+            fetched+=1
+        else:
+            tx=original['transaction'];reused+=1
+        transactions.append({'signature':signature,'transaction':tx,
+            **({'reused_from':{k:v for k,v in original.items() if k!='transaction'}} if original else {})})
         if tx is None:state['unavailable']=state.get('unavailable',0)+1
     state['pending']=state.get('pending',[])[len(transactions):]
     completed=not state['pending'] and state.get('boundary',False)
@@ -105,7 +117,8 @@ async def reconcile_once(settings,pool,rpc,segments,decoder):
         for key in ('before','target_head','boundary'):state.pop(key,None)
     payload={'authority':authority,'global':global_state,'transactions':transactions,
         'cursor':cursor,'after':state,'completed':completed,'floor':floor.isoformat(),'ceiling':ceiling,
-        'signature_page':signatures,'history_options':options}
+        'signature_page':signatures,'history_options':options,
+        'receipt_reuse':{'reused':reused,'fetched':fetched,'refusals':cache_refusals}}
     segments.append(payload,datetime.now(timezone.utc))
     await register(pool,settings.data_dir,segments.seal(),decoder)
     async with pool.connection() as conn:
@@ -118,7 +131,8 @@ async def reconcile_once(settings,pool,rpc,segments,decoder):
     await status(pool,'discovery_reconciliation','observing',
         'Bounded finalized migration history is being reconciled. Missed minute states are not reconstructed.',
         {'pending_receipts':len(state['pending']),'history_page_complete':completed,
-         'unavailable':progress.get('unavailable',0),'unproved':progress.get('unproved',0)})
+         'unavailable':progress.get('unavailable',0),'unproved':progress.get('unproved',0),
+         'receipt_reuse':payload['receipt_reuse']})
     if budget_error:raise budget_error
 
 

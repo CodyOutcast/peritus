@@ -21,7 +21,7 @@ def future_window(after,days):
 
 
 def windows(values,hours=None):
-    if not isinstance(values,list) or not 1<=len(values)<=2:raise ValueError('One or two evidence intervals required')
+    if not isinstance(values,list) or not 1<=len(values)<=15:raise ValueError('One to fifteen evidence intervals required')
     result=[]
     for item in values:
         if set(item)!={'begins_at','ends_at'}:raise ValueError('Unknown interval field')

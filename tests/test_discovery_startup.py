@@ -88,13 +88,13 @@ async def test_collection_only_delayed_enable_grounded_graph_quota_crash_recover
             assert len(posts)==2
             idea=uuid.uuid5(registry.NAMESPACE,registry.load_idea(settings.config_file.parent).digest)
             conclusion=await graph.Runtime(ToolStub(pool,settings),None,guard,settings).record({
-                'task_id':str(task),'idea_id':str(idea),'step':2,'reason':'labeled_named_gap_quota_rehearsal'})
+                'task_id':str(task),'idea_id':str(idea),'step':2,'reason':'labeled_named_gap_quota_rehearsal','context':{}})
             await guard.execute("UPDATE research_graph_task SET state='completed',result=%s WHERE id=%s",
                 (Jsonb({'scope':'untrusted_research_task','note_id':conclusion['note_id'],
                     'trading_authorized':False,'qualification_eligible':False}),str(task)))
 
-        # The real checkpointed graph first produces the original grounded
-        # card, then resumes useful work from that card in a separate task.
+        # The current graph grounds and admits the original card within the
+        # same bounded task, retaining its automatic exact-card retrieval.
         tool_client=ToolStub(pool,settings);model=ModelStub([{'action':'read_research_memory','query':'momentum provider'}])
         first=await graph.step(settings,tools=tool_client,inference=model)
         original_card=card(idea,origin='external_claim',source_ids=[source_id],
@@ -102,16 +102,13 @@ async def test_collection_only_delayed_enable_grounded_graph_quota_crash_recover
             prediction='Recent losers should outperform at a fixed fifteen-minute horizon after the original modeled SOL costs.',direction='negative')
         model.requests.append({'action':'propose_hypothesis','memory_call_id':str(uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')),'card':original_card})
         await graph.step(settings,tools=tool_client,inference=model)
-        assert (await graph.step(settings,tools=tool_client,inference=model))['state']=='completed'
         async with pool.connection() as conn:
             note=(await (await conn.execute("SELECT id FROM research_note WHERE kind='hypothesis_card'")).fetchone())['id']
-        second=await graph.step(settings,tools=tool_client,inference=ModelStub([{'action':'read_research_memory','query':'momentum provider'}]))
-        assert second['state']=='active' and second['task_id']!=first['task_id']
-        next_model=ModelStub([experiment_request(note,uuid.uuid5(uuid.UUID(second['task_id']),'tool/0'),analysis='replay_stability',
-            parameters={'feature':'price_reversal','lookback_minutes':15,'horizon_minutes':15,'top_n':3})])
-        await graph.step(settings,tools=tool_client,inference=next_model)
-        assert (await graph.step(settings,tools=tool_client,inference=next_model))['state']=='completed'
-        assert (await graph.step(settings,tools=Forbidden(),inference=Forbidden()))['reason']=='pending_experiments_require_serial_worker'
+        model.requests.append(experiment_request(note,uuid.uuid5(uuid.UUID(first['task_id']),'new-card-memory/1'),analysis='replay_stability',
+            parameters={'feature':'price_reversal','lookback_minutes':15,'horizon_minutes':15,'top_n':3}))
+        completed=await graph.step(settings,tools=tool_client,inference=model)
+        assert completed['state']=='waiting' and completed['decisions']==3,completed
+        assert (await graph.step(settings,tools=tool_client,inference=Forbidden()))['reason']=='serial_admission_pending'
 
     monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
     monkeypatch.setattr(boundary,'check',lambda _:{'state':'passed'})
@@ -122,7 +119,8 @@ async def test_collection_only_delayed_enable_grounded_graph_quota_crash_recover
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         original_job=conn.execute('SELECT * FROM research_run_job').fetchone()
         original_receipts=conn.execute("SELECT * FROM research_tool_call WHERE action IN ('admit_experiment','freeze_experiment_plan','bind_experiment_plan') ORDER BY id").fetchall()
-        assert original_job['attempt']==1 and len(original_receipts)==3
+        # The first interruption occurs before packet preparation/freezing.
+        assert original_job['attempt']==1 and [r['action'] for r in original_receipts]==['admit_experiment']
         assert conn.execute('SELECT count(*) AS n FROM strategy_trial').fetchone()['n']==5
     assert client.post('/research-control',data=form(client,'pause'),follow_redirects=False).status_code==303
     assert (await jobs.work(settings,scheduled=True))['state']=='waiting'
@@ -131,8 +129,14 @@ async def test_collection_only_delayed_enable_grounded_graph_quota_crash_recover
     assert (await run.operator_research(settings,'replay',336))['reason']=='original_job_first'
     result=await jobs.work(settings,scheduled=True)
     assert result['state']=='completed' and result['outcome']=='insufficient_evidence'
+    async with make_pool(settings.database_dsn) as pool:
+        await graph.step(settings,tools=ToolStub(pool,settings),inference=Forbidden())
+        completed=await graph.step(settings,tools=ToolStub(pool,settings),inference=Forbidden())
+        assert completed['state']=='completed' and completed['reason']=='proposal_admitted' and completed['decisions']==3,completed
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
-        assert conn.execute("SELECT * FROM research_tool_call WHERE action IN ('admit_experiment','freeze_experiment_plan','bind_experiment_plan') ORDER BY id").fetchall()==original_receipts
+        receipts=conn.execute("SELECT * FROM research_tool_call WHERE action IN ('admit_experiment','freeze_experiment_plan','bind_experiment_plan') ORDER BY id").fetchall()
+        assert {r['action'] for r in receipts}=={'admit_experiment','freeze_experiment_plan','bind_experiment_plan'}
+        assert [r for r in receipts if r['action']=='admit_experiment']==original_receipts
         assert conn.execute('SELECT attempt FROM research_run_job').fetchone()['attempt']==2
 
     # A measured sparse/zero-result development report does not manufacture a

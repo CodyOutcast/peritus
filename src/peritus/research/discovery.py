@@ -125,6 +125,9 @@ async def propose(conn,settings,call_id,request,graph_task_id):
             'hypothesis_card_id':str(note['id']),'research_plan':plan,'calculation_hash':calculation,
             'configuration':spec.model_dump(),'config_hash':spec.digest,'engineering_hash':source,
             'experiment_admission':False,'qualification_eligible':False,**preflight}
+    follow_up=learning.follow_up(await learning.related(conn,spec),body,request,calculation)
+    plan['follow_up_review']=follow_up
+    blockers.extend(follow_up['blockers'])
     if request.purpose=='improvement':
         if not card['development_run_ids']:blockers.append('repeatable_after_cost_development_missing')
         else:
@@ -167,7 +170,7 @@ async def propose(conn,settings,call_id,request,graph_task_id):
     key=digest({'calculation_hash':calculation,'engineering_hash':source,'development_hint':hint})
     state='blocked_evidence' if blockers else 'proposed_untested' if health.get('data',{}).get('development_data_ready') is True else 'waiting_data'
     fingerprint=digest({'evidence':body['evidence'],'blockers':sorted(set(blockers)),
-        'has_incremental_prediction':bool(request.incremental_prediction.strip()),'purpose':request.purpose})
+        'incremental_prediction':request.incremental_prediction,'follow_up_review':follow_up,'purpose':request.purpose})
     await conn.execute('SELECT pg_advisory_xact_lock(71933508)')
     previous=await (await conn.execute("""SELECT id,result FROM research_tool_call WHERE action='propose_experiment'
         AND result->'data'->>'opportunity_key'=%s AND result->'data'->>'proposal_id'=id::text

@@ -28,6 +28,8 @@ async def collect(settings=None):
     segments = Segments(settings.data_dir, policy["segment_max_bytes"])
     backoff = 1
     gap_id = None
+    discovery_failures = 0
+    disconnected_at = None
     background_tasks = []
 
     def check_background():
@@ -98,8 +100,11 @@ async def collect(settings=None):
                             async with pool.connection() as conn:
                                 await conn.execute("UPDATE coverage_gap SET ended_at=now() WHERE id=%s", (gap_id,))
                             gap_id = None
+                        discovery_failures = 0
+                        disconnected_at = None
                         await resolve(pool, "discovery_connection")
-                        await status(pool, "collector", "observing", "Free migration discovery connected. Canonical verification and minute snapshots run without a paid trade stream.")
+                        await status(pool, "collector", "observing", "Free migration discovery connected. Canonical verification and minute snapshots run without a paid trade stream.",
+                            {'discovery_connected':True,'consecutive_failures':0})
                         backoff = 1
                         last_roll = last_heartbeat = time.monotonic()
                         while True:
@@ -121,7 +126,8 @@ async def collect(settings=None):
                             if elapsed-last_heartbeat >= 20:
                                 await guard.execute("SELECT 1")
                                 await guard.commit()
-                                await status(pool, "collector", "observing", "Discovery, chain verification and minute snapshots are supervised. Transaction-level factors are outside the snapshot dataset.")
+                                await status(pool, "collector", "observing", "Discovery, chain verification and minute snapshots are supervised. Transaction-level factors are outside the snapshot dataset.",
+                                    {'discovery_connected':True,'consecutive_failures':0})
                                 if shutil.disk_usage(settings.data_dir).free < policy["local_disk_floor_bytes"]:
                                     raise OSError("Storage admission floor reached")
                                 last_heartbeat = elapsed
@@ -133,14 +139,20 @@ async def collect(settings=None):
                 except Exception as exc:
                     logger.warning("discovery_retry type=%s", type(exc).__name__)
                     await seal()
+                    discovery_failures += 1
+                    if disconnected_at is None:disconnected_at = datetime.now(timezone.utc).isoformat()
+                    retry_seconds = backoff + random.random()
                     await issue(pool, "discovery_connection", "Discovery stream interrupted", "Collector is reconnecting with backoff. The gap remains unrecovered until on-chain backfill is implemented.")
-                    await status(pool, "collector", "degraded", "Disconnected; waiting for bounded reconnect. Missing observations remain a coverage gap.")
+                    await status(pool, "collector", "degraded", "Disconnected; waiting for bounded reconnect. Missing observations remain a coverage gap.",
+                        {'discovery_connected':False,'consecutive_failures':discovery_failures,
+                         'disconnected_at':disconnected_at,'last_error_type':type(exc).__name__,
+                         'retry_seconds':retry_seconds})
                     if gap_id is None:
                         async with pool.connection() as conn:
                             row = await (await conn.execute("""INSERT INTO coverage_gap(source,started_at,reason)
                                 VALUES('pumpportal',now(),'stream_disconnect; backfill required') RETURNING id""")).fetchone()
                             gap_id = row["id"]
-                    await asyncio.sleep(backoff + random.random())
+                    await asyncio.sleep(retry_seconds)
                     backoff = min(backoff*2, 60)
     finally:
         for task in background_tasks:task.cancel()

@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **21 November 2026**. Product rules/workflow:
+Updated **24 November 2026**. Product rules/workflow:
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -8,14 +8,47 @@ review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
 
-The 21 November backtest-efficiency and bounded-continuation repairs are deployed with all **119 additive
-migrations**. Current source is
-`52e9031fa4aac162030d34153544a5ab5fea2c5088c258603bb187c0f3f790ed`,
-approved at revision 106 and authenticated enablement recorded at revision 107.
-The rolling exploratory policy accepts the latest eligible fourteen UTC dates
-within 28 days, all 1440 native snapshot minutes/day and at least 99% discovery
-coverage, preserving original gaps, native/archive checks and financial gates.
-The current scope covers 6–19 November. Strict accepted history is unchanged.
+All **120 additive migrations** are deployed. Current source is
+`d919c9c635ac418febbc35bbbcbd2803c842451837e2ded42f3f6e4089faa11d`,
+approved at revision 119 and authenticated research enablement recorded at 120.
+The latest scoped maintenance projects original book-level financial and sample
+facts into compact lessons without changing immutable digests or verdicts. Nearby
+failed/insufficient follow-ups must bind a relevant retrieved development_run_id
+in the original grounded card and supply an incremental_prediction of at least
+60 characters explaining the unresolved contrast/limitation and new information.
+This records a rationale; it does not prove scientific merit or grant financial
+acceptance. The trusted serial admission rechecks newly published originals before
+any reservation. Exact calculation reuse and all original scope/attempt gates
+remain. read_research_memory with query equal to a run UUID retrieves that exact
+public original and its related idea, even after newer reports fill the recent menu.
+Independent invention still receives neutral inputs/traits without prior recipes
+or performance. No extra inference calls, previews, quotas, trial resets, migrations
+or production grants were added. All 293 distinct final checks and an actual
+fresh verified-backup restore passed. [Current evidence and rollback](local_work/research-slot-efficiency-20261124/handoff.json).
+
+The preceding 24 November rollout implements the operator's audited-day replacement request:
+select the latest 14 eligible completed UTC days within the existing 28-day audit
+horizon, keeping each excluded date/reason and the exact separate intervals.
+All 1,440 snapshot minutes/day, original native audits, verified archives, one
+capture policy and at least 99% discovery connection coverage per selected day
+remain required. Never select dates by strategy performance or fill missing states.
+
+Frozen batch/round records bind the actual intervals; history and feature clocks
+are never compressed. Pending outcomes or unresolved inventory at an excluded
+boundary refuse the replay. Segmented development is exploratory only and cannot
+advance to validation/calibration/shadow or funded use. The ordinary continuous
+qualification path and financial gates remain. A next round must advance its first
+date by seven days and contain at least seven genuinely new good days after the
+previous round's true end; ten shared counted configurations and original family
+limits remain. Recovery does not rewrite a frozen selection or reset a trial.
+
+All 321 distinct checks and an actual fresh verified-backup restore passed. All
+original evidence/learning, original migration bytes and the native auditor were
+preserved; the collector process was retained. [Audited-day rollout evidence and rollback](local_work/good-day-research-20261123/handoff.json).
+The preceding retained-receipt/reconnect maintenance remains deployed, with its
+original eight-transaction poll limit and provider allowances. Its historical
+[handoff](local_work/collection-smoothness-20261123/handoff.json) retains the 313-check
+verification and original rollback. Collection defaults remain unchanged.
 
 Independent invention sees all twelve reviewed calculation types, complete costs
 and canonical input names. The historical primary thesis is absent from creation.
@@ -94,7 +127,7 @@ is not a scoped collection/research repair procedure.
 | Optional baseline factor-screen timer | Disabled |
 | Research scheduler/job timers and model/tool brokers | Supervised after deliberate enablement; each admission still needs fresh source/data/health/resources/budget evidence |
 | Signer, executor, funded dashboard delegate | Unprovisioned/off |
-| Control | Reviewed research enabled at revision107; execution disabled, authorized capital 0 |
+| Control | Reviewed research enabled at revision114; execution disabled, authorized capital 0 |
 
 A service success is not data acceptance. Historical discovery gaps and unproved
 receipts remain visible even when current collection works. Missing/stale checks
@@ -164,6 +197,35 @@ Never print `.env`, `/etc/peritus/*.env`, authenticated provider URLs or wallet
 material. A stopped oneshot with `Result=success` is normal. Optional webhook/
 heartbeat destinations are not collection prerequisites; funded protection has
 separate requirements.
+
+`chain_verifier.details` separates `fetch_queue`, `retained_unverified`,
+`exhausted_without_receipt` and `missing_feed_signature`; the original total and
+warnings remain. A zero fetch queue does not accept retained failed receipts.
+`discovery_reconciliation.details.receipt_reuse` records reused/fetched counts
+and optional-cache refusals. Reads use the existing cache fence, exact registered
+hashes, signature/provenance checks and a two-MiB aggregate decoded-byte bound.
+Missing, pruned, corrupt or oversized originals use the existing bounded RPC
+path; no hydration or attempt reset is implied. `collector.details` records safe
+failure types, consecutive failures, disconnect time and bounded retry delay.
+
+At the 24 November handoff the current round remains 10/10. The audited-day
+readiness projection selects 8–19 and 21–22 November UTC. It excludes the material
+20 November loss inside that span; the later 23 November discovery outage also
+keeps that date ineligible. This supplies two genuinely new good days after the
+old 6–19 November round; source maintenance creates no new allowance. If
+24–28 November pass their audits, 13–19 plus 21–22 and 24–28 November can support
+the next round after 29 November 00:00 UTC (08:00 Shanghai), subject
+to settled evidence, verified archives, current source and all remaining gates.
+This replaces the old 5 December earliest contiguous-window forecast for
+exploration; it is conditional and does not promise a strategy qualification.
+
+The policy is in `config/research/good_day_policy.json`; the original rolling
+and fixed exception readers remain. The dashboard shows excluded dates and labels
+segmented data exploratory. Historical raw discovery/receipt warnings stay visible.
+Source-only maintenance continues to wait on already processed exhausted facts.
+A rollback to pre-change source preserves migration120 and needs renewed source
+approval plus authenticated enablement. Its checked rollback script refuses if a
+segmented batch has since been committed; use reviewed forward recovery then.
 
 ## Collection recovery and storage
 
@@ -417,12 +479,13 @@ Enough elapsed data never starts research. For a fresh/repaired deployment, or
 later reapproval, follow the sequence below. The recorded 12 November startup
 already completed it; do not run these as an unrequested restart/re-enable.
 
-1. Establish fourteen complete usable audited UTC development days, original
+1. Establish fourteen usable audited UTC development days, original
    provenance/archives, one capture policy and sufficient restored-input capacity.
-   Only the exact 28 October–11 November historical exception permits exploration
-   despite discovery gaps; ordinary `accepted_dates`, untouched periods, native
-   minutes/audits and financial qualification remain unchanged. Future dates have
-   no waiver.
+   The current approved rolling exploratory policy requires all 1440 snapshot
+   minutes/day and at least 99% discovery connection coverage. Its eligible dates
+   are separate from strict `accepted_dates`; untouched periods, native proofs and
+   financial qualification remain unchanged. Historical exact-window exceptions
+   do not authorize a new waiver.
 2. Prepare the exact compatible reviewed runtime, schema, grants, locked dependencies,
    private filesystem identities and services. Keep funded services/delegate/capital
    off. Preserve verified backup, source and rollback bytes; use a scoped rollout.

@@ -1,0 +1,12 @@
+{
+  "version": "audited_good_days_v3",
+  "authorized_on": "2026-11-23",
+  "lookback_days": 28,
+  "required_days": 14,
+  "maximum_discovery_gap_seconds_per_day": 864,
+  "required_snapshot_minutes": 1440,
+  "scope": "exploratory_observed_cohort",
+  "qualification_eligible": false,
+  "trading_authorized": false,
+  "operator_decision": "On 23 November the operator authorized skipping unusable development days and replacing them with audited days before or after the gap. Select the latest fourteen eligible UTC days within the existing 28-day lookback by data quality only. Preserve real timestamps, excluded dates, all original gaps, seven genuinely new days before another round, ten shared configurations, and strict future qualification."
+}

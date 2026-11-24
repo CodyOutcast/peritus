@@ -327,3 +327,15 @@ REVOKE ALL ON FUNCTION execution_target_valid(public.execution_target),guard_exe
  FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 REVOKE ALL ON FUNCTION guard_jupiter_operation(),guard_jupiter_intent_binding()
  FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+-- Quality-only development interval validation exposes no original/private data.
+REVOKE ALL ON FUNCTION research_development_windows_valid(jsonb,timestamptz,timestamptz),
+ research_good_day_dates_valid(jsonb,timestamptz,timestamptz),research_good_day_scope_valid(jsonb),
+ guard_good_day_batch(),guard_good_day_qualification()
+ FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+GRANT EXECUTE ON FUNCTION research_development_windows_valid(jsonb,timestamptz,timestamptz) TO peritus_evaluator;
+REVOKE ALL ON FUNCTION research_good_day_guards_intact()
+ FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+-- The existing public round guard is invoker-security, so grant its boolean
+-- dependency to the same metadata readers; this supplies no admission authority.
+GRANT EXECUTE ON FUNCTION research_good_day_guards_intact()
+ TO peritus_evaluator,peritus_model,peritus_agent,peritus_research,peritus_lab,peritus_collector,peritus_check;

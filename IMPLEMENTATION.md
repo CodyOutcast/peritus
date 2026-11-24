@@ -1,6 +1,6 @@
 # Implementation status and verification
 
-Last recorded handoff: **21 November 2026**. This is dated evidence, not a live
+Last recorded handoff: **24 November 2026**. This is dated evidence, not a live
 health check. [RUNBOOK.md](RUNBOOK.md) owns current inspection/recovery procedures;
 [framework.md](framework.md) owns product rules and
 [CONTRACTS.md](CONTRACTS.md) owns implementation contracts.
@@ -16,6 +16,143 @@ input auditing limited productive throughput. The scoped repair is deployed;
 [its historical handoff](local_work/research-maintenance-20261120-evening/HANDOFF.md) owns exact
 source, controls, tests, backup/restore, rollback and timestamped live evidence.
 No historical evidence, trial ledger, quotas or financial gates were reset.
+
+## Research slot efficiency — 24 November
+
+The operator-requested review found nine completed negative development simulations
+and one exhausted technical job in the latest ten-slot round. Five completed tests
+traded on only one UTC day. Original coverage limitations made every completed
+result insufficient evidence; they do not erase the observed losses or establish
+a blanket mechanism verdict. [Original review](local_work/round-use-review-20261124/review.json).
+
+Scoped source `d919c9c635ac418febbc35bbbcbd2803c842451837e2ded42f3f6e4089faa11d`
+is approved at revision 119 and authenticated research enablement 120. Planning
+lessons now expose each original book's identity, modeled account P&L, SQN, exact
+drawdown fraction, trade/mint counts and active UTC trade days. Missing/nonfinite
+numbers stay unknown; drawdown reaching 40% is distinct from proof of an entry
+latch. Both compact prompt paths retain these facts and original insufficiency.
+
+Targeted lookup retains up to three original public lessons for the same reviewed
+primitive/component set and input/protocol. A nearby failed/insufficient calculation
+requires an original development_run_id and a 60-character-or-longer explanation
+of new information before proposal queueing and at trusted serial admission.
+This is an auditable documentation gate, not automatic scientific approval or a
+new semantic family. Exact reuse and genuine new-observation gates remain original.
+Exact run-UUID memory lookup keeps a required older result retrievable after churn.
+No recipes/returns enter independent invention. No additional model calls, signal
+previews, provider allowances, production grants, migrations or trial resets.
+
+All **293 distinct final checks** passed, including actual SQL/role boundaries,
+publication between proposal and serial review, exact reuse, immutable learning,
+independent drafts, prompt size, original source controls, segmented good days and
+calendar gates. Initial fixtures were corrected to cite originals and to apply
+schema usage with the evaluator grants; final results supersede preserved failure
+logs. A fresh remotely verified backup was actually restored into locked
+`peritus_test` in 144.0 seconds. All 22 original table
+identities, all 120 migration rows/bytes, learning and daily evidence stayed exact.
+A read-only projection of all nine current-round originals confirms losses, negative
+SQNs and drawdown thresholds remain visible without changing their verdicts.
+
+The collector process was retained. Five post-rollout live samples and normal
+scheduler cycles show 60/60 recent snapshot minutes, zero overdue archives, 318
+model requests, 20 historical round reservations, 62 graph tasks and no active jobs.
+The unchanged round remains 10/10; waiting for genuinely new good days is intended.
+The known historical verification/discovery warnings remain visible; scoped research
+health is healthy. Trading remains disabled at zero capital. [Handoff and exact
+rollback](local_work/research-slot-efficiency-20261124/handoff.json) owns the original receipts and timestamps.
+
+## Audited-day research replacement — 24 November
+
+The operator's 23 November request is deployed as source
+`8cd6cb9bc3d18f228eee7b073e54bfc1c9d08cd164d1deb638a8a66f4549a17e`,
+approved at revision 116 and authenticated enablement 117. Additive migration120
+binds exact selected intervals to new exploratory batches/rounds while preserving
+all original columns, migration bytes, trials, results, learning, controls and the
+native auditor. The existing collector process was retained. No paid engineering
+provider requests or live trials were made; trading stays disabled at zero capital.
+
+The latest 14 quality-eligible completed UTC days within 28 days may skip unusable
+dates. All selected days retain the same native/snapshot/archive/discovery quality
+requirements and capture policy. Excluded dates/reasons and true wall clocks stay
+explicit; strategy outcomes cannot affect selection. New rounds need the original
+seven-day first-date step plus seven actually new eligible days after the previous
+true end. The existing ten-configuration/family limits remain permanent.
+Lookbacks reset at excluded boundaries; unresolved labels or inventory refuse
+cross-boundary execution. Segmented development cannot qualify for future stages;
+continuous qualification and all original financial gates remain.
+
+**321 distinct checks passed** across quality selection, malformed/unknown data,
+real role grants, SQL admission and shared limits, actual segmented job freezing,
+network-free compute/publication/recovery, continuous calendar compatibility,
+source readers, controls, graph quiet waits, data catalogs and engine regressions.
+The fresh remote-verified production backup was actually restored into locked
+`peritus_test`, upgraded to120 and checked for invariance of 22 original tables,
+original learning and daily capture facts. The restored original data independently
+selected 8–19 plus 21–22 November, preserving the excluded 20 November loss;
+the later 23 November outage also makes that completed day ineligible.
+Original failed fixture runs remain recorded: a test used the wrong numeric-gate
+field; the first restore verification used the generic five-second pool timeout.
+The corrected check and production-matching read timeout passed. The restored-data
+projection was separately rerun with the staged module path enforced, rather than
+the installed historical Python package; its source identity and SQL gate matched. A portable test's
+missing historical artifact was rerun against the retained original and passed.
+
+The existing 6–19 November round stays 10/10. Two new eligible days are currently
+available; if 24–28 November pass, the next round can use 13–19 plus 21–22 and
+24–28 November after 29 November 08:00 Shanghai, subject to all gates. The original
+raw historical warnings remain visible. Source, backup/restore, exact rollback,
+verification and live receipts are in [the handoff](local_work/good-day-research-20261123/handoff.json); rollback bytes are in
+`/opt/peritus/recovery/good-day-research-20261124/`.
+
+## Collection and quiet research maintenance — 23 November
+
+Installed source is
+`b2c940c2927c44795238a287f1e168d29120e8efc932fed1138935a150e4d131`,
+approved at revision 113 and authenticated research enablement 114. All 119
+migrations and the original native auditor remain unchanged. Exact registered
+local chain receipts can replace redundant reconciliation downloads, with
+retained provenance, cache fencing, bounded decoding and unchanged total
+eight-transaction/poll and provider allowances. A strict live poll reused two
+receipts and fetched three; the next ordinary poll reused six of eight and fetched
+two. Scheduled pressure retention reclaimed 256586503 bytes from 1000 verified
+age-eligible files with the original eight-day minimum and ten-GiB floor.
+Connection diagnostics expose safe exception types
+and backoff; verification status separates actual fetch work from retained review
+and exhausted receipts. No decoder scope or historical verdict was relaxed.
+
+Offline checksum review found no newly verifiable canonical graduation among
+2723 locally available failed cases: 1379 missing authenticated creation
+proofs, 1144 unsupported quote assets, and 200 mismatched feed migrations. The
+exact timestamped classification retains its original counts; archived and
+unregistered receipts remain unavailable to that local review. Current fetch
+work was zero despite roughly 6700 total provisional records. Complete minute
+capture does not imply complete discovery or financial acceptance.
+
+The normal scheduler initially started one source-only planner turn on exhausted
+unchanged facts. It completed normally with three model requests costing recorded
+USD 0.002318484 and no new trial. The final deterministic guard prevents that
+rearming before tools/model I/O, while preserving active original work, genuine
+new evidence and eligible next windows. The old turn, drafts, requests and charges
+remain permanent. No paid engineering test was submitted.
+
+All 313 distinct checks passed, including real PostgreSQL permissions,
+cache corruption/bounds, original poll limits, current checkpoint/admission/job
+crash recovery, unchanged-evidence waits and newly eligible work. An obsolete
+startup fixture was aligned with current context and serial admission/freeze
+timing; its original failed runs remain retained. Fresh remotely verified backup
+`peritus-20261123T095355Z-61235aaf4067466982a373370d96c67d.dump` was actually
+restored under the shared lock into `peritus_test`: 119 guards, 22 original tables,
+62 original graph tasks, 318 requests, 20 round reservations, learning and daily
+collection facts were preserved. Production was not restored. The collector
+remained running for the final graph-only rollout. Current operational receipts,
+the two short collection-restart gaps and exact rollback are retained in
+[the maintenance handoff](local_work/collection-smoothness-20261123/handoff.json)
+and `/opt/peritus/recovery/collection-smoothness-20261123/`.
+
+The current round remains 10/10; qualification is zero, execution disabled and
+capital zero. The recorded 20 November discovery outage exceeded seven hours.
+Absent recovery evidence, 5 December is the earliest possible replacement-window
+eligibility date, conditional on complete intervening data and all original gates.
 
 ## Bounded research continuation — 21 November
 
@@ -88,9 +225,9 @@ DB access; a bounded file handoff to the existing monitor preserves that ACL.
 | Area | Last recorded result and practical limit |
 | --- | --- |
 | Local engineering | Collection, deterministic research, bounded discovery, private evaluation, shadow/qualification/release/revalidation and disabled execution/control paths are implemented and tested |
-| Deployment | Reviewed efficiency/rolling-cohort/rank-blend runtime and all 119 additive migrations deployed; full authenticated Overview/Research/Account application present |
+| Deployment | Reviewed efficiency/rolling-cohort/audited-day/rank-blend runtime and all 120 additive migrations deployed; full authenticated Overview/Research/Account application present |
 | Native data | All 21,600 original rounds across 15 UTC dates, 28 October–11 November, passed the current native auditor; every date retains discovery gaps, and complete-history development acceptance remains zero |
-| Research | Source approved at revision 106 and enabled at revision 107; 119 migrations. Rolling near-complete data, twelve calculation types, input reuse and bounded context/reporting repairs deployed. Seven tests completed on 20 November in 8.18–10.88 minutes; the evening test published on attempt 1 in 8.34 minutes and the next task started automatically. Prior round stays 10/10; current round 10/10 after the 21 November publication and automatic next-job admission. Qualification is zero; no counter or budget reset |
+| Research | Source approved at revision 116 and enabled at revision 117; 120 migrations. Audited-day replacement is exploratory only; ten shared slots, seven new days, quiet waits and strict qualification remain. Existing round10/10; no trial reset. Qualification is zero; original counters, history and provider budgets remain |
 | First full replay | Completed on its first attempt with `insufficient_evidence`; published result and three counted configurations remain permanent |
 | Storage | Fifteen-day originals total 35,523,432,506 bytes; deployed cache target 40 GiB, protected minimum eight days, free-disk floor 10 GiB; every job still checks input/copy/output headroom |
 | Search | S3-pro only, two submissions per Shanghai day, maximum depth three; count/depth authorization replaces the search billing-ceiling prerequisite; reported CNY usage and unknown USD cost remain explicit |

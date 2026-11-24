@@ -85,7 +85,7 @@ async def inspect(settings):
                 else:await resolve(pool,'collection_integrity')
                 await resolve(pool,'collection_integrity_task')
                 summary=('Exploratory recent window is eligible under the rolling near-complete discovery policy; original gaps and qualification gates remain.'
-                    if report.get('history_exception',{}).get('version')=='near_complete_discovery_v2' else
+                    if report.get('history_exception',{}).get('version') in ('near_complete_discovery_v2','audited_good_days_v3') else
                     'Exploratory historical window is eligible under the recorded discovery-gap exception; '
                     'research still requires calendar, source and operational admission.' if report.get('history_exception') else
                     'Native integrity and actual UTC coverage audited; research requires separate manual enablement.')

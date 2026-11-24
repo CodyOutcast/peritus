@@ -18,6 +18,10 @@ def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 
 
 async def retrieve(conn,query,limit,*,note_id=None):
+    # A planner can recover the exact original named by a scoped lesson even
+    # after newer unrelated results have filled the bounded recent menu.
+    try:target_run=uuid.UUID(query.strip())
+    except ValueError:target_run=None
     query=registry.normalized(query)
     if not query:raise ValueError('Research memory requires a named question')
     # Text remains literal data. Bound both query terms and each result set;
@@ -29,7 +33,10 @@ async def retrieve(conn,query,limit,*,note_id=None):
       left(mechanism,600) AS mechanism,left(falsifier,400) AS falsifier,created_at
       FROM alpha_idea WHERE title ILIKE ANY(%s) OR mechanism ILIKE ANY(%s)
         OR feature_family ILIKE ANY(%s) OR falsifier ILIKE ANY(%s)
-      ORDER BY created_at DESC,id LIMIT %s''',(patterns,patterns,patterns,patterns,candidates))).fetchall()
+        OR EXISTS(SELECT FROM strategy_variant v JOIN research_run r ON r.variant_id=v.id
+          WHERE v.idea_id=alpha_idea.id AND r.id=%s AND r.state='completed'
+            AND r.kind IN ('factor_screen','portfolio_replay','replay_study'))
+      ORDER BY created_at DESC,id LIMIT %s''',(patterns,patterns,patterns,patterns,target_run,candidates))).fetchall()
     ideas=diverse(ideas,limit,lambda row:row['feature_family'])
     ids=[r['idea_id'] for r in ideas]
     notes=await (await conn.execute('''SELECT n.id AS note_id,n.idea_id,n.variant_id,n.run_id,n.kind,
@@ -49,8 +56,9 @@ async def retrieve(conn,query,limit,*,note_id=None):
       FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id
       JOIN alpha_idea i ON i.id=v.idea_id JOIN research_artifact a ON a.run_id=r.id AND a.name='report.json'
       WHERE r.state='completed' AND r.kind IN ('factor_screen','portfolio_replay','replay_study')
+        AND (%s::uuid IS NULL OR r.id=%s)
         AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
-      ORDER BY row_number() OVER (PARTITION BY v.idea_id ORDER BY r.finished_at DESC,r.id),r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,candidates))).fetchall()
+      ORDER BY row_number() OVER (PARTITION BY v.idea_id ORDER BY r.finished_at DESC,r.id),r.finished_at DESC,r.id LIMIT %s''',(target_run,target_run,ids,patterns,patterns,candidates))).fetchall()
     runs=diverse(runs,limit,lambda row:row['idea_id'])
     failures=await (await conn.execute('''SELECT r.id AS run_id,v.idea_id,r.variant_id,r.batch_id,r.kind,r.state,
       r.config_hash,r.source_hash,r.dataset_hash,left(r.error_type,100) AS error_type,r.finished_at

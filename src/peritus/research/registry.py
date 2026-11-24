@@ -56,15 +56,24 @@ async def register_variant(conn,idea_id,config,config_hash,legacy=False):
     return identity
 
 
-async def create_batch(conn,idea_id,start,policy,now=None,*,calendar_version=None):
+async def create_batch(conn,idea_id,start,policy,now=None,*,calendar_version=None,development_windows=None):
     now=now or datetime.now(timezone.utc);plan=split_plan(start,policy)
     calendar_version=calendar_version or ('prospective_v2' if policy.version=='sol-sqn-v2' else 'fixed_v1')
+    if development_windows is not None:
+        from peritus.research.calendar import windows,serialized
+        assigned=windows(development_windows,336)
+        if assigned[0]['begins_at']!=plan['starts_at']:raise ValueError('Development begins at its first actual selected day')
+        development_windows=serialized(assigned)
+        plan.update(development_end=assigned[-1]['ends_at'],validation_end=assigned[-1]['ends_at']+timedelta(days=7),
+            holdout_end=assigned[-1]['ends_at']+timedelta(days=10))
     await conn.execute('SELECT pg_advisory_xact_lock(71933508)')
     existing=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s AND starts_at=%s',
         (idea_id,plan['starts_at']))).fetchone()
     if existing:
         if existing['policy_hash']!=policy.digest:raise ValueError('Existing batch policy is immutable')
         if existing['calendar_version']!=calendar_version:raise ValueError('Existing batch calendar is immutable')
+        if development_windows is not None and existing.get('development_windows')!=development_windows:
+            raise ValueError('Existing development selection is immutable')
         return existing
     if calendar_version=='fixed_v1' and plan['validation_end']<=now:raise ValueError('New holdout must begin in the future')
     prior=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s ORDER BY starts_at DESC LIMIT 1',(idea_id,))).fetchone()
@@ -74,9 +83,10 @@ async def create_batch(conn,idea_id,start,policy,now=None,*,calendar_version=Non
         AND validation_end<%s AND holdout_end>%s''',(idea_id,plan['holdout_end'],plan['validation_end']))).fetchone()
     if overlap and calendar_version=='fixed_v1':raise ValueError('Holdout overlaps an earlier consumed or reserved batch')
     identity=uuid.uuid5(idea_id,plan['starts_at'].isoformat()+policy.digest)
-    await conn.execute('''INSERT INTO research_batch(id,idea_id,starts_at,development_end,validation_end,holdout_end,policy_hash,policy,calendar_version)
-        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(identity,idea_id,plan['starts_at'],plan['development_end'],
-        plan['validation_end'],plan['holdout_end'],policy.digest,Jsonb(policy.model_dump()),calendar_version))
+    await conn.execute('''INSERT INTO research_batch(id,idea_id,starts_at,development_end,validation_end,holdout_end,policy_hash,policy,calendar_version,development_windows)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(identity,idea_id,plan['starts_at'],plan['development_end'],
+        plan['validation_end'],plan['holdout_end'],policy.digest,Jsonb(policy.model_dump()),calendar_version,
+        Jsonb(development_windows) if development_windows is not None else None))
     return await (await conn.execute('SELECT * FROM research_batch WHERE id=%s',(identity,))).fetchone()
 
 
@@ -129,7 +139,14 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
     else:
         await register_idea(conn,idea)
     if batch is None:
-        batch=await create_batch(conn,idea_id,start,policy,now,calendar_version='prospective_v2' if native_v2 else 'fixed_v1')
+        scope=await (await conn.execute('SELECT development_windows FROM research_batch WHERE starts_at=%s ORDER BY created_at LIMIT 1',(begins,))).fetchone()
+        selected=scope['development_windows'] if scope else None
+        if native_v2 and not scope:
+            ready=await (await conn.execute("SELECT details FROM service_status WHERE name='collection_integrity' AND state='ready' AND updated_at>now()-interval '5 minutes'")).fetchone()
+            if ready and ready['details'].get('development_begins_at')==begins.isoformat():
+                selected=(ready['details'].get('history_exception') or {}).get('evidence_windows')
+        batch=await create_batch(conn,idea_id,start,policy,now,calendar_version='prospective_v2' if native_v2 else 'fixed_v1',
+            development_windows=selected)
     variant=known['id'] if known else await register_variant(conn,idea_id,spec.model_dump(),spec.digest)
     prior=await (await conn.execute('SELECT 1 FROM strategy_trial WHERE batch_id=%s AND variant_id=%s',(batch['id'],variant))).fetchone()
     if not prior:

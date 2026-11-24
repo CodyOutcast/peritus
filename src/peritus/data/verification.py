@@ -133,12 +133,21 @@ async def verify_migrations(settings, pool):
                 async with pool.connection() as conn:
                     counts=await (await conn.execute("""SELECT count(*) FILTER(WHERE verification_state='verified') AS verified,
                         count(*) FILTER(WHERE verification_state='unverified') AS pending,
-                        count(*) FILTER(WHERE verification_state='unverified' AND verification_attempts>=8) AS exhausted FROM market""")).fetchone()
+                        count(*) FILTER(WHERE verification_state='unverified' AND verification_attempts>=8) AS exhausted,
+                        count(*) FILTER(WHERE verification_state='unverified' AND verification_artifact IS NOT NULL) AS retained_unverified,
+                        count(*) FILTER(WHERE verification_state='unverified' AND verification_artifact IS NULL
+                            AND verification_attempts<8 AND migration_signature IS NOT NULL) AS fetch_queue,
+                        count(*) FILTER(WHERE verification_state='unverified' AND verification_artifact IS NULL
+                            AND verification_attempts>=8) AS exhausted_without_receipt,
+                        count(*) FILTER(WHERE verification_state='unverified' AND migration_signature IS NULL) AS missing_feed_signature
+                        FROM market""")).fetchone()
                 await status(pool,"chain_verifier","observing",
-                    f"{counts['verified']} canonical graduations verified; {counts['pending']} provisional. Snapshot admission uses verified pools only.",counts)
+                    f"{counts['verified']} canonical graduations verified; {counts['pending']} provisional "
+                    f"({counts['fetch_queue']} awaiting fetch, {counts['retained_unverified']} retained for review). "
+                    "Snapshot admission uses verified pools only.",counts)
                 if counts["exhausted"]:
                     await issue(pool,"chain_receipts_exhausted","Some receipts could not be verified",
-                        "Inspect retained receipts/decoder version and reset only affected verification attempts after resolving the cause.")
+                        "Review exact retained receipts and decoder support offline. Preserve exhausted attempts; no automatic refetch or reset.")
                 else:
                     await resolve(pool,"chain_receipts_exhausted")
                 await asyncio.sleep(settings.policy["capture"]["verification_poll_seconds"])

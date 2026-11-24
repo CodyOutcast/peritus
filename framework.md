@@ -29,6 +29,12 @@ Read downward: collect and preserve observations, learn through bounded tests,
 qualify on future evidence, then request a separately approved deployment.
 The research loop returns every result to permanent memory. A failed or incomplete
 test preserves its evidence and waits for a justified next step.
+Grounded planning retains original observed losses, SQN, drawdown and active trade
+days alongside coverage limitations. Nearby failed or insufficient follow-ups
+must cite relevant original development evidence and explain their new information
+before reserving another configuration. This documentation check grants no
+scientific approval, new family, qualification or extra allowance. Independent
+invention continues to exclude prior configurations and performance rankings.
 
 ```mermaid
 flowchart TB
@@ -277,6 +283,25 @@ reviewed source approval. Daily measurements and all original gaps remain visibl
 meaning. No missing price, pool or receipt is inferred. A subsequent ten-slot
 round still needs genuinely newer eligible data and at least the existing
 seven-day step; clock passage, source changes and exhaustion cannot reset trials.
+
+**Audited-day replacement, authorized 23 November 2026:** exploratory research
+may use the latest **14 eligible completed UTC days within 28 calendar days**, even
+when they are separated by unusable days. Selection uses native audit, snapshot,
+archive, discovery coverage and capture-policy facts only; strategy returns never
+choose the dates. The per-day requirements above remain. Keep each excluded date
+and reason, the exact real-time intervals and every original gap. Never fabricate
+observations, compress elapsed time or carry feature history, pending labels or
+unresolved inventory across an excluded interval. The frozen batch/round records
+bind the selected intervals permanently; later recovery cannot rewrite them.
+
+`config/research/good_day_policy.json` owns this source-bound exploratory policy.
+A new round still shares at most ten counted configurations, advances its first
+date by at least seven days and includes at least **seven actually new eligible
+days after the previous round's true end**. Existing rounds keep their original
+allowance and dates. Segmented development cannot qualify for validation,
+calibration, shadow or funded activation; the continuous qualification path and
+all financial gates remain. If fewer than fourteen suitable days exist within
+the lookback, research waits while independent collection continues.
 
 ## 5. Evidence ownership and reproducibility
 

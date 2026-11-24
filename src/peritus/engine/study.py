@@ -286,6 +286,9 @@ def evaluate(rounds,spec,emit):
             if last is not None and now<=last:raise ValueError('Research input is not chronological')
             current=round_window(raw)
             if last is not None and current!=segment:
+                if current and segment and current[0]>segment[1] and any(
+                    group['book'].positions or group['book'].entries for group in groups.values()):
+                    raise ValueError('Unresolved inventory cannot cross excluded development dates')
                 for history in histories.values():history.clear()
                 for group in groups.values():
                     book=group['book'];book.counts['unresolved_evidence_boundary']+=int(bool(book.positions or book.entries))

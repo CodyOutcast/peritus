@@ -175,7 +175,7 @@ async def test_substantial_redundancy_requires_an_incremental_question_for_the_a
         assert refined['data']['state']=='waiting_data'
         # A different outcome horizon retains the same causal score definition;
         # it is not falsely treated as an unmeasured new signal.
-        next_note,next_retrieval=await original_card(pool,settings,horizon_minutes=20)
+        next_note,next_retrieval=await original_card(pool,settings,horizon_minutes=20,development_run_ids=[str(identity)])
         next_parameters=parameters|{'horizon_minutes':20}
         next_payload=request(next_note,next_retrieval,parameters=next_parameters,comparison_call_id=str(comparison),
             incremental_prediction='At the new horizon, distinguish the original conditional effect after the same frozen costs.')

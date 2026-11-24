@@ -275,6 +275,8 @@ def evaluate(rounds,spec,emit):
         if last_time is not None and now<=last_time:raise ValueError('Research input is not chronological')
         current=round_window(raw)
         if last_time is not None and current!=segment:
+            if current and segment and current[0]>segment[1] and pending:
+                raise ValueError('Unresolved labels cannot cross excluded development dates')
             history.clear();next_decision=None
         segment=current
         last_time=now;history.append(row)

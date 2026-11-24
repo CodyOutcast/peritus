@@ -4,6 +4,7 @@ No signal previews, model calls, new scheduler or allowance. The immutable task
 manifest and experiment receipt retain every plan version and its original facts.
 """
 import hashlib
+from decimal import Decimal, InvalidOperation
 
 from peritus.research.files import canonical
 
@@ -23,12 +24,47 @@ QUESTIONS={
 }
 
 
+def finite(value):
+    if isinstance(value,bool) or not isinstance(value,(str,int,float,Decimal)):return None
+    try:result=Decimal(str(value))
+    except InvalidOperation:return None
+    return result if result.is_finite() else None
+
+
+def diagnostics(value):
+    """Project original book facts, keeping financial observations separate from coverage.
+
+    A large drawdown does not prove that the original entry latch fired. Missing
+    metrics stay unknown; reference books never supply the candidate's result.
+    """
+    books={}
+    for role,book in sorted((value.get('books') or {}).items())[:4]:
+        metrics=book.get('metrics') or {};stats=metrics.get('trade_statistics') or {}
+        pnl=finite(metrics.get('modeled_net_pnl_account'));sqn=finite(stats.get('sqn'))
+        fraction=metrics.get('maximum_drawdown_fraction') or {}
+        loss=finite(fraction.get('loss_units'));peak=finite(fraction.get('peak_units'))
+        large_drawdown=loss*5>=peak*2 if loss is not None and peak is not None and peak>0 and loss>=0 else None
+        books[role]={
+            'variant_id':book.get('variant_id'),'config_hash':book.get('config_hash'),
+            'account_currency':metrics.get('account_currency'),
+            'modeled_net_pnl_account':str(pnl) if pnl is not None else None,
+            'sqn':str(sqn) if sqn is not None else None,
+            'round_trips':(metrics.get('counts') or {}).get('round_trips'),
+            'mints':stats.get('mints'),'utc_trade_days':stats.get('utc_trade_days'),
+            'maximum_drawdown_fraction':fraction,
+            'negative_observed_pnl':pnl<0 if pnl is not None else None,
+            'negative_observed_sqn':sqn<0 if sqn is not None else None,
+            'drawdown_at_least_40_percent':large_drawdown}
+    return {'books':books,'scope':'Original tested books and dataset only; modeled results, no mechanism verdict or qualification.'}
+
+
 def lesson(value):
     """Compact facts; never convert insufficient support into alpha rejection."""
     sample=value.get('sample') or {}
     return {k:value.get(k) for k in ('run_id','calculation_hash','dataset_hash','report_sha256','configuration',
         'disposition','numeric_outcome','applicability','next_action')}|{
         'insufficient_reasons':value.get('insufficient_reasons',[])[:8],
+        'observed_diagnostics':diagnostics(value),
         'sample':{k:sample.get(k) for k in ('decision_counts','complete_decisions','detail_state')},
         'funnel':{k:(sample.get('funnel') or {}).get(k) for k in ('measured_decisions','maximum_per_decision','pre_entry_traits')}}
 
@@ -108,11 +144,66 @@ def prompt_agenda(value,*,minimal=False):
         result['questions']=[{key:row[key] for key in ('feature','state','minimum_counted_configurations')
             if key in row} for row in result['questions']]
         result['lessons']=[{key:item for key,item in row.items() if key in ('run_id','calculation_hash',
-            'dataset_hash','configuration','disposition','numeric_outcome','insufficient_reasons')}|{
+            'dataset_hash','report_sha256','configuration','disposition','numeric_outcome','insufficient_reasons','observed_diagnostics')}|{
                 'sample':{key:item for key,item in row.get('sample',{}).items()
                     if key in ('detail_state','complete_decisions')}} for row in result['lessons']]
         result['projection_mode']='identities_costs_and_limitations'
     return result
+
+
+async def related(conn,spec):
+    """Target original public lessons, rather than letting unrelated newer jobs hide them.
+
+    Parameter/weight changes within the same reviewed component set are nearby
+    tests, not proof of a new mechanism. This never previews a proposed signal.
+    """
+    from psycopg.types.json import Jsonb
+    config=spec.model_dump()
+    components=sorted(c['feature'] for c in config.get('components',[]))
+    rows=await (await conn.execute('''SELECT d.value FROM research_learning_digest d
+        JOIN research_run r ON r.id=d.run_id
+        WHERE r.config->>'feature'=%s AND r.config->>'signal_currency'=%s
+          AND r.config->'depth_protocol' IS NOT DISTINCT FROM %s::jsonb
+          AND (%s<>'rank_blend' OR
+            (SELECT jsonb_agg(c->'feature' ORDER BY c->>'feature')
+             FROM jsonb_array_elements(r.config->'components') c)=%s::jsonb)
+        ORDER BY d.recorded_at DESC,d.run_id LIMIT 3''',
+        (spec.feature,config['signal_currency'],Jsonb(config.get('depth_protocol')) if 'depth_protocol' in config else None,
+         spec.feature,Jsonb(components)))).fetchall()
+    return [row['value'] for row in rows]
+
+
+def follow_up(lessons,body,request,calculation):
+    """Require an auditable new-information argument for a nearby failed test.
+
+    This is a documentation gate, not automated scientific/financial approval.
+    Exact evidence reuse and original admission/data/financial gates still own
+    compute authority. A scoped insufficient result never bans its mechanism.
+    """
+    relevant=[]
+    for value in lessons:
+        # Exact repeats use original reuse/scope gates, including genuinely new
+        # admissible observations. Never make a cached answer require a new draft.
+        if value.get('calculation_hash')==calculation:
+            return {'version':'nearby_follow_up_review_v1','required':False,'blockers':[],
+                'exact_calculation_uses_original_reuse_gates':True,'scientific_approval':False,'trials_reserved':0}
+        candidate=diagnostics(value)['books'].get('candidate',{})
+        if (value.get('disposition') in ('insufficient_evidence','prediction_not_supported')
+            or value.get('numeric_outcome')=='rejected' or candidate.get('negative_observed_pnl') is True):
+            relevant.append(value)
+    references=set(body['hypothesis'].get('development_run_ids',[]))
+    cited=[value for value in relevant if value['run_id'] in references]
+    blockers=[]
+    if relevant:
+        if not cited:blockers.append('nearby_follow_up_requires_original_run_reference')
+        if len(request.incremental_prediction.strip())<60:
+            blockers.append('nearby_follow_up_requires_new_information_argument')
+    return {'version':'nearby_follow_up_review_v1','required':bool(relevant),'blockers':blockers,
+        'relevant_originals':[lesson(value) for value in relevant],
+        'cited_run_ids':[value['run_id'] for value in cited],
+        'new_information_argument':request.incremental_prediction if relevant else None,
+        'rule':'Cite relevant original development_run_ids and explain in incremental_prediction what unresolved contrast or limitation the faithful test addresses; parameter changes alone do not establish information gain.',
+        'scientific_approval':False,'trials_reserved':0}
 
 
 def experiment_plan(body,spec,request,counted,lessons):

@@ -195,17 +195,22 @@ async def test_available_measured_redundancy_is_enforced_without_an_optional_mod
     async with make_pool(settings.database_dsn) as pool:
         async with pool.connection() as conn:
             await signals.original(conn,settings,1,span_days=14)
-            await signals.original(conn,settings,2,span_days=14)
+            related,_,_=await signals.original(conn,settings,2,span_days=14)
         note,memory=await original_card(pool,settings)
         payload=request(note,memory,parameters={'feature':'residual_momentum','lookback_minutes':15,'horizon_minutes':15,'top_n':3})
         first=await tools.call(pool,settings,uuid.uuid4(),payload)
     async with singleton(settings.database_dsn) as guard:
         assert (await admission.one(guard,settings))['state']=='waiting'
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
-        blocked=conn.execute("SELECT result->'data' AS value FROM research_tool_call WHERE action='admit_experiment'").fetchone()['value']
-        assert blocked['state']=='blocked' and 'incremental prediction' in blocked['reason']
+        # The new-information gate refuses this nearby insufficient test even
+        # before it reaches the queue; serial measured-similarity review remains.
+        assert first['data']['state']=='blocked_evidence'
+        assert 'nearby_follow_up_requires_new_information_argument' in first['data']['blockers']
+        assert conn.execute("SELECT count(*) AS n FROM research_tool_call WHERE action='admit_experiment'").fetchone()['n']==0
         assert conn.execute('SELECT count(*) AS n FROM strategy_trial').fetchone()['n']==2
     async with make_pool(settings.database_dsn) as pool:
+        note,memory=await original_card(pool,settings,development_run_ids=[str(related)])
+        payload=request(note,memory,parameters=payload['parameters'])
         refined=await tools.call(pool,settings,uuid.uuid4(),payload|{'incremental_prediction':
             'The same causal ranking should distinguish net outcomes at a fixed top-three budget after the original costs.'})
         assert refined['data']['proposal_id']!=first['data']['proposal_id']

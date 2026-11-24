@@ -4,7 +4,41 @@ Peritus is a private Solana research lab for long-only, post-graduation canonica
 PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Last recorded status, 21 November 2026:** all **119 additive migrations** and
+**Last recorded status, 24 November 2026:** research slot-efficiency maintenance
+is deployed, approved at revision 119 and authenticated research enablement 120.
+Compact planning lessons retain original modeled P&L, SQN, drawdown, trade counts
+and active days alongside coverage limitations, including after prompt compaction.
+A nearby failed/insufficient test requires a retrieved original result and a
+specific new-information argument before queueing and again before reservation.
+An exact run-ID memory query recovers older evidence after recent-result churn.
+These are scoped planning facts and documentation checks, not scientific approval.
+Independent invention, exact reuse, ten shared configurations, the audited-good-day
+policy and all financial/future gates remain. All **293 distinct final checks**
+and an actual fresh verified-backup restore passed. All 120 migrations and
+original evidence/learning are preserved. Collection continues with its existing
+process; research remains 10/10 and waits without paid maintenance-only cycles.
+29 November after 08:00 Shanghai remains the earliest possible new round if all
+required good days and gates pass. Trading is disabled and capital zero.
+[Current evidence and rollback](local_work/research-slot-efficiency-20261124/handoff.json).
+The preceding [audited-day replacement handoff](local_work/good-day-research-20261123/handoff.json)
+retains its 321 checks, source approval 116 and authenticated enablement 117.
+
+**Historical status, 23 November 2026:** collection and bounded research
+supervision are healthy. Exact retained receipts now reduce reconciliation
+requests within the original eight-transaction poll bound; a normal live
+poll reused six receipts and fetched two. Reconnect diagnostics and separate
+fetch/review backlog counts are recorded. Exhausted, already-processed research
+facts cannot trigger paid work merely because maintenance changes the source.
+All **313 distinct checks** and a fresh verified-backup restore passed; all 119
+migrations, original evidence, learning and the native auditor remain unchanged.
+Source is approved at revision 113 and authenticated research enablement at 114.
+The current round remains 10/10 with zero qualifications. The 20 November
+discovery outage blocks a contiguous replacement window; absent recovery,
+5 December is the earliest possible eligibility date, subject to all gates.
+Trading remains disabled and capital zero. Current evidence and rollback are in
+[the maintenance handoff](local_work/collection-smoothness-20261123/handoff.json).
+
+**Historical status, 21 November 2026:** all **119 additive migrations** and
 the reviewed backtest efficiency and bounded-continuation repairs are deployed,
 source approved at revision 106 and authenticated research enablement at revision 107. On the same complete
 two-week packet under the same CPU/memory limits, replay time fell from 3m50s to

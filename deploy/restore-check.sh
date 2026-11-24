@@ -1394,7 +1394,9 @@ BEGIN
     IF md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure)) NOT IN
       ('8a7eda8a9913cbe6320af8af4ad9d997','7928289c57a72d4fc5adb34a7a3ac998')
       AND NOT (EXISTS(SELECT FROM schema_migration WHERE name='117_discovery_recovery_commit_order.sql')
-        AND md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))='92012478c7b85a1466884dc35a463fb3') THEN
+        AND md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))='92012478c7b85a1466884dc35a463fb3')
+      AND NOT (EXISTS(SELECT FROM schema_migration WHERE name='120_audited_good_day_development.sql')
+        AND md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))='b7c590a58865e2ae5acd71508710c065') THEN
       RAISE EXCEPTION 'Confirmed discovery recovery or strict compatibility reader missing';
     END IF;
   END IF;
@@ -1573,6 +1575,23 @@ BEGIN
         WHERE NOT EXISTS(SELECT FROM pg_index WHERE indexrelid=to_regclass(name) AND indisvalid AND indisready))) THEN
       RAISE EXCEPTION 'Dashboard observation reader, bounds or indexes missing'; END IF;
   END IF;
+  -- audited_good_day_development_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='120_audited_good_day_development.sql') THEN
+    IF NOT research_good_day_guards_intact() OR NOT research_round_guards_intact()
+      OR EXISTS(SELECT FROM research_batch b WHERE
+        research_development_windows_valid(b.development_windows,b.starts_at,b.development_end) IS NOT TRUE)
+      OR EXISTS(SELECT FROM research_round r JOIN research_batch b ON b.id=r.anchor_batch_id WHERE
+        b.development_windows IS DISTINCT FROM r.manifest#>'{native_development,evidence_windows}')
+      OR EXISTS(SELECT FROM research_round_trial t JOIN research_round r ON r.id=t.round_id
+        JOIN research_batch b ON b.id=t.batch_id WHERE
+        b.development_windows IS DISTINCT FROM r.manifest#>'{native_development,evidence_windows}')
+      OR EXISTS(SELECT FROM validation_commitment c JOIN research_batch b ON b.id=c.batch_id
+        WHERE b.development_windows IS NOT NULL)
+      OR EXISTS(SELECT FROM finalist_commitment c JOIN research_batch b ON b.id=c.batch_id
+        WHERE b.development_windows IS NOT NULL) THEN
+      RAISE EXCEPTION 'Selected development intervals, shared scope or strict qualification changed';END IF;
+  END IF;
+  -- audited_good_day_development_restore_v1_end
   -- dashboard_history_restore_v1_end
 END $$;
 SELECT 'isolated_restore_ok' AS result, count(*) AS market_count FROM market;

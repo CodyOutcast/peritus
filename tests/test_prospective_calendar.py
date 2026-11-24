@@ -278,12 +278,12 @@ def test_gap_resets_features_without_invented_decisions_deposits_or_erasing_fail
         clock=event.get('decision_at',event.get('at'))
         if clock:assert not gap_begin<=datetime.fromisoformat(clock)<gap_end
     assert not result['counts'].get('unresolved_evidence_boundary')
-    # The same book carries unresolved tokens and its risk latch across an
-    # unobserved gap; a new deposit or boundary sale must not hide the problem.
+    # An unresolved token must refuse a segmented replay before it can be
+    # valued or sold after unobserved time; no boundary deposit/sale hides it.
     damaged=deepcopy(first)
     for row in damaged[50:]:row['observations']=[]
-    result=evaluate(damaged+later,spec(horizon_minutes=60),lambda _:None)
-    assert result['counts']['unresolved_evidence_boundary']>0
+    with pytest.raises(ValueError,match='Unresolved inventory cannot cross'):
+        evaluate(damaged+later,spec(horizon_minutes=60),lambda _:None)
 
 
 @pytest.mark.asyncio

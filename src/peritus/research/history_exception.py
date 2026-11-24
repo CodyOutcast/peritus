@@ -114,6 +114,9 @@ async def project_near_complete(conn,raw,report):
 
 
 async def project(conn,config,report):
+    from peritus.research.good_days import project as project_good_days
+    selected=await project_good_days(conn,config,report)
+    if selected is not report:return selected
     rolling=config/'research/observed_cohort_policy.json'
     if rolling.exists():
         projected=await project_near_complete(conn,rolling.read_bytes(),report)
