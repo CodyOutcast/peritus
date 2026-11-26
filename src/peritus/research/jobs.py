@@ -57,6 +57,19 @@ def validate_output(report,spec,manifest,source_hash):
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 
 
+def reusable_packet_required_free(settings,source,target_parent):
+    """Budget actual immutable sharing, retaining output/transport headroom.
+
+    Sharing was already implemented; counting three input copies could refuse
+    a zero-copy reuse. Mutable, differently owned or cross-device originals
+    retain the conservative three-copy allowance. The disk floor is unchanged.
+    """
+    info=source.stat();parent=target_parent.stat()
+    shared=(not source.is_symlink() and source.is_file() and not info.st_mode&0o222
+        and info.st_uid==os.geteuid() and info.st_gid==parent.st_gid and info.st_dev==parent.st_dev)
+    return settings.policy['collection']['local_disk_floor_bytes']+PACKET_HEADROOM+(1 if shared else 3)*info.st_size
+
+
 def share_packet(source,target):
     """Reuse immutable bytes inside the same trusted storage identity only."""
     info=source.stat()
@@ -216,6 +229,12 @@ def audit_input(settings,job,assignment,spec,frozen,staging,stopped):
             raise RuntimeError('Original input audit waits for disk headroom')
     manifest=freeze(settings.data_dir,records,assignment['catalog']['gaps'],staging,Decoder(frozen/'config'),job['source_hash'],progress=progress,
         evidence_windows=assignment['catalog'].get('evidence_windows'))
+    from peritus.research.historical_quality import configured_version,ELIGIBLE_VERSION,attach
+    quality_version=configured_version(frozen)
+    if (job['period']=='development' and quality_version
+        and (len(assignment['catalog'].get('evidence_windows',[]))==1 or quality_version==ELIGIBLE_VERSION)):
+        attach(manifest,'development',assignment['catalog']['evidence_windows'],version=quality_version)
+        write_json(staging/'manifest.json',manifest)
     if isinstance(spec,RevalidationSpec):
         common_input=manifest.pop('dataset_hash')
         manifest.update(schema_version=3,scope='assigned_fixed_revalidation',evaluation_hash=spec.digest)
@@ -290,7 +309,7 @@ async def input_plan(pool,guard,settings,job,assignment,stopped):
             if value['state']=='compatible':
                 if value.get('verified_original'):
                     candidate=candidate|value['verified_original']|{'input_metadata_from_verified_prepared_packet':True}
-                needed=settings.policy['collection']['local_disk_floor_bytes']+PACKET_HEADROOM+3*candidate['inputs']['rounds.jsonl.gz']['byte_size']
+                needed=reusable_packet_required_free(settings,folder/'input/rounds.jsonl.gz',base)
                 if shutil.disk_usage(settings.data_dir).free<needed:
                     return None,{'required_free_bytes':needed,'copy_headroom_unavailable':True}
                 return candidate,{}
@@ -326,7 +345,8 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
             if reuse_plan:
                 assignment.pop('catalog',None)
                 size=reuse_plan['inputs']['rounds.jsonl.gz']['byte_size']
-                if shutil.disk_usage(settings.data_dir).free<settings.policy['collection']['local_disk_floor_bytes']+PACKET_HEADROOM+3*size:
+                previous=path(settings,'research/jobs/'+str(reuse_plan['id'])+'/input/rounds.jsonl.gz')
+                if shutil.disk_usage(settings.data_dir).free<reusable_packet_required_free(settings,previous,base):
                     raise RuntimeError('Reused original packet waits for copy/output headroom')
                 value=await packet_reuse(pool,guard,settings,job,assignment,reuse_plan,staging,plan_only=False)
                 if value['state']!='verified':raise ValueError('Original reuse plan changed before input preparation')
@@ -334,7 +354,6 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
                 write_json(staging/'reuse-receipt.json',reuse_receipt)
                 write_json(staging/'spec.json',spec.model_dump(mode='json'))
                 shutil.copyfile(path(settings,job['source_path']),staging/'source.tar.gz')
-                previous=path(settings,'research/jobs/'+str(reuse_plan['id'])+'/input/rounds.jsonl.gz')
                 await threaded(share_packet,pool,guard,settings,stopped,previous,staging/'rounds.jsonl.gz')
                 (staging/'packet.json').unlink()
             else:
@@ -390,6 +409,8 @@ def verify_input(original,job,spec,expected,dataset_hash):
     unsigned=manifest.copy();identity=unsigned.pop('dataset_hash')
     if digest(unsigned)!=identity or manifest.get('source_hash')!=job['source_hash'] or metadata['rounds.jsonl.gz']['sha256']!=manifest['rounds_sha256']:
         raise ValueError('Original input dataset checksum differs')
+    from peritus.research.historical_quality import validate
+    validate(manifest)
     if expected:
         if expected!=metadata or dataset_hash!=identity:raise ValueError('Original input identity changed')
     # Every file is still hashed in full at this boundary. Reuse those hashes
@@ -613,6 +634,10 @@ async def work(settings,identity=None,*,scheduled=False):
                 return admitted
             job=await selected(guard)
         if not job:return {'state':'waiting','reason':'no_ready_job_or_unfinished_job_first'}
+        # Long input verification/compute already has a supervised heartbeat.
+        # Bind it to this original job so the dashboard does not keep showing
+        # an older idle/cache-wait observation throughout a real backtest.
+        guard.job_id=job['id']
         if job['period']=='revalidation' and not (await (await guard.execute('SELECT research_running FROM control WHERE singleton')).fetchone())['research_running']:
             return {'state':'waiting','reason':'fixed_revalidation_research_paused','trading_authorized':False}
         if scheduled and identity is None and job['engineering_hash'] is None:
@@ -626,7 +651,17 @@ async def work(settings,identity=None,*,scheduled=False):
             if job['engineering_hash'] is not None and engineering!=job['engineering_hash']:
                 from peritus.research.job_recovery import reviewed
                 assignment=await (await guard.execute('SELECT catalog_hash FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+                if assignment is None:
+                    # Cache waits intentionally precede DB registration and any
+                    # execution attempt. A reviewed recovery must bind the
+                    # already assigned on-disk catalog; never create a new one.
+                    catalog_path=path(settings,'research/jobs/'+str(job['id'])+'/catalog.json')
+                    value=read_json(catalog_path,CATALOG_LIMIT)
+                    assignment={'catalog':value,'catalog_hash':digest(value),
+                        'catalog_byte_size':len(canonical(value))}
+                    validate_assignment(job,assignment)
                 recovery=reviewed(settings,job,assignment,expected_auditor)
+                del assignment
             async def graph_scope(conn):
                 from peritus.research.admission import enforce
                 await enforce(conn,settings,engineering,expected_auditor)
@@ -649,6 +684,8 @@ async def work(settings,identity=None,*,scheduled=False):
         stopped=threading.Event()
         try:
             await health(guard,settings)
+            await status(pool,'research_job','checking','Checking the original queued test and its frozen inputs.',
+                {'job_id':str(job['id']),'stage':'input_preflight','trading_authorized':False})
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
             assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
             if result:return await publish(pool,guard,settings,job,assignment,result)

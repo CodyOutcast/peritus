@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **24 November 2026**. Product rules/workflow:
+Updated **26 November 2026**. Product rules/workflow:
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -8,9 +8,111 @@ review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
 
-All **120 additive migrations** are deployed. Current source is
-`d919c9c635ac418febbc35bbbcbd2803c842451837e2ded42f3f6e4089faa11d`,
-approved at revision 119 and authenticated research enablement recorded at 120.
+All **128 additive migrations** are deployed. The 26 November eligible-day
+correction uses source
+`bdb04ced56a21204d54d32c2eb15343baf761d16b090f9bcd8f68089a4f783d1`,
+approved at revision148 and authenticated enablement149. Its
+[handoff](local_work/eligible-day-program-20261126/handoff.json) records 386 distinct
+checks, verified backup/restore, exact rollback bytes and live status. The prior
+[quality alignment](local_work/historical-quality-20261126/handoff.json) and
+[careful audit](local_work/careful-audit-20261126/handoff.json) remain dated evidence.
+The collector remained running throughout installation. Current research and
+collection checks are in the live dashboard; retained historical warnings are
+not deleted to make that dashboard appear healthy.
+
+The audit fixed rejection of exact replay-packet reuse after non-decoding receipt
+projection changes, recovery of an assigned catalog before DB registration,
+delayed reporting/retirement of a failed OOS day, successor reservation of already
+consumed future dates, and the missing job heartbeat during long verification and
+compute. Original native readers, sources, inputs, trials and attempt caps remain.
+The original new-program backtest completed at **26 November 10:25 Shanghai** with
+`insufficient_evidence`, using **attempt 1**. Its complete output survived an
+integrity-query timeout during concurrent regression testing and was verified and
+published without recomputation or another attempt. Keep heavy verification
+separate from live compute; unavailable integrity correctly preempts research.
+
+The fourteen development days contain **55 original discovery gap records**.
+Under the operator's 26 November quality alignment, new fourteen-day development
+and seven-day historical OOS packets use the same audited daily standard: 1,440
+native snapshot minutes, verified archives and at most 864 seconds of closed
+global discovery outages per UTC day. Gap count alone does not reject a new test.
+The source-bound `historical_native_eligible_days_v2` receipt (with the original
+v1 reader retained) supplements original strict
+native flags; it never rewrites an old test or fills missing observations. Old
+queued jobs finish under their original frozen source and rules. Financial gates
+and the three future live shadow days remain required; no qualification date is
+confirmed merely because OOS data is ready.
+
+The earlier migration127 makes the database's candidate-freeze guard consume the same new
+quality receipt, closing the last conflicting zero-gap check. The original
+native auditor is unchanged. **333 distinct checks** passed, and an actual
+verified-backup restore rehearsed 126→127 without changing original evidence.
+The completed restore clone and this task's synthetic test scratch were then
+disposed of, retaining verification receipts and the backup. This cleared the
+queued job's disk wait without changing reserves or scheduled retention. At the
+11:27 Shanghai check the original queued job was running on attempt 1; collection
+continued without a collector restart. Live status remains the dashboard's job.
+
+New sealed programs run continuous exploration within existing spending, provider,
+CPU, memory and queue limits. Ten configurations bound each complete experiment;
+the historical rounds retain their original ten-slot caps and every counted trial.
+A program protects seven unseen test days before any development read, optimizes
+only on fourteen historical development days, freezes one unchanged winner for
+the seven-day historical test, then hands a passing winner to three future live
+quote-shadow days. There is no post-OOS optimization stage or funded activation.
+
+Selection counts backward from the latest completed UTC day for 21 quality-eligible
+days inside the existing 28-day audit horizon. Skip bad dates; assign the older
+14 to development and newer seven to historical OOS. Exposed dates cannot become
+untouched OOS. Protect the unused prefix and future collection until seven eligible
+unused days are ready. The serial worker seals those seven dates once; financial
+results cannot cause replacement. Bad dates before sealing are skipped, not a
+reason to retire or restart the whole research program. Development continues.
+
+The existing program retains **6–19 November UTC** development. Its append-only
+eligible-day plan recovers unused **21, 22, 24 and 25 November** for OOS; **20 and
+23 November** exceeded the daily discovery-loss limit. At this dated review there
+are **26 quality-eligible days in the latest 28 completed days**, but prior research
+already exposed 22 of them. Thus this program is **4/7 OOS days ready**, not 2/7.
+The remaining three eligible unused days accumulate automatically. **29 November
+after 08:00 Shanghai** is a conditional earliest close, assuming the next three
+days pass all audits/archives. A passing development candidate and all existing
+admission gates are still required; the dashboard reports live status and reasons.
+
+Versioned exact intervals prevent features, labels or open simulated inventory
+crossing skipped dates. Entry buffers apply before every interval end. Retained
+inventory at a gap yields insufficient evidence without inventing a sale or
+repeated technical retries. Original v1 programs/results keep their original
+continuous calendar; legacy segmented exploratory records remain exploratory.
+No trial reset, larger budget, provider probe or funded activation is authorized.
+
+Safe reconnect diagnostics record failure category and HTTP status when available,
+without exposing keys/URLs. Bounded exponential backoff/jitter and provider
+Retry-After handling prevent retry storms. Retry waits retain minute heartbeats;
+snapshots and reconciliation run independently. Missing observations still count
+as gaps. Historical unknown errors are not retrospectively attributed to the API
+or the host. No new platform, provider quota or outbound receiver is required.
+
+The final context repair removes duplicate projections and repeated JSON field
+names inside existing 32 KiB admission/24 KB prompt bounds. Original receipts,
+all counted calculations, creative inputs, costs and evidence remain retrievable.
+Verified immutable packet sharing uses its actual additional disk requirement;
+all original hashes, ownership and the 10 GiB reserve floor remain checked.
+Live research is source-bound; only the authenticated reviewed control may resume
+it. An unfinished checkpoint/job requires its original source: do not replace its
+bytes or reset its attempts to force an upgrade.
+
+## Historical deployments
+
+The preceding dashboard source was
+`ab1f3029884ac82990b12945cd557e3d26c042ee3b8f417ef1c64fab7b9ec81a`,
+approved at revision 122 and enabled at 123, with 120 migrations.
+The 25 November dashboard clarity repair adds read-only progress projections and
+explicit registered/displayed counts. It changes no research admission, trials,
+provider quotas, collection or financial gates. Missing/stale data or worker
+checks produce unavailable status; a continuation forecast is conditional, never
+a promise or authority. All 107 distinct checks, fresh actual backup restore and
+six live desktop/mobile browser cases passed. [Evidence and rollback](local_work/research-clarity-20261125/handoff.json).
 The latest scoped maintenance projects original book-level financial and sample
 facts into compact lessons without changing immutable digests or verdicts. Nearby
 failed/insufficient follow-ups must bind a relevant retrieved development_run_id
@@ -127,7 +229,7 @@ is not a scoped collection/research repair procedure.
 | Optional baseline factor-screen timer | Disabled |
 | Research scheduler/job timers and model/tool brokers | Supervised after deliberate enablement; each admission still needs fresh source/data/health/resources/budget evidence |
 | Signer, executor, funded dashboard delegate | Unprovisioned/off |
-| Control | Reviewed research enabled at revision114; execution disabled, authorized capital 0 |
+| Control | Reviewed research enabled at revision123; execution disabled, authorized capital 0 |
 
 A service success is not data acceptance. Historical discovery gaps and unproved
 receipts remain visible even when current collection works. Missing/stale checks
@@ -208,16 +310,19 @@ Missing, pruned, corrupt or oversized originals use the existing bounded RPC
 path; no hydration or attempt reset is implied. `collector.details` records safe
 failure types, consecutive failures, disconnect time and bounded retry delay.
 
-At the 24 November handoff the current round remains 10/10. The audited-day
-readiness projection selects 8–19 and 21–22 November UTC. It excludes the material
-20 November loss inside that span; the later 23 November discovery outage also
-keeps that date ineligible. This supplies two genuinely new good days after the
-old 6–19 November round; source maintenance creates no new allowance. If
-24–28 November pass their audits, 13–19 plus 21–22 and 24–28 November can support
-the next round after 29 November 00:00 UTC (08:00 Shanghai), subject
-to settled evidence, verified archives, current source and all remaining gates.
-This replaces the old 5 December earliest contiguous-window forecast for
-exploration; it is conditional and does not promise a strategy qualification.
+At the earlier 25 November clarity handoff, the legacy round remained 10/10. The following forecast was superseded by the protected-program workflow above. The dashboard's
+latest fourteen audited days are 9–19, 21–22 and 24 November UTC. The 20 and
+23 November discovery losses exceed the daily one-percent allowance and remain
+excluded. Three genuinely new good days are available after the old 6–19 November
+round; four more are required. If 25–28 November pass all original checks, the
+next round can become eligible after 29 November 00:00 UTC (08:00 Shanghai),
+subject to settled evidence, archives, source, scope and all admission gates.
+The enabled scheduler checks automatically and waits quietly until justified work
+is admissible. This is exploratory eligibility, not strategy qualification.
+Overview and Research explain the wait; Research also shows last completion,
+current-round job outcomes and excluded-date reasons. The library counts all
+registered configurations separately from its bounded twenty-row recent view;
+its filters/search apply only to those displayed configurations.
 
 The policy is in `config/research/good_day_policy.json`; the original rolling
 and fixed exception readers remain. The dashboard shows excluded dates and labels
@@ -352,6 +457,8 @@ original provisioning/verified archives. Start no restored funded services.
 
 | Rollout | Retained exact rollback |
 | --- | --- |
+| 26 November careful audit | `/opt/peritus/recovery/careful-audit-20261126/` and `/opt/peritus/recovery/research-heartbeat-20261126/`: exact `before/` bytes, file manifests and approved source snapshots. Preserve migrations125–126 and every result/trial/attempt. Pause through authenticated control and preserve unfinished original work before any source rollback; renewed approval/enablement is required. |
+| 25 November research clarity | `/opt/peritus/recovery/research-clarity-20261125/rollback.py` (exact five-file rollback; pause and inactive original work required; renewed source approval and authenticated enablement follow; all 120 migrations remain) |
 | 21 November final admission-context compaction | `/opt/peritus/recovery/research-continuation-context-20261121/rollback.py` (exact graph file only; pause/inactive work and source approval required; earlier fixes and all migrations remain) |
 | 21 November bounded duplicate continuation | `/opt/peritus/recovery/research-continuation-20261121/rollback.py` (`--check` verifies exact graph/context bytes; paused/inactive work and renewed source approval required; all 119 migrations and engine speedups remain) |
 | 21 November backtest efficiency repair | `/opt/peritus/recovery/backtest-speed-20261120/rollback.py` (`--check` verifies exact bytes; actual rollback removes newly introduced frames.py, preserves all 119 migrations, and requires paused/inactive work plus renewed source approval) |

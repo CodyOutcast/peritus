@@ -49,13 +49,13 @@ def assess(summary,stage,policy,*,coverage_complete,execution_accepted=False,ope
         'trading_authorized':False,'qualification_eligible':False}
 
 
-def choose_configuration(candidates,policy):
+def choose_configuration(candidates,policy,*,maximum_trials=None):
     """Select a pre-counted plateau winner; never generate or hide trials.
 
     Each candidate contains trusted gate output, exact config hash, SQN and the
     two preregistered neighboring SQNs under identical portfolio rules.
     """
-    if len(candidates)>policy.maximum_trials:raise ValueError('Trial allowance exceeded')
+    if len(candidates)>(maximum_trials or policy.maximum_trials):raise ValueError('Trial allowance exceeded')
     hashes=[c['config_hash'] for c in candidates]
     if len(set(hashes))!=len(hashes):raise ValueError('Duplicate configuration identity')
     ready=[]
@@ -87,6 +87,18 @@ def forward_shadow_window(validation_end,frozen_at,days=3):
 
 
 def development_coverage(acceptance,policy):
+    historical=acceptance.get('historical_quality')
+    if historical is not None:
+        from peritus.research.historical_quality import VERSION,ELIGIBLE_VERSION
+        return (historical.get('version') in (VERSION,ELIGIBLE_VERSION) and historical.get('stage')=='development'
+            and historical.get('passed') is True and historical.get('reasons')==[]
+            and historical.get('evidence_windows')==acceptance.get('evidence_windows')
+            and acceptance.get('observed_hours')==24*policy.development_days
+            and acceptance.get('rounds')==acceptance.get('expected_rounds')==1440*policy.development_days
+            and acceptance.get('integrity')=='passed' and acceptance.get('missing_rounds')==0
+            and acceptance.get('unverified_remote_artifacts')==0
+            and not any(acceptance.get('quality_counts',{}).get(k,0) for k in
+                ('unobserved_selected_states','unusable_selected_states','unreviewed_selected_states')))
     if acceptance.get('evidence_windows') is not None:
         from peritus.research.calendar import windows
         try:assigned=windows(acceptance['evidence_windows'])

@@ -54,8 +54,12 @@ async def commit(conn,root,batch_id,variant_id,run_id,*,stage='holdout'):
         dates=({'begins_at':existing['begins_at'].isoformat(),'ends_at':existing['ends_at'].isoformat(),
             'frozen_at':existing['committed_at'].isoformat()} if existing['numeric_gate'] is not None else {})
         return {'id':str(existing['id']),'deduplicated':True,'scope':'reservation_only',**dates}
-    row=await (await conn.execute('''SELECT b.calendar_version,b.development_end,b.validation_end,b.holdout_end,b.policy_hash,b.policy,v.config,v.config_hash,r.source_hash,r.kind,r.summary,
+    row=await (await conn.execute('''SELECT b.calendar_version,b.development_end,b.validation_end,b.holdout_end,b.policy_hash,b.policy,b.program_id,
+        p.validation_begins_at AS sealed_validation_begin,p.validation_ends_at AS sealed_validation_end,
+        p.policy->>'version' AS program_version,research_program_validation_windows(b.program_id) AS validation_windows,
+        v.config,v.config_hash,r.source_hash,r.kind,r.summary,
         a.relative_path,a.byte_size FROM research_batch b JOIN strategy_variant v ON v.id=%s
+        LEFT JOIN LATERAL research_effective_program(b.program_id) p ON p.id=b.program_id
         JOIN research_run r ON r.id=%s JOIN research_artifact a ON a.run_id=r.id AND a.name='source.tar.gz'
         WHERE b.id=%s''',(variant_id,run_id,batch_id))).fetchone()
     if not row:raise ValueError('Finalist requires completed frozen source evidence')
@@ -82,6 +86,10 @@ async def commit(conn,root,batch_id,variant_id,run_id,*,stage='holdout'):
         now=(await (await conn.execute('SELECT clock_timestamp() AS now')).fetchone())['now']
         if expected[-1]['ends_at']>now:raise ValueError('Freeze requires complete observed evidence')
         actual=future_window(now,7 if stage=='validation' else 3)
+        if row['program_id'] and stage=='validation':
+            if row['program_version']=='historical_oos_program_v2' and not row['validation_windows']:
+                raise ValueError('Seven eligible untouched OOS days are required before candidate freeze')
+            actual={'begins_at':row['sealed_validation_begin'],'ends_at':row['sealed_validation_end']}
         begins,ends=actual['begins_at'],actual['ends_at']
     elif stage=='holdout' and row['policy'].get('version')=='sol-sqn-v2' and row['config'].get('cost_model')=='native_sol_rank_budget_v2':
         now=datetime.now(timezone.utc)
@@ -123,10 +131,10 @@ async def manage(settings,operation,*identities):
         async with pool.connection() as conn:
             if operation in ('commit','commit-validation'):
                 batch_id,variant_id,run_id=identities
-                source=await (await conn.execute('SELECT r.kind,r.config,b.calendar_version FROM research_run r JOIN research_batch b ON b.id=r.batch_id WHERE r.id=%s',(run_id,))).fetchone()
+                source=await (await conn.execute('SELECT r.kind,r.config,b.calendar_version,b.program_id FROM research_run r JOIN research_batch b ON b.id=r.batch_id WHERE r.id=%s',(run_id,))).fetchone()
                 existing_table='finalist_commitment' if operation=='commit' else 'validation_commitment'
                 existing=await (await conn.execute(f'SELECT id FROM {existing_table} WHERE batch_id=%s',(batch_id,))).fetchone()
-                if not existing and source and source['calendar_version']=='prospective_v2' and source['kind']=='replay_study' and source['config'].get('study_version')=='matched_replay_stability_v2':
+                if not existing and source and not (source['program_id'] and operation=='commit') and source['calendar_version']=='prospective_v2' and source['kind']=='replay_study' and source['config'].get('study_version')=='matched_replay_stability_v2':
                     from peritus.research.batch_selection import freeze
                     selected=await freeze(conn,settings,batch_id,'calibration' if operation=='commit' else 'development')
                     if selected['state']=='waiting':return selected

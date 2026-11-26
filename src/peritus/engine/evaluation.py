@@ -27,7 +27,10 @@ SCOPE='chronological_simulated_execution'
 
 
 def protocol(spec):
-    return {'version':spec.version,'stage':spec.stage,'begins_at':spec.begins_at.isoformat(),
+    eligible=spec.version=='chronological_execution_v4' and spec.stage=='validation'
+    return {**({'evidence_windows':spec.model_dump(mode='json')['validation_windows'],
+            'gap_rule':'Excluded dates are absent. Restart feature warmup inside each selected interval; no positions or pending entries may cross an excluded interval.'} if eligible else {}),
+        'version':spec.version,'stage':spec.stage,'begins_at':spec.begins_at.isoformat(),
         'ends_at':spec.ends_at.isoformat(),'warmup_start':spec.warmup_start.isoformat(),
         'entry_cutoff':spec.entry_cutoff.isoformat(),'candidate_role':spec.candidate_role,
         'research_policy_hash':spec.policy.digest,
@@ -48,6 +51,7 @@ def evidence_reasons(result,spec):
     if baseline['counts'].get('round_trips',0)<trades:reasons.append('candidate_round_trips')
     if baseline['distinct_closed_mints']<mints:reasons.append('candidate_mint_diversity')
     if baseline['positions']:reasons.append('baseline_unresolved_inventory')
+    if baseline['counts'].get('unresolved_evidence_boundary',0):reasons.append('unresolved_evidence_boundary')
     if len(spec.bindings())<3:reasons.append('missing_counted_reference_study')
     if any(not comparison['formation_cohorts_equal'] for case in cases.values()
            for comparison in case['comparisons'].values()):reasons.append('reference_cohort_mismatch')
@@ -57,6 +61,8 @@ def evidence_reasons(result,spec):
 
 
 def native_evidence_reasons(manifest,account_currency="USDC"):
+    from peritus.research.historical_quality import validate
+    validate(manifest)
     acceptance=manifest['acceptance'];reasons=[]
     if acceptance.get('unverified_remote_artifacts')!=0:reasons.append('native_archive_verification')
     if len(manifest.get('admission_policies',[]))!=1:reasons.append('native_capture_policy')
@@ -64,7 +70,11 @@ def native_evidence_reasons(manifest,account_currency="USDC"):
     if quality is None or any(quality.get(name,0)>0 for name in
         (('unobserved_selected_states','unusable_selected_states','missing_quote_mark_rounds') if account_currency=='USDC' else ('unobserved_selected_states','unusable_selected_states'))):
         reasons.append('native_capture_quality')
-    if manifest.get('coverage_gaps'):reasons.append('native_coverage_gaps')
+    historical=acceptance.get('historical_quality')
+    if account_currency=='SOL' and historical is not None:
+        if historical['stage']!='validation':raise ValueError('Historical evaluation quality stage rejected')
+        reasons.extend(historical['reasons'])
+    elif manifest.get('coverage_gaps'):reasons.append('native_coverage_gaps')
     return reasons
 
 
@@ -77,6 +87,10 @@ def evaluate(rounds,spec,emit):
     groups={};case_groups={};counts=Counter();warmup=period=0;first_due=last_due=last_available=None
     stage_first=stage_last=None;last_rows={};withheld=0
     begin,end,cutoff,warm_start=spec.begins_at,spec.ends_at,spec.entry_cutoff,spec.warmup_start
+    eligible=spec.version=='chronological_execution_v4' and spec.stage=='validation'
+    from peritus.research.calendar import windows,entry_cutoff
+    selected=windows(spec.validation_windows,168) if eligible else None
+    segment=None;decision_begin=begin;boundary_blocked=False
     for name,case in policy['cases'].items():
         case_groups[name]={}
         for role,binding in bindings.items():
@@ -102,6 +116,20 @@ def evaluate(rounds,spec,emit):
     shock=begin+timedelta(minutes=policy['fault_after_minutes'])
     for raw in rounds:
         row=index_round(raw);now,due=row['_time'],row['_due']
+        if eligible:
+            current=next((w for w in selected if w['begins_at']<=due<w['ends_at']),None)
+            if current is None or now>=current['ends_at']:raise ValueError('Evaluation includes excluded dates')
+            if current!=segment:
+                if segment is not None and any(g['book'].positions or g['book'].entries for g in groups.values()):
+                    boundary_blocked=True
+                    for g in groups.values():g['book'].counts['unresolved_evidence_boundary']+=1
+                    emit({'type':'evidence_boundary_blocked','at':stage_last.isoformat(),'reason':'unresolved_inventory_before_excluded_dates'})
+                if not boundary_blocked:
+                    for history in histories.values():history.clear()
+                segment=current
+                decision_begin=current['begins_at']+timedelta(minutes=max(max(s.warmup_minutes,s.lookback_minutes) for s in bindings.values())+5)
+                cutoff=entry_cutoff(current['ends_at'],spec.source_spec)
+                next_decision=datetime.fromtimestamp(math.ceil(current['begins_at'].timestamp()/cadence)*cadence,timezone.utc)
         if (not warm_start<=due<end or not warm_start<=now<end or due>now
             or due.second or due.microsecond):raise ValueError('Evidence escapes the assigned minute window')
         if (last_due is not None and due<=last_due) or (last_available is not None and now<=last_available):
@@ -112,6 +140,7 @@ def evaluate(rounds,spec,emit):
         if (now-due).total_seconds()>spec.source_spec.observation_max_age_seconds:counts['late_rounds']+=1
         try:account_conversion(row,spec.source_spec)
         except QuoteError:counts['invalid_currency_rounds']+=1
+        if boundary_blocked:continue
         masked=shock<=now<shock+timedelta(minutes=policy['stale_duration_minutes'])
         stale=index_round(raw|{'observations':[],'marks':{'state':'scenario_feed_withheld'},'selected_pools':[]}) if masked else row
         streams={'normal':row,'stale_feed':stale}
@@ -119,6 +148,8 @@ def evaluate(rounds,spec,emit):
         if now>=begin:
             stage_first=stage_first or now;stage_last=now;last_rows=streams;withheld+=int(masked)
             while next_decision<=now:
+                if next_decision<decision_begin:
+                    next_decision+=timedelta(seconds=cadence);continue
                 if next_decision<cutoff:
                     decisions={(stream,lookback):form_decision(history,next_decision,signal)
                         for stream,history in histories.items() for lookback,signal in signals.items()}
@@ -164,7 +195,7 @@ def evaluate(rounds,spec,emit):
             'comparisons':{role:difference(books['candidate'],books[role]) for role in bindings
                 if role!='candidate'} if stage_last else {}}
     expected_warmup=int((begin-warm_start).total_seconds()/60)
-    expected_period=int((end-begin).total_seconds()/60)
+    expected_period=(sum(int((w['ends_at']-w['begins_at']).total_seconds()/60) for w in selected) if eligible else int((end-begin).total_seconds()/60))
     coverage={'expected_warmup_rounds':expected_warmup,'warmup_rounds':warmup,
         'expected_period_rounds':expected_period,'period_rounds':period,
         'missing_rounds':expected_warmup+expected_period-warmup-period,
@@ -182,7 +213,7 @@ def evaluate(rounds,spec,emit):
     baseline=result['cases']['baseline']['books']['candidate']['summary']
     if baseline is not None:
         from peritus.research.gates import assess
-        result['numeric_gate']=assess(baseline,spec.stage,spec.policy,coverage_complete=result['coverage']['complete'],
+        result['numeric_gate']=assess(baseline,spec.stage,spec.policy,coverage_complete=result['coverage']['complete'] and not baseline['counts'].get('unresolved_evidence_boundary',0),
             evidence_begins_at=spec.begins_at.isoformat(),evidence_ends_at=spec.ends_at.isoformat(),config_hash=spec.bindings()['candidate'].digest)
     result['insufficient_reasons']=evidence_reasons(result,spec)
     return result
@@ -190,6 +221,16 @@ def evaluate(rounds,spec,emit):
 
 @accounting
 def validate_report(report,spec,manifest):
+    historical=manifest['acceptance'].get('historical_quality')
+    eligible=spec.version=='chronological_execution_v4' and spec.stage=='validation'
+    expected_windows=(spec.model_dump(mode='json')['validation_windows'] if eligible else
+        [{'begins_at':spec.begins_at.isoformat(),'ends_at':spec.ends_at.isoformat()}])
+    if historical is not None and (spec.version not in ('chronological_execution_v3','chronological_execution_v4') or spec.stage!='validation'
+        or historical['evidence_windows']!=expected_windows):
+        raise ValueError('Historical quality escapes sealed OOS assignment')
+    if eligible:
+        from peritus.research.historical_quality import ELIGIBLE_VERSION
+        if historical is None or historical['version']!=ELIGIBLE_VERSION:raise ValueError('Eligible OOS needs its exact quality receipt')
     summary=report['summary'];bindings=spec.bindings();expected=protocol(spec)
     rolling=spec.version=='fixed_library_revalidation_v1'
     if (report.get('scope')!=SCOPE or report.get('kind')!=('fixed_revalidation' if rolling else 'chronological_evaluation')
@@ -211,7 +252,7 @@ def validate_report(report,spec,manifest):
     coverage=summary['coverage']
     acceptance=manifest['acceptance']
     expected_warmup=int((spec.begins_at-spec.warmup_start).total_seconds()/60)
-    expected_period=int((spec.ends_at-spec.begins_at).total_seconds()/60)
+    expected_period=10080 if eligible else int((spec.ends_at-spec.begins_at).total_seconds()/60)
     if (coverage['expected_warmup_rounds']!=expected_warmup or coverage['expected_period_rounds']!=expected_period
         or any(type(coverage[k]) is not int or coverage[k]<0 for k in (
             'warmup_rounds','period_rounds','missing_rounds','late_rounds','invalid_currency_rounds'))
@@ -256,7 +297,7 @@ def validate_report(report,spec,manifest):
     candidate=summary['cases']['baseline']['books']['candidate']['summary']
     if candidate is not None:
         from peritus.research.gates import assess
-        expected_gate=assess(candidate,spec.stage,spec.policy,coverage_complete=coverage['complete'],
+        expected_gate=assess(candidate,spec.stage,spec.policy,coverage_complete=coverage['complete'] and not candidate['counts'].get('unresolved_evidence_boundary',0),
             evidence_begins_at=spec.begins_at.isoformat(),evidence_ends_at=spec.ends_at.isoformat(),config_hash=spec.bindings()['candidate'].digest)
         if summary.get('numeric_gate')!=expected_gate:raise ValueError('Numerical period gate rejected')
     reasons=evidence_reasons(summary,spec)+native_evidence_reasons(manifest,spec.source_spec.account_currency)

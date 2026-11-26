@@ -62,12 +62,11 @@ flowchart TB
     end
 
     research -->|Development gates pass| future
-    subgraph future["3 · Future qualification"]
+    subgraph future["3 · Protected qualification"]
         direction LR
-        validation["Freeze candidate<br/>7 untouched future UTC days"]
-        calibration["If validation passes: calibrate<br/>Same 14 + actual 7 days"]
-        shadow["Freeze finalist<br/>3 future UTC days of quote shadow"]
-        validation --> calibration --> shadow
+        validation["Freeze candidate<br/>7 withheld historical UTC days"]
+        shadow["Unchanged passing candidate<br/>3 future UTC days of quote shadow"]
+        validation --> shadow
     end
 
     future -->|All original qualification gates pass| release["Publish immutable qualified release<br/>Trading remains disabled"]
@@ -87,13 +86,48 @@ flowchart TB
     class enable,owner gate
 ```
 
+The historical protocol counts backward from the latest completed UTC day to
+select the latest **21 quality-eligible days within the existing 28-day audit
+horizon**. Skip ineligible calendar dates: the older fourteen are development,
+the newer seven are protected historical OOS. Selection uses data quality and
+prior exposure only, never candidate returns. Protect OOS before development
+reads. Previously disclosed dates cannot be relabeled untouched; when fewer than
+seven unused eligible days exist, protect the unused prefix and collect the
+remainder automatically. Development can continue on its frozen fourteen dates.
+The one unchanged passing candidate then receives three future live quote-shadow
+days; there is no post-OOS optimization.
+
+The 26 November eligible-day version permits segmented formal development and
+OOS. Store exact real UTC intervals, restart feature warmup within each interval,
+and buffer new entries before each interval ends. Never bridge excluded dates
+with features, labels or inventory, compress elapsed time, reset cash or invent a
+boundary sale. Retained inventory at a gap produces an insufficient-evidence
+result, not an endless engineering retry. Once seven eligible OOS dates are
+sealed, they cannot be replaced based on results. Legacy protocols remain readable
+under their original rules. The existing program upgrades by an append-only plan
+with its original fourteen development dates and all trials/results preserved.
+
+**Historical quality alignment, 26 November 2026:** new formal fourteen-day
+development and seven-day historical OOS tests use the same daily data standard:
+all 1,440 minute snapshots pass native checks, archives are verified, capture
+policy is consistent and closed global discovery outages total at most 864
+seconds per UTC day. Missing snapshots, unusable or unreviewed selected states,
+open/unknown or pool-specific gaps remain inadmissible. Original native flags,
+gap records and older frozen results remain unchanged; new source-bound packets
+carry a separate verified `historical_native_eligible_days_v2` receipt; the
+original continuous v1 reader stays available. Seven ready OOS
+days alone establish neither a passing candidate nor a qualification date.
+Financial, chronology, trial and future live quote-shadow gates still apply.
+
 The final three days combine untouched testing and quote shadow; they are one
 stage. Failed or insufficient evaluation returns a scoped conclusion to memory;
 only passing original evidence advances. A closed research gate leaves collection
 running; a closed funded gate leaves trading disabled at zero capital. Both need
 exact source and fresh accepted evidence, and funded approval additionally binds
-the wallet, capital envelope, protection and recovery. The whole research round shares ten
-counted configurations. Optional S3-pro search allows at most two submissions per
+the wallet, capital envelope, protection and recovery. New source-approved programs
+explore within existing spend, serial compute and queue limits, with ten counted
+configurations per complete experiment and every cumulative attempt retained.
+Legacy rounds keep their original ten-slot limits. Optional S3-pro search allows at most two submissions per
 Shanghai day at depth three. Daily fixed-rule revalidation and weekly replacement
 review keep the live book eligible; scaling needs another operator decision.
 
@@ -279,8 +313,10 @@ or unknown gaps, pool-specific gaps, corrupt/unusable observations, missing
 snapshots, unknown controls and reserved untouched periods remain inadmissible.
 The exact policy is `config/research/observed_cohort_policy.json`, included in
 reviewed source approval. Daily measurements and all original gaps remain visible;
-`accepted_dates`, complete-history and financial qualification retain their strict
-meaning. No missing price, pool or receipt is inferred. A subsequent ten-slot
+`accepted_dates` and complete-history retain their original meaning. The 26 November
+formal historical quality rule above also applies this threshold to new versioned
+development/OOS packets; financial qualification still requires all remaining
+gates. No missing price, pool or receipt is inferred. A subsequent legacy ten-slot
 round still needs genuinely newer eligible data and at least the existing
 seven-day step; clock passage, source changes and exhaustion cannot reset trials.
 
@@ -295,13 +331,15 @@ unresolved inventory across an excluded interval. The frozen batch/round records
 bind the selected intervals permanently; later recovery cannot rewrite them.
 
 `config/research/good_day_policy.json` owns this source-bound exploratory policy.
-A new round still shares at most ten counted configurations, advances its first
+A new legacy round still shares at most ten counted configurations, advances its first
 date by at least seven days and includes at least **seven actually new eligible
 days after the previous round's true end**. Existing rounds keep their original
-allowance and dates. Segmented development cannot qualify for validation,
-calibration, shadow or funded activation; the continuous qualification path and
-all financial gates remain. If fewer than fourteen suitable days exist within
+allowance and dates. Legacy segmented development retains its exploratory scope. The 26 November
+versioned eligible-day program is the formal segmented path; all financial gates remain. If fewer than fourteen suitable days exist within
 the lookback, research waits while independent collection continues.
+The 25 November sealed-program protocol in section 1 supersedes those round
+stopping/advancement rules for new programs. The 26 November correction selects eligible development/OOS dates, preserving
+quality checks, original timestamps and cumulative trial evidence.
 
 ## 5. Evidence ownership and reproducibility
 
@@ -519,12 +557,15 @@ unfinished original work first; otherwise wait when no useful admissible test
 exists. Do not repeat unchanged failures, force searches or fine-tune indefinitely.
 
 Before testing, freeze development scope, policy and plan. Atomically reserve
-**at most ten counted configurations per research round across all families**,
-retaining stricter idea/batch caps. Screens, failures, final revisions, fixed
+**at most ten counted configurations per complete experiment across all families**
+for new sealed programs. Continuous exploration retains all cumulative trials
+within existing budgets. Legacy rounds retain their original global ten-slot cap
+and stricter idea/batch caps. Screens, failures, final revisions, fixed
 references and required robustness neighbours count as specified by policy.
 Retries, source changes, restarts, new families and restore never reset them.
-A new round needs genuinely new audited development observations and valid calendar
+Legacy rounds need genuinely new audited development observations and valid calendar
 progression, including at least a seven-day batch step and protected periods.
+New programs instead use their sealed quality-only 14 + 7 split.
 
 ### Named-gap search
 
@@ -586,8 +627,9 @@ days remains. Always report whole-account P&L, inventory, costs and drawdown too
 | Stage | Required frozen rules |
 | --- | --- |
 | 14-day development | SQN ≥3; positive net SOL P&L; ≥100 completed trades across ≥20 mints; DD <40%; complete counted robust study |
-| 7-day validation | Freeze source/configuration before actual future untouched UTC days; no optimization; SQN ≥3/√2; positive net SOL P&L; ≥50 trades/10 mints; DD <40% |
-| Calibration | Use those 14 development + actual 7 validation days, excluding any intervening gap; select within the original shared ten-configuration allowance |
+| 7-day validation | Seal untouched historical UTC days before development reads; freeze one development winner before private OOS evaluation; no optimization; SQN ≥3/√2; positive net SOL P&L; ≥50 trades/10 mints; DD <40% |
+| New-program shadow handoff | Reuse original 14-day development evidence and the unchanged passing OOS winner; no post-OOS calibration or optimization |
+| Legacy calibration | Older batches retain their frozen 14 + 7 calibration protocol and original shared ten-configuration allowance |
 | 3-day combined untouched shadow | Freeze/arm finalist before three full future UTC days; positive net SOL P&L; ≥20 trades/10 mints; DD <40%; accepted quote-backed execution/operation |
 | Continued eligibility | Unchanged qualified rules; latest 7 days SQN ≥3/√2 and ≥50 trades/10 mints; positive stressed 7-day and recent-3-day returns; DD <min(approved limit,40%); evidence ≤36 hours old |
 
@@ -605,9 +647,11 @@ batch decision before validation/finalist commitment. Later plateau checks canno
 replace pre-freeze evidence. The √2 adjustment is a policy heuristic, not a
 significance claim. Policy hashes freeze all thresholds per batch.
 
-Calibration exposes validation data as development evidence. Its independent test
-is the subsequent three-day quote-backed shadow; there is no extra mandatory
-three-day historical holdout. Delayed startup must use actual future commitments,
+New programs never tune on the seven OOS days. The legacy reader's `calibration`
+slot reuses the original fourteen-day development evidence for those programs.
+Older batches retain their original calibration evidence. The independent final
+test is the three-day quote-backed shadow; there is no extra mandatory three-day
+historical holdout. Shadow startup must use actual future commitments,
 not nominal/backdated windows. Disclosed or consumed dates stay consumed after
 failure, restart and restore. Legacy fixed-date records keep their original readers.
 

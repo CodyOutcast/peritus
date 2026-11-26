@@ -99,6 +99,7 @@ def agenda(health,allowance,digests,primitives):
         'recorded_profiles':recorded,
         'limitations':'Capture selection and missing histories limit inference to observed eligible pools.'}
     value={'version':'bounded_research_agenda_v1','round_id':allowance.get('round_id'),
+        'capacity_kind':allowance.get('allowance_kind','counted_round'),
         'remaining_configurations':remaining,'sample_profile':profile,'questions':tracks,
         'comparison_policy':'One discriminating book per ordinary primitive. All required references and stability neighbors count before advancement.',
         'qualification_rule':'Original stability and future gates remain required; a single development book cannot qualify.',
@@ -123,7 +124,7 @@ def prompt_agenda(value,*,minimal=False):
     This is only a prompt view; it cannot change the plan or an admission gate.
     """
     if not isinstance(value,dict):return value
-    result={key:value[key] for key in ('version','plan_hash','round_id','remaining_configurations',
+    result={key:value[key] for key in ('version','plan_hash','round_id','remaining_configurations','capacity_kind',
         'scope','revisit_when','stop_when') if key in value}
     result['projection_narrowed']=True
     result['questions']=[{key:row[key] for key in ('feature','question','state',

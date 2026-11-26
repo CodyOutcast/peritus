@@ -49,7 +49,7 @@
   let strategyKey = '', accountKey = '', planKey = '';
   function researchPlan(plan) {
     const target=$('#research-agenda-content');if(!target || !plan || plan.plan_hash===planKey)return;
-    planKey=plan.plan_hash;target.replaceChildren(node('p',`Choose a faithful unanswered question within ${shown(plan.remaining_configurations)} remaining configurations. Comparisons count together. Waiting for evidence is a valid result.`,'prose'));
+    planKey=plan.plan_hash;target.replaceChildren(node('p',plan.capacity_kind==='existing_spend_and_compute_limits' ? 'Exploration continues within existing spending and compute limits. Each complete experiment may contain up to 10 counted configurations; comparisons count together. All prior attempts remain recorded.' : plan.remaining_configurations===0 ? 'No configuration slots remain in this round. Further tests await another eligible data window.' : `Choose a faithful unanswered question within ${shown(plan.remaining_configurations)} remaining configurations. Comparisons count together.`,'prose'));
     for(const question of plan.questions || []) target.append(node('p',`${question.question} · ${words(question.state)} · minimum ${question.minimum_counted_configurations} configurations · ${words(question.qualification_path)}`,'prose'));
     for(const lesson of plan.lessons || []) {
       const row=node('p',`${words(lesson.disposition)} · ${lesson.next_action} Sample detail: ${words(lesson.sample?.detail_state)}. `,'prose');
@@ -71,8 +71,8 @@
         || filter === 'attention' && ['untested','technical_failure'].includes(item.status);
       return match && state;
     });
-    text('#strategy-count', `${items.length} configurations`);
-    text('#strategy-filter-count', `${filtered.length} of ${items.length} shown`);
+    text('#strategy-count', `${model?.strategy_total==null ? '' : model.strategy_total+' registered · '}${items.length} shown`);
+    text('#strategy-filter-count', `${filtered.length} matches among ${items.length} displayed configurations. Older records remain in permanent evidence.`);
     target.replaceChildren();
     if (!filtered.length) { target.append(node('p', items.length ? 'No matching configurations. Try another name or evidence state.' : 'No configurations registered. Research begins after source approval, accepted data and deliberate enablement.', 'empty-state compact-empty')); return; }
     const {result, body} = table(['Strategy / inspect','Evidence state','Net P&L','SQN','Trades','Max DD'], 'Published development statistics · individual modeled books');
@@ -250,7 +250,7 @@
     const account=model.account;
     if (data.research_control) text('#mode-research',data.research_control.enabled ? 'enabled' : 'paused');
     text('#mode-capital',shown(account.capital_sol)+' SOL');
-    const currentAccount=JSON.stringify(account),currentStrategies=JSON.stringify(model.strategies);
+    const currentAccount=JSON.stringify(account),currentStrategies=JSON.stringify([model.strategy_total,model.strategies]);
     if (currentAccount!==accountKey) { accountKey=currentAccount;accountView(account); }
     if (currentStrategies!==strategyKey) {strategyKey=currentStrategies;strategies(model.strategies);}
     const summary=$('#overview-account');
@@ -273,7 +273,18 @@
       }
     }
     if (data.published) {text('#overview-qualified',data.published.qualified);text('#overview-releases',data.published.release_eligible);}
-    if (data.research_round) text('#pipeline-round',`${data.research_round.used} / ${data.research_round.maximum_trials} configurations`);
+    if (data.research_round) text('#pipeline-round',data.research_round.program_id ? `${data.research_round.used} counted configurations in this program · existing spend/compute limits` : `${data.research_round.used} / ${data.research_round.maximum_trials} configurations`);
+    if (data.research_progress) {
+      const progress=data.research_progress,jobs=progress.round_jobs;
+      text('#pipeline-activity',`Last completed backtest: ${progress.last_completed_at ? time(progress.last_completed_at) : 'None recorded'}. Current ${progress.historical_program ? 'program' : 'round'}: ${jobs.completed} completed jobs · ${jobs.technical_failure} technical failures · ${jobs.running} running · ${jobs.queued} queued. Job counts differ from configuration slots when comparisons share one job.`);
+      const p=progress.historical_program;
+      const eligibleOos = p?.eligible_days_protocol;
+      const skipped = Object.entries(p?.excluded_validation_dates_display || {}).map(([day,reasons])=>`Skipped ${day}: ${reasons.join('; ')}.`).join(' ');
+      text('#pipeline-oos',p ? (eligibleOos
+        ? `${p.selection_explanation} Ready UTC dates: ${p.validation_dates_display}. Earliest complete test: ${p.earliest_test_display}. ${p.validation_timing_explanation} ${skipped} ${p.explanation}`
+        : `Protected historical out-of-sample test: ${p.validation_days_ready} of 7 audited days ready · ${time(p.validation_begins_at)} to ${time(p.validation_ends_at)}. Earliest complete test: ${p.earliest_test_display || time(p.validation_ends_at)}, if all data and candidate gates pass. ${p.explanation || words(p.state)}`) + ' Optimization uses only the separate 14 development days. The live shadow stage lasts 3 future days and uses no real trades.' : '');
+      text('#pipeline-excluded',Object.keys(progress.excluded_dates || {}).length ? 'Excluded UTC dates: '+Object.entries(progress.excluded_dates).map(([day,reasons])=>`${day} (${reasons.map(words).join(', ')})`).join('; ')+'.' : '');
+    }
     if (data.research_search) text('#pipeline-search',`${data.research_search.quota.used} / 2 S3-pro submissions · Shanghai day`);
   }
   const dialog=$('#action-review');
@@ -296,6 +307,7 @@
     available=fresh;const notice=$('#refresh-notice');if(notice) notice.hidden=fresh;
     document.body.classList.toggle('snapshot-unavailable',!fresh);
     if (!fresh && $('#pipeline-state')) {text('#pipeline-state','Research status unavailable');$('#pipeline-state').dataset.tone='unavailable';}
+    if (!fresh) {text('#pipeline-reason','Current research status could not be refreshed. The previous snapshot cannot confirm readiness or a restart date.');text('#pipeline-activity','Worker and test activity unavailable.');text('#pipeline-oos','Historical out-of-sample readiness unavailable.');text('#pipeline-excluded','');text('#overview-pipeline','Research status unavailable. Refresh to check current progress.');}
     if (!fresh && $('#research-agenda-content')) {text('#research-agenda-content','Research agenda unavailable. Refresh to retrieve current readiness and recorded lessons.');planKey='';}
     if (!fresh) for (const step of document.querySelectorAll('.pipeline-steps li')) {step.classList.remove('current-step');step.removeAttribute('aria-current');}
     if (!fresh && dialog?.open) dialog.close('cancel');

@@ -258,7 +258,8 @@ def validate_study_report(report,spec,manifest):
             and not cases['baseline']['books']['candidate']['summary']['counts'].get('unresolved_evidence_boundary',0),config_hash=spec.digest)
     if summary.get('numeric_gate')!=expected_gate:raise ValueError('Numerical development gate rejected')
     reasons=insufficiency(summary,spec)
-    if not (manifest['acceptance'].get('native_sol_seven_day_gate',manifest['acceptance']['capture_seven_day_gate']) if spec.account_currency=='SOL' else manifest['acceptance']['capture_seven_day_gate']):reasons.insert(0,'capture_seven_day_gate')
+    from peritus.research.historical_quality import capture_gate
+    if not capture_gate(manifest,spec.account_currency):reasons.insert(0,'capture_seven_day_gate')
     if (summary['insufficient_reasons']!=reasons or
         report['outcome']!=('insufficient_evidence' if reasons else 'exploratory_only') or
         summary['baseline_comparisons']!=cases['baseline']['comparisons'] or
@@ -269,7 +270,7 @@ def validate_study_report(report,spec,manifest):
 
 
 @accounting
-def evaluate(rounds,spec,emit):
+def evaluate(rounds,spec,emit,*,eligible_days=False):
     protocol=plan(spec)
     references=reference_specs(spec)
     groups={};case_groups={};histories={'normal':deque(),'stale_feed':deque()}
@@ -288,7 +289,10 @@ def evaluate(rounds,spec,emit):
             if last is not None and current!=segment:
                 if current and segment and current[0]>segment[1] and any(
                     group['book'].positions or group['book'].entries for group in groups.values()):
-                    raise ValueError('Unresolved inventory cannot cross excluded development dates')
+                    if not eligible_days:raise ValueError('Unresolved inventory cannot cross excluded development dates')
+                    for group in groups.values():group['book'].counts['unresolved_evidence_boundary']+=1
+                    emit({'type':'evidence_boundary_blocked','at':last.isoformat(),'reason':'unresolved_inventory_before_excluded_dates'})
+                    break
                 for history in histories.values():history.clear()
                 for group in groups.values():
                     book=group['book'];book.counts['unresolved_evidence_boundary']+=int(bool(book.positions or book.entries))
@@ -408,8 +412,10 @@ def run(input_dir,output_dir):
     with (output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='',fileobj=target,mode='wb',mtime=0) as result:
             summary=evaluate(read_frames(input_dir/'rounds.jsonl.gz'),spec,
-                lambda row:result.write(canonical(row)+b'\n'))
-    if not (manifest['acceptance'].get('native_sol_seven_day_gate',manifest['acceptance']['capture_seven_day_gate']) if spec.account_currency=='SOL' else manifest['acceptance']['capture_seven_day_gate']):summary['insufficient_reasons'].insert(0,'capture_seven_day_gate')
+                lambda row:result.write(canonical(row)+b'\n'),
+                eligible_days=manifest['acceptance'].get('historical_quality',{}).get('version')=='historical_native_eligible_days_v2')
+    from peritus.research.historical_quality import capture_gate
+    if not capture_gate(manifest,spec.account_currency):summary['insufficient_reasons'].insert(0,'capture_seven_day_gate')
     from peritus.research.gates import assess,development_coverage
     from peritus.research.policy import load_policy
     summary['numeric_gate']=assess(summary['cases']['baseline']['books']['candidate']['summary'],

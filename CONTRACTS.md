@@ -15,6 +15,62 @@ Python paths in the source maps are relative to `src/peritus/`.
 
 ## Research runtime
 
+The historical OOS protocol supersedes the global stopping counter for new
+`research_program` records only. Migration128 and source-bound
+`historical_oos_program_v2` implement the operator's 26 November correction:
+latest 21 quality-eligible completed days within 28, older14 development/newer7
+OOS, skipping bad dates. Unseen OOS is protected before development reads;
+previously exposed dates are never relabeled. If fewer than seven unused days
+exist, protect an eligible unused prefix and future data until enough accumulate.
+`research_program_eligible_plan` appends the upgrade without modifying an original
+program/trial/result. `research_program_oos_selection` permanently seals exactly
+seven eligible unseen dates under the existing serial worker and gates. SQL
+independently checks selection, source, immutable windows, admission and exposure.
+`research_effective_program` preserves legacy readers while supplying the current
+reviewed plan. No cash, trial, attempt, quota or spend counters are reset.
+
+`chronological_execution_v4` binds exact `validation_windows` and actual development
+end; v1/v2/v3 serialized bytes remain unchanged. Private catalogs/native packets
+include selected intervals only. Warmup occurs inside each selected OOS interval,
+entries stop before its buffered end, and features/labels/inventory never bridge
+excluded time. Retained inventory produces an explicit insufficient-evidence
+result, never a fabricated sale or unbounded technical retry. The unchanged winner
+must pass all original financial gates and three future live quote-shadow days.
+Old programs, fixed dates, strict native flags and results remain historical facts.
+Ten configurations bound a complete experiment; legacy rounds retain their caps.
+The dashboard distinguishes total quality-eligible history, unused OOS dates,
+skipped dates, conditional timing and candidate readiness. It cannot infer
+qualification from a day count. Long job supervision binds its
+heartbeat to the original job ID after source, resource and capture checks.
+
+`chronological_execution_v3` binds the original program seal, candidate freeze
+and exact historical validation dates; v1/v2 serialization is unchanged. One
+trusted full-population robust selection consumes a protected period. Validation
+is evaluated once using the original private assignment and bounded original
+attempts. A passing candidate/source/configuration is reused unchanged for three
+future live quote-shadow days, with no post-OOS optimization. Existing qualification
+readers call that source slot `calibration`; it reuses the original fourteen-day
+report and is explicitly labeled as such. No synthetic evidence or numeric pass
+authorizes funding. Manifests retain all counted trials (bounded to 1,000 for this
+format); this is a storage bound, not new spend authority.
+
+The existing research-job timer advances metadata/private evaluation under the
+shared fence. `shadow-step auto` uses the existing shadow service template and
+its deliberately provisioned quote-only environment/approval marker. It arms
+only passing original OOS evidence and supervises the original book after research
+pause. Shadow publication remains once-only. A protected period can retire only
+with immutable expiry, confirmed excessive discovery loss, failed validation or
+actual shadow-session handoff evidence. Delayed audit/archive checks wait rather
+than discard the period; every retired OOS interval remains consumed for future
+OOS selection. Historical SQL readers and applied migration bytes stay intact.
+
+Safe reconnect diagnostics retain only category, explicit HTTP status, errno,
+close code and next retry time; origin stays unconfirmed. Retry-After is honored
+for429/503 within a one-day bound, with minute supervision while waiting. Existing
+independent snapshot capture/reconciliation, quotas and evidence rules remain;
+missing minute states are never fabricated. No additional feed or platform is
+introduced.
+
 Research runs only after the source, data, capacity, provider and manual-control
 gates in [RUNBOOK.md](RUNBOOK.md#delayed-manual-research-startup). Collection,
 archives, integrity, backup, retention and monitoring operate independently of
@@ -210,9 +266,10 @@ One bounded persistent queue normally schedules two worthwhile new-hypothesis
 experiments before one justified improvement. Improvements need repeatable
 cost-aware development evidence and a specific question. Original jobs keep
 priority. Mandatory references, failures, neighbours and recovered duplicate work
-all retain their original identities. Every family shares at most ten counted
-configurations per research round; only genuinely new audited development dates
-can establish a valid new round.
+all retain their original identities. Legacy rounds share at most ten counted
+configurations across families and need genuinely new audited development dates
+for a new round. New sealed programs use ten per complete experiment and retain
+every cumulative trial within the existing spending, queue and compute limits.
 
 ### Search and inference
 
@@ -283,9 +340,19 @@ dashboard summaries. The current numerical policy lives in
 | Stage | Required original evidence |
 | --- | --- |
 | Development | Fourteen usable audited UTC days; frozen config/source/dataset; complete archived counted study and numerical gate |
-| Validation | Candidate/source frozen before seven actual future untouched UTC days; original commitment, evaluation release/report and verified artifacts |
-| Calibration | Original fourteen development plus seven actual validation days, excluding any intervening gap; same shared trial allowance and complete robust study |
+| Validation | New programs protect seven quality-selected historical OOS days before development, then freeze one unchanged winner; legacy calendars retain their prospective freeze. Original commitment, evaluation release/report and verified artifacts are required |
+| Legacy calibration | Original fourteen development plus seven actual validation days, excluding intervening gaps; new programs reuse the unchanged development winner for final shadow readiness without post-OOS retuning |
 | Quote shadow | Finalist frozen/armed before three full future UTC days; original publication head/sequence, complete coverage/accounting and verified archive |
+
+New eligible-day historical development and sealed historical OOS packets share
+`historical_native_eligible_days_v2` (original continuous v1 receipts stay readable): 1,440 native snapshot minutes per UTC day, verified
+archive, one capture policy, usable/reviewed selected states, and at most 864
+seconds of closed global PumpPortal discovery outage per day (interval union).
+Missing snapshots, open/unknown and pool-specific gaps still fail. The immutable
+manifest stores a derived receipt alongside original strict native flags; report
+readers recompute it. Original reports and old queued sources retain their rules.
+The policy is source-bound in `config/research/historical_quality_policy.json`;
+it does not relabel legacy segmented history, USDC or future live shadow.
 | Execution/operation | Every original quote use bound to its prospective, fresh, recomputed whole technical receipt, exact costs and complete original operation |
 | Review/trials | Complete counted population, original failures/references/neighbours, source/report/review identities and both pre-freeze winner receipts |
 
@@ -302,10 +369,12 @@ mandatory references, failed/cancelled attempts and registered neighbours. Missi
 unfinished work returns waiting; terminal failures stay nonwinners. Source,
 dataset, window and risk/cost evidence must be comparable. A robust centre needs
 its two counted ±5-minute neighbours, each with positive SQN and at least 80% of
-the centre. An edge cannot invent an uncounted neighbour. At most ten shared
-configurations count across development/calibration; retries never reset them.
+the centre. An edge cannot invent an uncounted neighbour. Legacy batches retain
+their ten shared development/calibration configurations. New programs compare the
+full counted population under the bounded original-evidence manifest; a ten-row
+planning or display limit cannot truncate selection. Retries never reset counts.
 
-One immutable decision per batch/stage precedes the future validation/finalist
+One immutable decision per batch/stage precedes candidate validation/finalist
 commitment. A different named candidate returns the original selected winner
 without consuming a new window. Selection/freeze share their population locks;
 late receipts cannot upgrade a candidate to preselected evidence. Standalone

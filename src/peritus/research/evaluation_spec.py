@@ -23,12 +23,16 @@ def fixed_bindings(source,candidate_role):
 
 class EvaluationSpec(BaseModel):
     model_config=ConfigDict(extra='forbid',frozen=True)
-    version: Literal['chronological_execution_v1','chronological_execution_v2']='chronological_execution_v1'
+    version: Literal['chronological_execution_v1','chronological_execution_v2','chronological_execution_v3','chronological_execution_v4']='chronological_execution_v1'
     stage: Literal['development','validation','holdout']
     forward_shadow_start: datetime | None = None
     finalist_frozen_at: datetime | None = None
     validation_begins_at: datetime | None = None
     validation_frozen_at: datetime | None = None
+    validation_program_id: UUID | None = None
+    validation_sealed_at: datetime | None = None
+    validation_windows: list[dict[str,datetime]] | None = None
+    actual_development_end: datetime | None = None
     batch_id: UUID
     commitment_id: UUID
     source_run_id: UUID
@@ -44,16 +48,31 @@ class EvaluationSpec(BaseModel):
         if isinstance(source,StudySpec) and source.study_version=='matched_depth_replay_v1':
             raise ValueError('Matched depth protocol is exploratory development only; no registered stability/promotion evidence')
         development_end=datetime.combine(self.batch_start,datetime.min.time(),timezone.utc)+timedelta(days=14)
-        if self.version=='chronological_execution_v2':
+        if self.version=='chronological_execution_v4':
+            from peritus.research.calendar import windows
+            selected=windows(self.validation_windows,168)
+            if (self.actual_development_end is None or utc(self.actual_development_end)<development_end
+                or self.validation_begins_at is None or utc(self.validation_begins_at)!=selected[0]['begins_at']
+                or any(t.time()!=datetime.min.time() for w in selected for t in w.values())):
+                raise ValueError('Eligible historical OOS requires exact full UTC days and actual development end')
+            development_end=utc(self.actual_development_end)
+        elif self.validation_windows is not None or self.actual_development_end is not None:
+            raise ValueError('Original calendars cannot acquire eligible-day windows')
+        if self.version in ('chronological_execution_v2','chronological_execution_v3','chronological_execution_v4'):
             if self.stage=='holdout' and self.forward_shadow_start is None:raise ValueError('Actual shadow dates are required')
             if (self.validation_begins_at is None or self.validation_frozen_at is None
                 or utc(self.validation_begins_at)<development_end
                 or utc(self.validation_begins_at).time()!=datetime.min.time()
-                or utc(self.validation_frozen_at)>=utc(self.validation_begins_at)
+                or (self.version=='chronological_execution_v2' and utc(self.validation_frozen_at)>=utc(self.validation_begins_at))
                 or source.account_currency!='SOL' or self.policy.version!='sol-sqn-v2'):
                 raise ValueError('Actual validation requires a prospective UTC freeze')
+            if self.version in ('chronological_execution_v3','chronological_execution_v4') and (self.validation_program_id is None
+                or self.validation_sealed_at is None or utc(self.validation_sealed_at)>utc(self.validation_frozen_at)):
+                raise ValueError('Historical OOS requires a protected program sealed before candidate selection')
         elif self.validation_begins_at is not None or self.validation_frozen_at is not None:
             raise ValueError('Historical calendar cannot acquire new validation dates')
+        if self.version not in ('chronological_execution_v3','chronological_execution_v4') and (self.validation_program_id is not None or self.validation_sealed_at is not None):
+            raise ValueError('Original calendars cannot acquire a historical seal')
         if (self.forward_shadow_start is None)!=(self.finalist_frozen_at is None):raise ValueError('Incomplete prospective shadow freeze')
         if self.forward_shadow_start is not None:
             start=self.forward_shadow_start;freeze=self.finalist_frozen_at
@@ -62,7 +81,7 @@ class EvaluationSpec(BaseModel):
                 or start.tzinfo is None or freeze.tzinfo is None or start<lower or start<=freeze
                 or start.astimezone(timezone.utc).time()!=datetime.min.time()):
                 raise ValueError('Invalid prospective combined shadow window')
-            if self.version=='chronological_execution_v2' and utc(freeze)<lower:
+            if self.version in ('chronological_execution_v2','chronological_execution_v3','chronological_execution_v4') and utc(freeze)<lower:
                 raise ValueError('Final calibration follows all actual validation days')
         if isinstance(source,StudySpec) and source.selection_role!='candidate':
             raise ValueError('Source run must retain its original primary configuration')
@@ -82,10 +101,12 @@ class EvaluationSpec(BaseModel):
 
     @property
     def ends_at(self):
+        if self.stage=='validation' and self.version=='chronological_execution_v4':return utc(self.validation_windows[-1]['ends_at'])
         return self.begins_at+timedelta(days={'development':14,'validation':7,'holdout':3}[self.stage])
 
     @property
     def validation_end(self):
+        if self.version=='chronological_execution_v4':return utc(self.validation_windows[-1]['ends_at'])
         return (utc(self.validation_begins_at)+timedelta(days=7) if self.validation_begins_at is not None else
             datetime.combine(self.batch_start,datetime.min.time(),timezone.utc)+timedelta(days=21))
 
@@ -96,6 +117,13 @@ class EvaluationSpec(BaseModel):
         value=handler(self)
         if self.version=='chronological_execution_v1':
             value.pop('validation_begins_at',None);value.pop('validation_frozen_at',None)
+        if self.version not in ('chronological_execution_v3','chronological_execution_v4'):
+            value.pop('validation_program_id',None);value.pop('validation_sealed_at',None)
+        if self.version=='chronological_execution_v4' and self.validation_windows is not None:
+            from peritus.research.calendar import serialized
+            value['validation_windows']=serialized(self.validation_windows)
+        if self.version!='chronological_execution_v4':
+            value.pop('validation_windows',None);value.pop('actual_development_end',None)
         return value
 
     def bindings(self):
@@ -106,6 +134,7 @@ class EvaluationSpec(BaseModel):
 
     @property
     def warmup_start(self):
+        if self.stage=='validation' and self.version=='chronological_execution_v4':return self.begins_at
         minutes=max(max(s.warmup_minutes,s.lookback_minutes) for s in self.bindings().values())+5
         return self.begins_at-timedelta(minutes=minutes)
 

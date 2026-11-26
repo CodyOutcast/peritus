@@ -78,7 +78,12 @@ def audit_paths(project):
     # The coordinator's native auditor is allowed only if its actual code and
     # decoder/fee/token definitions are identical to the committed source. A
     # later decoder cannot silently reinterpret an earlier strategy's input.
-    return [*sorted((project/'src/peritus/data').glob('*.py')),
+    return [*(path for path in sorted((project/'src/peritus/data').glob('*.py'))
+            # These supervise capture or project provider receipts into the
+            # registry. extract_round/Decoder never use them to interpret the
+            # frozen snapshot bytes. Keep every native reader/schema bound.
+            if path.name not in ('collector.py','discovery_connection.py',
+                'receipts.py','reconciliation.py','verification.py')),
         project/'src/peritus/research/dataset.py',project/'src/peritus/research/files.py',
         # Compare the native decoder's actual schemas. Adding an unrelated
         # execution IDL must not invalidate an already committed native source.
@@ -101,7 +106,11 @@ async def assigned_catalog(conn,spec):
                 ON a.first_received=r.first_received AND a.kind IN
                 ('pool_snapshots','capture_admission','quote_marks','pool_scout','pool_activity')
             WHERE s.due_at>=%s AND s.due_at<%s AND s.decided_at<%s AND s.decided_at<=clock_timestamp()
-            GROUP BY s.id,r.id ORDER BY s.due_at''',(spec.warmup_start,spec.ends_at,spec.ends_at))).fetchall()
+            AND (%s::jsonb IS NULL OR EXISTS(SELECT FROM jsonb_array_elements(%s::jsonb) w
+              WHERE s.due_at>=(w->>'begins_at')::timestamptz AND s.due_at<(w->>'ends_at')::timestamptz))
+            GROUP BY s.id,r.id ORDER BY s.due_at''',(spec.warmup_start,spec.ends_at,spec.ends_at,
+                Jsonb(spec.model_dump(mode='json')['validation_windows']) if spec.version=='chronological_execution_v4' and spec.stage=='validation' else None,
+                Jsonb(spec.model_dump(mode='json')['validation_windows']) if spec.version=='chronological_execution_v4' and spec.stage=='validation' else None))).fetchall()
         gaps=await (await conn.execute('''SELECT source,pool,started_at,ended_at,reason FROM coverage_gap
             WHERE started_at<%s AND coalesce(ended_at,%s)>=%s AND recovered_at IS NULL ORDER BY started_at''',
             (spec.ends_at,spec.ends_at,spec.warmup_start))).fetchall()
@@ -124,9 +133,24 @@ def freeze_period(settings,project,spec,catalog,frozen,directory,stopped=None):
     records=[row|{'due_at':stamp(row['due_at']),'decided_at':stamp(row['decided_at'])} for row in records]
     def progress(_):
         if stopped and stopped.is_set():raise RuntimeError('Private audit preempted')
-    manifest=freeze(settings.data_dir,records,catalog['gaps'],directory,Decoder(frozen/'config'),spec.source_hash,progress=progress)
+    eligible=spec.version=='chronological_execution_v4' and spec.stage=='validation'
+    assigned=spec.model_dump(mode='json')['validation_windows'] if eligible else None
+    gaps=catalog['gaps']
+    if eligible:
+        from peritus.research.calendar import windows
+        selected=windows(assigned)
+        gaps=[g for g in gaps if any(stamp(g['started_at'])<w['ends_at'] and (g['ended_at'] is None or stamp(g['ended_at'])>w['begins_at']) for w in selected)]
+    manifest=freeze(settings.data_dir,records,gaps,directory,Decoder(frozen/'config'),spec.source_hash,progress=progress,
+        evidence_windows=assigned)
     manifest.pop('dataset_hash')
     manifest.update(schema_version=3,scope='assigned_chronological_period',evaluation_hash=spec.digest)
+    from peritus.research.historical_quality import enabled,attach,ELIGIBLE_VERSION
+    if eligible:
+        if not enabled(frozen):raise ValueError('Frozen source lacks eligible historical quality policy')
+        attach(manifest,'validation',assigned,version=ELIGIBLE_VERSION);manifest.pop('dataset_hash')
+    elif spec.version=='chronological_execution_v3' and spec.stage=='validation' and enabled(frozen):
+        attach(manifest,'validation',[{'begins_at':spec.begins_at.isoformat(),'ends_at':spec.ends_at.isoformat()}])
+        manifest.pop('dataset_hash')
     manifest['dataset_hash']=hashlib.sha256(canonical(manifest)).hexdigest()
     write_json(directory/'manifest.json',manifest)
     return manifest
@@ -136,15 +160,23 @@ async def load_commitment(conn,identity,stage):
     if stage not in ('validation','holdout'):raise ValueError('Unknown sealed evaluation stage')
     table=sql.Identifier('validation_commitment' if stage=='validation' else 'finalist_commitment')
     row=await (await conn.execute(sql.SQL('''SELECT c.*,r.config AS source_spec,b.starts_at,b.policy,b.calendar_version,v.config AS selected_config,
-        validation.begins_at AS actual_validation_start,validation.committed_at AS actual_validation_freeze
+        validation.begins_at AS actual_validation_start,validation.committed_at AS actual_validation_freeze,
+        b.program_id,p.created_at AS validation_sealed_at,p.policy->>'version' AS program_version,
+        b.development_end AS actual_development_end,research_program_validation_windows(b.program_id) AS validation_windows
         FROM {} c JOIN research_run r ON r.id=c.source_run_id JOIN research_batch b ON b.id=c.batch_id
         LEFT JOIN validation_commitment validation ON validation.batch_id=b.id
+        LEFT JOIN LATERAL research_effective_program(b.program_id) p ON p.id=b.program_id
         JOIN strategy_variant v ON v.id=c.variant_id WHERE c.id=%s''').format(table),(identity,))).fetchone()
     if row is None:raise ValueError('Unknown prospective commitment')
     forward={}
     if row['calendar_version']=='prospective_v2':
         forward.update(version='chronological_execution_v2',validation_begins_at=row['actual_validation_start'],
             validation_frozen_at=row['actual_validation_freeze'])
+        if row['program_id']:
+            forward.update(version='chronological_execution_v3',validation_program_id=row['program_id'],
+                validation_sealed_at=row['validation_sealed_at'])
+            if row['program_version']=='historical_oos_program_v2':
+                forward.update(version='chronological_execution_v4',validation_windows=row['validation_windows'],actual_development_end=row['actual_development_end'])
     if stage=='holdout' and row['policy'].get('version')=='sol-sqn-v2' and row['source_spec'].get('cost_model')=='native_sol_rank_budget_v2':
         forward.update(forward_shadow_start=row['begins_at'],finalist_frozen_at=row['committed_at'])
     spec=EvaluationSpec(**forward,stage=stage,batch_id=row['batch_id'],commitment_id=identity,source_run_id=row['source_run_id'],
@@ -179,7 +211,7 @@ async def assign(pool,settings,identity,stage):
                         write_json(recovered,payload);os.replace(recovered,directory/name)
                 fsync_dir(directory);fsync_dir(directory.parent)
                 return existing,commitment,spec
-            close=spec.ends_at if spec.version=='chronological_execution_v2' else spec.ends_at-timedelta(minutes=1)
+            close=spec.ends_at if spec.version!='chronological_execution_v1' else spec.ends_at-timedelta(minutes=1)
             if datetime.now(timezone.utc)<close:raise ValueError('Evaluation period is not closed')
             directory=cache_path(settings.data_dir,f'evaluation/runs/{run_id}',('evaluation/runs',))
             if not directory.exists():
@@ -264,7 +296,7 @@ async def publish(pool,settings,row,attempt,commitment,spec):
     return {'run_id':str(row['id']),'stage':spec.stage,'outcome':report['outcome'],'deduplicated':bool(released)}
 
 
-async def evaluate(settings,identity,stage='holdout'):
+async def evaluate(settings,identity,stage='holdout',*,scheduled=False):
     boundary=await asyncio.to_thread(check_boundary,settings)
     if boundary['state']!='passed':raise RuntimeError('Native capture access preflight is blocked')
     project=settings.config_file.parent.parent.resolve()
@@ -275,6 +307,13 @@ async def evaluate(settings,identity,stage='holdout'):
             if not locked['locked']:raise RuntimeError('Another serial research task is active')
             attempt=None;freeze_task=None;stopped=threading.Event()
             try:
+                work_guard=guard
+                if scheduled:
+                    from peritus.research.job_fence import Fence
+                    from peritus.research.program_runtime import admitted
+                    async def scope(conn):await admitted(conn,settings)
+                    work_guard=Fence(guard);work_guard.scope_check=scope
+                    await work_guard.check()
                 check_resources(settings)
                 health=await (await guard.execute("SELECT state,updated_at FROM service_status WHERE name='snapshot_collector'")).fetchone()
                 await guard.commit()
@@ -308,7 +347,7 @@ async def evaluate(settings,identity,stage='holdout'):
                     shutil.copyfile(source_file,staging/'source.tar.gz')
                     catalog=json.loads((base/'catalog.json').read_text())
                     freeze_task=asyncio.create_task(asyncio.to_thread(freeze_period,settings,project,spec,catalog,frozen,staging,stopped))
-                    await wait_task(freeze_task,pool,guard,'Recovering the original unfinished evaluation packet.',{'stage':stage},settings)
+                    await wait_task(freeze_task,pool,work_guard,'Recovering the original unfinished evaluation packet.',{'stage':stage},settings)
                     verify_files(staging,row['inputs'])
                     durable(staging);inputs.mkdir(mode=0o700,exist_ok=True)
                     for name in missing:os.replace(staging/name,inputs/name)
@@ -320,7 +359,7 @@ async def evaluate(settings,identity,stage='holdout'):
                         shutil.copyfile(source_file,staging/'source.tar.gz')
                         catalog=json.loads((base/'catalog.json').read_text())
                         freeze_task=asyncio.create_task(asyncio.to_thread(freeze_period,settings,project,spec,catalog,frozen,staging,stopped))
-                        await wait_task(freeze_task,pool,guard,'Auditing a private, immutable period assignment.',{'stage':stage},settings)
+                        await wait_task(freeze_task,pool,work_guard,'Auditing a private, immutable period assignment.',{'stage':stage},settings)
                         durable(staging);os.replace(staging,inputs);fsync_dir(base)
                     manifest=json.loads((inputs/'manifest.json').read_text())
                     if checksum(inputs/'catalog.json')!=row['catalog_sha256'] or checksum(inputs/'source.tar.gz')!=spec.source_hash:
@@ -332,7 +371,7 @@ async def evaluate(settings,identity,stage='holdout'):
                         row=await (await conn.execute('SELECT * FROM evaluation_run WHERE id=%s',(row['id'],))).fetchone()
                 verify_files(inputs,row['inputs'])
                 output=directory/'output';output.mkdir(mode=0o700)
-                await compute(frozen,inputs,output,pool,guard,settings,kind='chronological_evaluation')
+                await compute(frozen,inputs,output,pool,work_guard,settings,kind='chronological_evaluation')
                 manifest=json.loads((inputs/'manifest.json').read_text());report=json.loads((output/'report.json').read_text())
                 validate_report(report,spec,manifest);outputs=file_map(output,OUTPUTS);durable(directory)
                 fsync_dir(directory.parent);fsync_dir(base)

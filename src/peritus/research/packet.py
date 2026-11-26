@@ -67,6 +67,25 @@ def reuse(input_dir,output_dir):
         'input_metadata_from_verified_prepared_packet') else 'registered_input')
     plan['original_job_state']=request['original'].get('original_job_state')
     manifest['source_hash']=request['current']['source_hash'];manifest.pop('dataset_hash')
+    from peritus.research.historical_quality import POLICY,attach
+    from peritus.research.source import bundle_hashes
+    hashes=bundle_hashes(root/'current-source.tar.gz',request['current']['source_hash'],root/'runtime')
+    # The original native bytes are reusable; the new quality receipt belongs
+    # only to a source that explicitly includes the reviewed policy.
+    manifest['acceptance'].pop('historical_quality',None)
+    if POLICY in hashes:
+        from peritus.research.historical_quality import configured_version,ELIGIBLE_VERSION
+        quality_version=configured_version(Path(__file__).resolve().parents[3])
+        if (not quality_version
+            or hashes[POLICY]!=checksum(Path(__file__).resolve().parents[3]/POLICY)
+            or any(hashes.get('src/peritus/research/'+name)!=checksum(Path(__file__).with_name(name))
+                for name in ('historical_quality.py','history_exception.py','calendar.py'))):
+            raise ValueError('Packet historical quality policy differs from reviewed source')
+        from peritus.research.jobs import CATALOG_LIMIT
+        catalog=read_json(root/'current-catalog.json',CATALOG_LIMIT)
+        if len(catalog.get('evidence_windows',[]))==1 or quality_version==ELIGIBLE_VERSION:
+            attach(manifest,'development',catalog['evidence_windows'],version=quality_version)
+    manifest.pop('dataset_hash',None)
     manifest['dataset_hash']=digest(manifest)
     write_json(Path(output_dir)/'manifest.json',manifest)
     write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'verified',

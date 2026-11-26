@@ -595,7 +595,7 @@ class Book:
 
 
 @accounting
-def evaluate(rounds, spec, emit):
+def evaluate(rounds, spec, emit, *, eligible_days=False):
     from peritus.research.calendar import round_window,entry_cutoff
     history = deque()
     book = Book(spec, emit)
@@ -611,7 +611,11 @@ def evaluate(rounds, spec, emit):
         current=round_window(raw)
         if last is not None and current!=segment:
             if current and segment and current[0]>segment[1] and (book.positions or book.entries):
-                raise ValueError('Unresolved inventory cannot cross excluded development dates')
+                if not eligible_days:raise ValueError('Unresolved inventory cannot cross excluded development dates')
+                book.counts['unresolved_evidence_boundary']+=1
+                emit({'type':'evidence_boundary_blocked','at':last.isoformat(),'reason':'unresolved_inventory_before_excluded_dates'})
+                row=history[-1]
+                break
             book.counts['unresolved_evidence_boundary']+=int(bool(book.positions or book.entries))
             history.clear();next_decision=None
         segment=current
@@ -656,8 +660,10 @@ def run(input_dir, output_dir):
     with (output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='', fileobj=target, mode='wb', mtime=0) as result:
             summary = evaluate(read_frames(input_dir/'rounds.jsonl.gz'), spec,
-                               lambda row: result.write(canonical(row)+b'\n'))
-    data_gate=manifest['acceptance'].get('native_sol_seven_day_gate',manifest['acceptance']['capture_seven_day_gate']) if spec.account_currency=='SOL' else manifest['acceptance']['capture_seven_day_gate']
+                               lambda row: result.write(canonical(row)+b'\n'),
+                               eligible_days=manifest['acceptance'].get('historical_quality',{}).get('version')=='historical_native_eligible_days_v2')
+    from peritus.research.historical_quality import capture_gate
+    data_gate=capture_gate(manifest,spec.account_currency)
     from peritus.research.gates import assess,development_coverage
     from peritus.research.policy import load_policy
     summary['numeric_gate']=assess(summary,'development',load_policy(),coverage_complete=development_coverage(manifest['acceptance'],load_policy())

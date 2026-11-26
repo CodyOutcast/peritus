@@ -41,7 +41,7 @@ def main():
     history_hydrate.add_argument('--name',required=True,choices=['export.tar.gz','request.json','source.tar.gz','manifest.json','acceptance.json','rounds.jsonl.gz'])
     for command in ('arm-shadow','shadow-step','shadow-report','publish-shadow'):
         item=commands.add_parser(command,help='Private prospective modeled shadow; no signing, submission or qualification')
-        item.add_argument('id',type=uuid.UUID,help='Finalist ID for arm-shadow; original book ID otherwise')
+        item.add_argument('id',type=(lambda value: value if value=='auto' else uuid.UUID(value)) if command=='shadow-step' else uuid.UUID,help='Finalist ID for arm-shadow; original book ID otherwise; shadow-step also accepts auto')
     for command in ('qualify-strategy','prepare-strategy-release'):
         item=commands.add_parser(command,help='Trusted original evidence only; no funded activation')
         item.add_argument('id',type=uuid.UUID,help='Original published shadow book UUID')
@@ -187,7 +187,12 @@ def main():
             async def research_job():
                 loop=asyncio.get_running_loop();task=asyncio.current_task()
                 loop.add_signal_handler(signal.SIGTERM,task.cancel)
-                try:return await work(settings,args.id,scheduled=True)
+                try:
+                    if args.id is None:
+                        from peritus.research.program_runtime import advance
+                        result=await advance(settings)
+                        if result is not None:return result
+                    return await work(settings,args.id,scheduled=True)
                 except asyncio.CancelledError:return {'state':'interrupted','resume_original_job':True}
                 finally:loop.remove_signal_handler(signal.SIGTERM)
             print(json.dumps(asyncio.run(research_job()),sort_keys=True))
@@ -228,7 +233,11 @@ def main():
         elif args.command in ('arm-shadow','shadow-step','shadow-report','publish-shadow'):
             from peritus.execution import shadow_forward,shadow_runtime,shadow_publication
             async def shadow_command():
-                if args.command=='shadow-step':return await shadow_runtime.work(settings,args.id)
+                if args.command=='shadow-step':
+                    if args.id=='auto':
+                        from peritus.research.program_runtime import shadow
+                        return await shadow(settings)
+                    return await shadow_runtime.work(settings,args.id)
                 async with make_pool(settings.database_dsn) as pool:
                     if args.command=='arm-shadow':return await shadow_forward.arm(pool,settings,args.id)
                     if args.command=='publish-shadow':return await shadow_publication.publish(pool,settings,args.id)

@@ -46,3 +46,69 @@ def test_large_optional_memory_retains_typed_pointers_and_full_current_science()
 def test_small_context_is_unchanged():
     value={'source_hash':'a'*64,'notes':[{'note_id':'typed_original','text':'small optional note'}]}
     assert bounded_context(value) is value
+
+
+def program_context():
+    return json.loads((Path(__file__).parent/'fixtures/research_program_context.json').read_text())['context']
+
+
+def test_sealed_program_manifest_fits_with_all_calculations_costs_and_original_receipt():
+    from peritus.research import graph,learning
+    original=program_context();before=copy.deepcopy(original)
+    health=copy.deepcopy(original['health']);health['monitor_at']='2026-11-26T00:00:00+00:00'
+    receipt='00000000-0000-0000-0000-000000000001'
+    manifest=graph.admission_manifest(original,health,receipt)
+    assert original==before and health['data']==original['health']['data']
+    assert len(json.dumps(manifest,ensure_ascii=True).encode())<=32768
+    assert manifest['context_receipt']=={'tool_call_id':receipt,'context_sha256':graph.digest(original)}
+    context=manifest['context'];decoded=graph.expanded_planning(context)
+    assert context['health']['monitor_at']==health['monitor_at']
+    assert context['health']['data']['development_dates']==health['data']['development_dates']
+    assert context['health']['data']['historical_validation']==health['data']['historical_validation']
+    assert context['round_allowance']==original['round_allowance']
+    assert context.get('planning_round_allowance',context['round_allowance'])==original['planning_round_allowance']
+    assert graph.expanded_rows(context['backlog']['recent_development_jobs'])==original['backlog']['recent_development_jobs']
+    assert decoded['idea_generation']==original['idea_generation']
+    assert decoded['research_plan']==learning.prompt_agenda(original['research_plan'],minimal=True)
+    next_data=context['backlog']['admissible_next_development']
+    assert next_data['data_projection_ref']=='health.data'
+    for key,value in next_data.items():
+        if key!='data_projection_ref':assert value==original['backlog']['admissible_next_development'][key]
+    assert manifest['maximum_decisions']==8 and manifest['trading_authorized'] is False
+
+
+import pytest
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('step',[0,1])
+async def test_sealed_program_manifest_reaches_invention_and_planning_without_paid_calls(step):
+    from peritus.research import graph,graph_spec
+    from peritus.research.ideation import invention_prompt
+    from test_research_prompt_budget import Guard,Inference
+    original=program_context()
+    manifest=graph.admission_manifest(original,original['health'],'00000000-0000-0000-0000-000000000001')
+    state={'context':manifest['context'],'task_id':'00000000-0000-0000-0000-000000000002',
+        'step':step,'recent':[]}
+    before=copy.deepcopy(state);model=Inference()
+    answer=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert answer['reason']=='labelled_no_provider_fixture' and state==before
+    assert len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    if step==0:assert model.prompt==invention_prompt(original['idea_generation'])
+    else:
+        assert graph.expanded_rows(model.prompt['backlog']['recent_development_jobs'])==original['backlog']['recent_development_jobs']
+        assert model.prompt['research_plan']['plan_hash']==original['research_plan']['plan_hash']
+        assert model.prompt['round_allowance']==original['round_allowance']
+
+
+def test_nested_program_lessons_can_grow_at_admission_without_losing_financial_facts():
+    from peritus.research import graph,learning
+    original=program_context()
+    # A larger original financial scope makes the old flat manifest overflow.
+    plan=original['research_plan']
+    for lesson in plan['lessons']:
+        lesson['observed_diagnostics']['scope']='Labelled original financial diagnostics with preserved limitations. '*14
+    before=copy.deepcopy(original)
+    manifest=graph.admission_manifest(original,original['health'],'00000000-0000-0000-0000-000000000001')
+    assert manifest is not None and original==before
+    assert len(json.dumps(manifest,ensure_ascii=True).encode())<=32768
+    assert graph.expanded_planning(manifest['context'])['research_plan']==learning.prompt_agenda(original['research_plan'],minimal=True)

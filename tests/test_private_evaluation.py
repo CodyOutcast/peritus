@@ -55,6 +55,7 @@ async def past_commitment(settings,stage='holdout',*,age_days=35,idea_file=None,
             # Its immutable row/artifact and display copy retain one identity.
             facts=await evidence(conn,settings,study_spec(),now=now,idea_file=idea_file,real_source=True,registrations=registrations)
             if legacy_round:
+                await conn.execute('SET CONSTRAINTS ALL IMMEDIATE')
                 await conn.execute('ALTER TABLE research_run ENABLE TRIGGER research_run_shared_round')
                 assert (await (await conn.execute('SELECT research_round_guards_intact() AS intact')).fetchone())['intact']
             identity=facts['run_id']
@@ -88,13 +89,17 @@ def private_settings(settings,monkeypatch):
     return local_settings(settings)
 
 
-async def add_native(settings,facts):
+async def add_native(settings,facts,*,fresh_graduations=False):
     from peritus.data.segments import Segments,register
     from peritus.data.snapshots import decode_batches,policy_record
     from peritus.data.solana import Decoder
     from test_execution import program_response
     native=json.loads(Path('tests/fixtures/snapshot_accounts.json').read_text())
     decoder=Decoder(Path('config'));now=facts['begins_at']
+    if fresh_graduations:
+        # Relative fixture age keeps entry mechanics inside the current seven
+        # day universe; fixed October fixture ages intentionally remain default.
+        for market in native['markets']:market['graduated_at']=(now-timedelta(days=1)).isoformat()
     states=decode_batches(native['markets'],native['batches'],decoder,now.isoformat())
     candidates=[{k:s.get(k) for k in ('pool','mint','quote_mint','valid','error','available_at','base_reserve','quote_reserve')}|
         {'graduated_at':market['graduated_at']} for s,market in zip(states,native['markets'],strict=True)]

@@ -634,8 +634,8 @@ BEGIN
       RAISE EXCEPTION 'Actual research calendar guards are missing';
     END IF;
     IF EXISTS(SELECT FROM validation_commitment c JOIN research_batch b ON b.id=c.batch_id
-        WHERE b.calendar_version='prospective_v2' AND (c.begins_at<b.development_end OR c.ends_at<>c.begins_at+interval '7 days'
-          OR c.committed_at>=c.begins_at OR c.begins_at<>(date_trunc('day',c.begins_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+        WHERE b.calendar_version='prospective_v2' AND (c.begins_at<b.development_end OR (c.ends_at<>c.begins_at+interval '7 days' AND NOT EXISTS(SELECT FROM schema_migration WHERE name='128_eligible_day_historical_program.sql'))
+          OR ((to_jsonb(b)->>'program_id') IS NULL AND c.committed_at>=c.begins_at) OR c.begins_at<>(date_trunc('day',c.begins_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
           OR c.numeric_gate->>'outcome' IS DISTINCT FROM 'passed')) THEN
       RAISE EXCEPTION 'Restored actual validation dates/freeze/gate are inconsistent';
     END IF;
@@ -1127,7 +1127,7 @@ BEGIN
       WHERE r.starts_at<>b.starts_at OR r.development_end<>b.development_end OR r.policy_hash<>b.policy_hash
         OR r.manifest_hash<>encode(sha256(convert_to(r.manifest::text,'UTF8')),'hex')
         OR r.manifest->'trading_authorized' IS DISTINCT FROM 'false'::jsonb
-        OR (SELECT count(*) FROM research_round_trial t WHERE t.round_id=r.id)>r.maximum_trials)
+        OR ((to_jsonb(r)->>'program_id') IS NULL AND (SELECT count(*) FROM research_round_trial t WHERE t.round_id=r.id)>r.maximum_trials))
       OR EXISTS(SELECT FROM research_round_trial t JOIN research_round r ON r.id=t.round_id
         JOIN research_batch b ON b.id=t.batch_id JOIN strategy_variant v ON v.id=t.variant_id
         WHERE t.calculation_hash<>research_calculation_hash_v1(v.config)
@@ -1136,7 +1136,7 @@ BEGIN
           OR b.starts_at<>r.starts_at OR b.development_end<>r.development_end OR b.policy_hash<>r.policy_hash
           OR t.reserved_at<r.created_at
           OR NOT EXISTS(SELECT FROM strategy_trial old WHERE old.batch_id=t.batch_id AND old.variant_id=t.variant_id))
-      OR EXISTS(SELECT FROM research_round_trial GROUP BY round_id,family_key HAVING count(*)>min(family_allowance))
+      OR EXISTS(SELECT FROM research_round_trial t JOIN research_round r ON r.id=t.round_id WHERE to_jsonb(r)->>'program_id' IS NULL GROUP BY t.round_id,t.family_key HAVING count(*)>min(t.family_allowance))
       OR EXISTS(SELECT FROM research_round_trial GROUP BY round_id,calculation_hash HAVING count(*)>1) THEN
       RAISE EXCEPTION 'Original shared round scope, calculation or allowance mismatch';END IF;
   END IF;
@@ -1396,7 +1396,9 @@ BEGIN
       AND NOT (EXISTS(SELECT FROM schema_migration WHERE name='117_discovery_recovery_commit_order.sql')
         AND md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))='92012478c7b85a1466884dc35a463fb3')
       AND NOT (EXISTS(SELECT FROM schema_migration WHERE name='120_audited_good_day_development.sql')
-        AND md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))='b7c590a58865e2ae5acd71508710c065') THEN
+        AND md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))='b7c590a58865e2ae5acd71508710c065')
+      AND NOT (EXISTS(SELECT FROM schema_migration WHERE name='123_research_program_status.sql')
+        AND md5(pg_get_functiondef('public.research_frozen_discovery_available_v1()'::regprocedure))='11d8bc965262dec10374a12a0b48d868') THEN
       RAISE EXCEPTION 'Confirmed discovery recovery or strict compatibility reader missing';
     END IF;
   END IF;
@@ -1586,13 +1588,69 @@ BEGIN
         JOIN research_batch b ON b.id=t.batch_id WHERE
         b.development_windows IS DISTINCT FROM r.manifest#>'{native_development,evidence_windows}')
       OR EXISTS(SELECT FROM validation_commitment c JOIN research_batch b ON b.id=c.batch_id
-        WHERE b.development_windows IS NOT NULL)
+        WHERE b.development_windows IS NOT NULL AND NOT (EXISTS(SELECT FROM schema_migration WHERE name='128_eligible_day_historical_program.sql') AND to_jsonb(b)->>'program_id' IS NOT NULL))
       OR EXISTS(SELECT FROM finalist_commitment c JOIN research_batch b ON b.id=c.batch_id
-        WHERE b.development_windows IS NOT NULL) THEN
+        WHERE b.development_windows IS NOT NULL AND NOT (EXISTS(SELECT FROM schema_migration WHERE name='128_eligible_day_historical_program.sql') AND to_jsonb(b)->>'program_id' IS NOT NULL)) THEN
       RAISE EXCEPTION 'Selected development intervals, shared scope or strict qualification changed';END IF;
   END IF;
   -- audited_good_day_development_restore_v1_end
   -- dashboard_history_restore_v1_end
+  -- historical_oos_program_restore_v1_begin
+  IF EXISTS(SELECT FROM schema_migration WHERE name='128_eligible_day_historical_program.sql') THEN
+    IF NOT research_program_guards_intact()
+      OR EXISTS(SELECT FROM validation_commitment c JOIN research_batch b ON b.id=c.batch_id WHERE b.program_id IS NULL AND c.ends_at<>c.begins_at+interval '7 days')
+      OR EXISTS(SELECT FROM research_program x CROSS JOIN LATERAL research_effective_program(x.id) p WHERE
+        p.policy_hash IS DISTINCT FROM encode(sha256(convert_to(p.policy::text,'UTF8')),'hex')
+        OR p.policy->'trading_authorized' IS DISTINCT FROM 'false'::jsonb
+        OR CASE WHEN p.policy->>'version'='historical_oos_program_v2' THEN
+          NOT research_program_v2_policy_valid(p.policy)
+          OR NOT research_eligible_windows_valid(p.policy->'development_windows',p.development_begins_at,p.development_ends_at,14)
+        ELSE p.development_ends_at<>p.development_begins_at+interval '14 days'
+          OR p.validation_ends_at<>p.validation_begins_at+interval '7 days' END)
+      OR (SELECT count(*) FROM research_program p WHERE NOT EXISTS(SELECT FROM research_program_end x WHERE x.program_id=p.id))>1
+      OR EXISTS(SELECT FROM research_program_eligible_plan a JOIN research_program p ON p.id=a.program_id WHERE
+        p.policy->>'version' IS DISTINCT FROM 'historical_oos_program_v1' OR a.created_at<p.created_at
+        OR a.policy->'development_windows' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('begins_at',p.development_begins_at,'ends_at',p.development_ends_at))
+        OR NOT EXISTS(SELECT FROM research_control_event c WHERE c.action='approve_source' AND c.source_hash=a.source_hash AND c.auditor_hash=a.auditor_hash AND c.created_at<=a.created_at))
+      OR EXISTS(SELECT FROM research_program_oos_selection x CROSS JOIN LATERAL research_effective_program(x.program_id) p WHERE
+        p.policy->>'version' IS DISTINCT FROM 'historical_oos_program_v2' OR x.created_at<p.created_at
+        OR x.dates IS DISTINCT FROM research_windows_dates(research_dates_windows(x.dates))
+        OR NOT research_eligible_windows_valid(research_dates_windows(x.dates),p.validation_begins_at,p.validation_ends_at,7)
+        OR NOT EXISTS(SELECT FROM research_control_event c WHERE c.action='approve_source' AND c.source_hash=x.source_hash AND c.auditor_hash=x.auditor_hash AND c.created_at<=x.created_at))
+      OR EXISTS(SELECT FROM research_batch b CROSS JOIN LATERAL research_effective_program(b.program_id) p WHERE
+        (p.policy->>'version'<>'historical_oos_program_v2' AND b.development_windows IS NOT NULL)
+        OR (p.policy->>'version'='historical_oos_program_v2' AND b.development_windows IS DISTINCT FROM p.policy->'development_windows'
+          AND NOT (b.development_windows IS NULL AND jsonb_array_length(p.policy->'development_windows')=1)))
+      OR EXISTS(SELECT FROM research_batch b JOIN research_program p ON p.id=b.program_id WHERE
+        b.starts_at<>p.development_begins_at OR b.development_end<>p.development_ends_at OR b.created_at<p.created_at)
+      OR EXISTS(SELECT FROM validation_commitment v JOIN research_batch b ON b.id=v.batch_id
+        CROSS JOIN LATERAL research_effective_program(b.program_id) p WHERE v.begins_at<>p.validation_begins_at
+          OR v.ends_at<>p.validation_ends_at OR v.committed_at<p.created_at
+          OR (p.policy->>'version'='historical_oos_program_v2' AND research_program_validation_windows(p.id) IS NULL))
+      OR EXISTS(SELECT FROM finalist_commitment f JOIN research_batch b ON b.id=f.batch_id
+        JOIN validation_commitment v ON v.batch_id=b.id WHERE b.program_id IS NOT NULL
+          AND (f.variant_id<>v.variant_id OR f.source_run_id<>v.source_run_id OR f.config_hash<>v.config_hash)) THEN
+      RAISE EXCEPTION 'Eligible-day program, permanent plan, seven selected days or unchanged candidate is inconsistent';END IF;
+  ELSE
+  IF EXISTS(SELECT FROM schema_migration WHERE name='124_research_program_lifecycle.sql') THEN
+    IF NOT research_program_guards_intact() OR EXISTS(SELECT FROM research_program p WHERE
+      p.policy_hash<>encode(sha256(convert_to(p.policy::text,'UTF8')),'hex')
+      OR p.development_ends_at<>p.development_begins_at+interval '14 days'
+      OR p.validation_ends_at<>p.validation_begins_at+interval '7 days'
+      OR p.policy->'trading_authorized' IS DISTINCT FROM 'false'::jsonb)
+      OR (SELECT count(*) FROM research_program p WHERE NOT EXISTS(SELECT FROM research_program_end x WHERE x.program_id=p.id))>1
+      OR EXISTS(SELECT FROM research_batch b JOIN research_program p ON p.id=b.program_id WHERE
+        b.starts_at<>p.development_begins_at OR b.development_end<>p.development_ends_at OR b.created_at<p.created_at)
+      OR EXISTS(SELECT FROM validation_commitment v JOIN research_batch b ON b.id=v.batch_id
+        JOIN research_program p ON p.id=b.program_id WHERE v.begins_at<>p.validation_begins_at
+          OR v.ends_at<>p.validation_ends_at OR v.committed_at<p.created_at)
+      OR EXISTS(SELECT FROM finalist_commitment f JOIN research_batch b ON b.id=f.batch_id
+        JOIN validation_commitment v ON v.batch_id=b.id WHERE b.program_id IS NOT NULL
+          AND (f.variant_id<>v.variant_id OR f.source_run_id<>v.source_run_id OR f.config_hash<>v.config_hash)) THEN
+      RAISE EXCEPTION 'Historical OOS program, original seal or unchanged candidate is inconsistent';END IF;
+  END IF;
+  END IF;
+  -- historical_oos_program_restore_v1_end
 END $$;
 SELECT 'isolated_restore_ok' AS result, count(*) AS market_count FROM market;
 SELECT 'permanent_library_restored' AS result,

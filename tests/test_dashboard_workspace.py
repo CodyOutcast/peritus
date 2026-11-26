@@ -78,6 +78,11 @@ async def test_champion_is_pinned_before_recent_configurations_without_raw_run_s
             rows=await strategy_rows(conn,{'config_hash':champion_hash})
             assert len(rows)==20 and rows[0]['id']==champion
             assert all('summary' not in row for row in rows)
+        from peritus.web.app import snapshot
+        value=await snapshot(pool,Path('config'))
+        assert value['workspace']['strategy_total']==25
+        assert len(value['workspace']['strategies'])==20
+        assert value['research_progress']['registered_configurations']==25
 
 
 @pytest.mark.parametrize('identity',['peritus_lab','peritus_agent','peritus_research','peritus_evaluator','peritus_collector','peritus_check','peritus_model'])

@@ -71,7 +71,7 @@ async def research_context(conn,settings):
         finalist.id AS finalist_id,finalist.begins_at AS shadow_begins_at,finalist.ends_at AS shadow_ends_at
         FROM research_batch b LEFT JOIN validation_commitment validation ON validation.batch_id=b.id
         LEFT JOIN finalist_commitment finalist ON finalist.batch_id=b.id WHERE b.idea_id=%s
-        ORDER BY b.starts_at DESC LIMIT 2''',(identity,))).fetchall()
+        ORDER BY b.created_at DESC,b.id DESC LIMIT 2''',(identity,))).fetchall()
     evidence=await (await conn.execute('''SELECT r.id AS run_id,r.variant_id,r.batch_id,r.kind,r.outcome,r.source_hash,r.dataset_hash
         FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id WHERE v.idea_id=%s AND r.state='completed'
         AND NOT v.legacy AND r.kind IN ('portfolio_replay','replay_study')
@@ -133,7 +133,7 @@ async def research_context(conn,settings):
     # A genuinely new eligible window can plan its next bounded round. Keep the
     # existing ledger visible; projection grants no reservation or reset.
     planning_allowance=round_allowance
-    if next_data is not None and round_allowance.get('round_id') is not None:
+    if next_data is not None and round_allowance.get('round_id') is not None and not round_allowance.get('program_id'):
         maximum=min(10,load_policy(settings.config_file.parent).maximum_trials)
         planning_allowance={'round_id':None,'maximum_trials':maximum,'used':0,'remaining':maximum,
             'scope':'eligible_next_development_unreserved','prior_round_id':round_allowance['round_id'],
@@ -144,11 +144,14 @@ async def research_context(conn,settings):
     generation['brief']['experiment_feasibility']={
         'plan_hash':research_plan['plan_hash'],'round_id':research_plan['round_id'],
         'remaining_configurations':research_plan['remaining_configurations'],
+        'capacity_kind':research_plan.get('capacity_kind','counted_round'),
         'questions':[{key:row[key] for key in ('feature','question','state','minimum_counted_configurations')}
             for row in research_plan['questions']],
         'scope':'Reviewed calculation availability and cost only; no recipe, predictive evidence or admission authority.'}
     generation['brief']['constraints'].append('Planning capacity (requires trusted admission): '+str(planning_allowance.get('remaining'))+
         '; mandatory comparison books must fit together. Unsupported or unaffordable drafts may be retained but not computed.')
+    if planning_allowance.get('program_id'):
+        generation['brief']['constraints'].append('Continuous exploration uses existing spend, compute and bounded queue controls. The ten-configuration planning limit is per complete experiment, not a global stopping counter. All previous attempts remain counted. Optimize only on the sealed fourteen development days; never read, tune against or replace the seven protected validation days. One unchanged winner may consume that test and proceed to three future live quote-shadow days.')
     # Terminal tasks' own untested cards stay in memory, not the paid-work
     # frontier. External cards and substantive evidence still advance it.
     backlog=json_value({'source_hash':source_hash,'policy_hash':load_policy(settings.config_file.parent).digest,

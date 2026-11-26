@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import random
@@ -12,6 +12,7 @@ from psycopg import Error as DatabaseError
 from psycopg_pool import PoolTimeout
 
 from peritus.data.segments import Segments, register
+from peritus.data.discovery_connection import failure as connection_failure
 from peritus.db import make_pool
 from peritus.operations.records import issue, resolve, status
 from peritus.settings import get_settings
@@ -79,7 +80,7 @@ async def collect(settings=None):
                 previous = await (await conn.execute("SELECT updated_at FROM service_status WHERE name='collector'")).fetchone()
                 if previous:
                     await conn.execute("""INSERT INTO coverage_gap(source,started_at,ended_at,reason)
-                        VALUES('pumpportal',%s,now(),'collector_restart; backfill not yet implemented')""", (previous["updated_at"],))
+                        VALUES('pumpportal',%s,now(),'collector_restart; independent reconciliation required')""", (previous["updated_at"],))
             while True:
                 check_background()
                 try:
@@ -137,22 +138,37 @@ async def collect(settings=None):
                     # Losing the lock/database ends this collector; systemd owns recovery.
                     raise
                 except Exception as exc:
-                    logger.warning("discovery_retry type=%s", type(exc).__name__)
+                    diagnostics = connection_failure(exc, backoff, random.random())
+                    logger.warning("discovery_retry type=%s category=%s http_status=%s errno=%s close_code=%s retry_seconds=%s",
+                        type(exc).__name__, diagnostics['error_category'], diagnostics['http_status'],
+                        diagnostics['network_errno'], diagnostics['websocket_close_code'], diagnostics['retry_seconds'])
                     await seal()
                     discovery_failures += 1
                     if disconnected_at is None:disconnected_at = datetime.now(timezone.utc).isoformat()
-                    retry_seconds = backoff + random.random()
-                    await issue(pool, "discovery_connection", "Discovery stream interrupted", "Collector is reconnecting with backoff. The gap remains unrecovered until on-chain backfill is implemented.")
+                    retry_seconds = diagnostics['retry_seconds']
+                    diagnostics['next_retry_at'] = (datetime.now(timezone.utc)+timedelta(seconds=retry_seconds)).isoformat()
+                    await issue(pool, "discovery_connection", "Discovery stream interrupted", "Automatic reconnect and independent bounded on-chain reconciliation continue. A gap is recovered only after original chain evidence proves the interval; missed minute states cannot be recreated.")
                     await status(pool, "collector", "degraded", "Disconnected; waiting for bounded reconnect. Missing observations remain a coverage gap.",
                         {'discovery_connected':False,'consecutive_failures':discovery_failures,
                          'disconnected_at':disconnected_at,'last_error_type':type(exc).__name__,
-                         'retry_seconds':retry_seconds})
+                         **diagnostics})
                     if gap_id is None:
                         async with pool.connection() as conn:
                             row = await (await conn.execute("""INSERT INTO coverage_gap(source,started_at,reason)
                                 VALUES('pumpportal',now(),'stream_disconnect; backfill required') RETURNING id""")).fetchone()
                             gap_id = row["id"]
-                    await asyncio.sleep(retry_seconds)
+                    remaining = retry_seconds
+                    while remaining > 60:
+                        await asyncio.sleep(60)
+                        remaining -= 60
+                        check_background()
+                        await guard.execute('SELECT 1')
+                        await guard.commit()
+                        await status(pool, 'collector', 'degraded',
+                            'Discovery is waiting for its next permitted retry; independent capture and reconciliation continue.',
+                            {'discovery_connected':False,'consecutive_failures':discovery_failures,
+                             'disconnected_at':disconnected_at,'last_error_type':type(exc).__name__,**diagnostics})
+                    await asyncio.sleep(remaining)
                     backoff = min(backoff*2, 60)
     finally:
         for task in background_tasks:task.cancel()

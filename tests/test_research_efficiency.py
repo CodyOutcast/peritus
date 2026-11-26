@@ -198,3 +198,21 @@ async def test_new_eligible_window_plans_capacity_without_resetting_the_exhauste
             assert len(canonical(prompt))<=24000
             assert (await (await conn.execute('SELECT count(*) AS n FROM research_round')).fetchone())['n']==1
             assert (await (await conn.execute('SELECT count(*) AS n FROM research_round_trial')).fetchone())['n']==10
+
+
+def test_reuse_disk_budget_preserves_floor_and_copy_fallback_for_mutable_or_cross_device_packets(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from peritus.research import jobs
+    source=tmp_path/'original';source.write_bytes(b'fixture immutable packet');source.chmod(0o440)
+    settings=SimpleNamespace(policy={'collection':{'local_disk_floor_bytes':10_000}})
+    fixed=10_000+jobs.PACKET_HEADROOM;size=source.stat().st_size
+    assert jobs.reusable_packet_required_free(settings,source,tmp_path)==fixed+size
+    source.chmod(0o640)
+    assert jobs.reusable_packet_required_free(settings,source,tmp_path)==fixed+3*size
+    source.chmod(0o440);original=Path.stat
+    def other_device(path,*args,**kwargs):
+        meta=original(path,*args,**kwargs)
+        if path==tmp_path:return SimpleNamespace(st_gid=meta.st_gid,st_dev=meta.st_dev+1)
+        return meta
+    monkeypatch.setattr(Path,'stat',other_device)
+    assert jobs.reusable_packet_required_free(settings,source,tmp_path)==fixed+3*size

@@ -24,6 +24,7 @@ from peritus.db import make_pool
 from peritus.engine.money import current_report
 from peritus.web.evidence import performance,lifecycle
 from peritus.web.workspace import account, strategies, strategy_rows
+from peritus.web.research_progress import progress as research_progress
 from peritus.settings import Settings, get_settings
 from peritus.research.policy import load_policy
 from peritus.web.auth import (
@@ -65,6 +66,9 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         research_control=research_control['value']
         search_quota=(await (await conn.execute('SELECT research_search_quota() AS value')).fetchone())['value']
         round_status=(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value']
+        program_status=(await (await conn.execute('SELECT research_program_status() AS value')).fetchone())['value']
+        from peritus.web.research_progress import describe_program
+        program_status=describe_program(program_status)
         discovery_status=(await (await conn.execute('SELECT research_discovery_status(%s,%s) AS value',identities)).fetchone())['value']
         from peritus.research.search_contract import load as search_contract
         contract=search_contract(config or Path(__file__).resolve().parents[3]/'config')
@@ -86,13 +90,21 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         runs=await (await conn.execute('''SELECT id,kind,state,outcome,search_family,config_hash,source_hash,dataset_hash,
             created_at,finished_at,error_type FROM research_run ORDER BY created_at DESC LIMIT 10''')).fetchall()
         variants=await strategy_rows(conn,history.get('active_release'))
+        progress_facts=await (await conn.execute('''SELECT
+            (SELECT count(*) FROM strategy_variant) AS registered_configurations,
+            (SELECT max(finished_at) FROM research_run WHERE state='completed'
+             AND kind IN ('portfolio_replay','replay_study')) AS last_completed_at''')).fetchone()
+        round_jobs=(await (await conn.execute('''SELECT research_strategy_jobs(ARRAY(
+            SELECT t.variant_id FROM strategy_trial t JOIN research_batch b ON b.id=t.batch_id
+            WHERE b.starts_at=%s AND b.development_end=%s AND b.program_id IS NOT DISTINCT FROM %s)) AS value''',
+            (round_status.get('starts_at'),round_status.get('development_end'),round_status.get('program_id')))).fetchone())['value']
         ids=list(dict.fromkeys(v['latest_run'] for v in variants if v.get('latest_run')))
         published['learning']=(await (await conn.execute('SELECT research_learning_read(%s::uuid[]) AS value',(ids,))).fetchone())['value']
         from peritus.research.learning import agenda as research_agenda
         reviewed=json.loads(((config or Path(__file__).resolve().parents[3]/'config')/'research/feature_review.json').read_text())
         plan_facts=(await (await conn.execute('SELECT research_learning_recent() AS value')).fetchone())['value']
         ideas=await (await conn.execute('SELECT id,title,mechanism_key,feature_family,universe,mechanism,created_at FROM alpha_idea ORDER BY created_at DESC LIMIT 20')).fetchall()
-        batches=await (await conn.execute('''SELECT b.id,b.starts_at,b.development_end,b.calendar_version,b.scope,
+        batches=await (await conn.execute('''SELECT b.id,b.starts_at,b.development_end,b.calendar_version,b.scope,b.program_id,
             CASE WHEN b.calendar_version='fixed_v1' THEN b.validation_end ELSE validation.ends_at END AS validation_end,
             CASE WHEN b.calendar_version='fixed_v1' THEN b.development_end ELSE validation.begins_at END AS validation_begins_at,
             CASE WHEN b.calendar_version='fixed_v1' THEN b.holdout_end ELSE finalist.ends_at END AS holdout_end,
@@ -140,14 +152,19 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         data_readiness['development_data_ready']=False
     research_plan=research_agenda({'data':data_readiness},round_status,plan_facts,reviewed['primitives'])
     stages=lifecycle(batches,finalists,published,data_readiness,research_control['enabled'],now)
+    progress=research_progress(data_readiness,research_control,round_status,progress_facts,round_jobs,
+        next((s for s in services if s['name']=='research_job'),None),now,program_status=program_status)
+    if stages[0]['state'] in ('development','development_ready','waiting_for_data'):
+        stages[0].update(state=progress['state'],reason=progress['reason'])
     return {"control": control, 'execution':execution,"services": services, "issues": issues, "counts": counts,
             'data_readiness':data_readiness,'research_control':research_control,'research_search':search_status,
-            'research_round':round_status,'research_discovery':discovery_status,'research_plan':research_plan,'published':published,'lifecycle':stages,
+            'research_round':round_status,'research_program':program_status,'research_discovery':discovery_status,'research_plan':research_plan,'research_progress':progress,'published':published,'lifecycle':stages,
             "spend":spend,'research_runs':runs,'evaluations':evaluations,'strategy_library':{'ideas':ideas,'variants':variants,'batches':batches,
                 'finalists':finalists,'latest_review':review,'qualified':published['qualified'],'qualification_scope':'original_assessments_only','scope':'research_only','policy':load_policy(config).model_dump()},
             'activity':activity,"as_of": now.isoformat(), "phase": stages[0]['state'],
             "pnl":performance(published,execution),
             'workspace':{'account':account(execution,history),
+                         'strategy_total':progress_facts['registered_configurations'],
                          'strategies':strategies(variants,published,execution,history.get('active_release'))}}
 
 

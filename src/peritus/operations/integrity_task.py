@@ -76,6 +76,9 @@ async def inspect(settings):
                 report=await read(pool,integrity.readiness,version)
                 from peritus.research.history_exception import project
                 report=await read(pool,project,settings.config_file.parent,report)
+                from peritus.research.program import project as program_project
+                program_report=await read(pool,program_project,settings.config_file.parent,report)
+                if program_report is not None:report=program_report
                 await guard.check()
                 report['checked_this_run']=checked
                 report['task_version']='native_integrity_supervision_v2'

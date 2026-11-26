@@ -30,7 +30,8 @@ def verifier_identity():
     root=Path(__file__).resolve().parents[1]
     return digest({name:checksum(root/name) for name in ('research/qualification.py','research/releases.py',
         'execution/shadow_acceptance.py','execution/acceptance.py','execution/simulation.py','execution/effect_accounts.py','research/gates.py','research/policy.py','research/metrics.py',
-        'research/evaluate.py','research/files.py','research/spec.py','research/batch_selection.py','research/finalists.py')})
+        'research/evaluate.py','research/files.py','research/spec.py','research/batch_selection.py','research/finalists.py',
+        'research/historical_quality.py','research/history_exception.py','research/calendar.py')})
 
 
 def verify_receipt(row):
@@ -98,6 +99,11 @@ async def original_run(conn,settings,run_id,config_hash):
         for name in ('engine/evaluation.py','engine/study.py','engine/replay.py','engine/risk.py','research/gates.py','research/policy.py','research/metrics.py'):
             if checksum(frozen/'src/peritus'/name)!=checksum(settings.config_file.parent.parent/'src/peritus'/name):
                 raise ValueError('Qualification verifier differs from the frozen original runtime')
+        if manifest['acceptance'].get('historical_quality') is not None:
+            for name in ('src/peritus/research/historical_quality.py','src/peritus/research/history_exception.py',
+                'src/peritus/research/calendar.py','config/research/historical_quality_policy.json'):
+                if checksum(frozen/name)!=checksum(settings.config_file.parent.parent/name):
+                    raise ValueError('Qualification historical quality source differs')
     run.validate_report(value,spec,manifest,row['source_hash'],row['kind'])
     book_summary(value,config_hash)
     return row,value,manifest,spec,report_hash
@@ -155,7 +161,7 @@ def verdict(evidence):
     if (evidence.get('development') or {}).get('plateau_selected') is not True:missing.append('development_batch_winner_not_selected_before_freeze')
     if (evidence.get('calibration') or {}).get('plateau_selected') is not True:missing.append('registered_robust_plateau_not_selected')
     if not evidence.get('source_reviews'):missing.append('frozen_source_review_missing')
-    if not 1<=len(set(evidence['trials']))==len(evidence['trials'])<=policy.maximum_trials:raise ValueError('Qualification counted trial allowance changed')
+    if not 1<=len(set(evidence['trials']))==len(evidence['trials'])<=(1000 if evidence.get('program') else policy.maximum_trials):raise ValueError('Qualification counted trial allowance changed')
     shadow=evidence['shadow'];execution=evidence.get('execution')
     accepted=bool(execution and execution.get('outcome')=='accepted' and execution.get('original_evidence_verified') is True)
     operational=bool(accepted and execution.get('operational_ok') is True)
@@ -198,6 +204,11 @@ async def collect(conn,settings,book_id):
         'variant_id':str(finalist['variant_id']),'batch_id':str(batch['id']),'source_hash':finalist['source_hash'],
         'config_hash':finalist['config_hash'],'policy':batch['policy'],'shadow_report_hash':publication['report_hash'],
         'trials':[str(t['variant_id']) for t in trials],'shadow':publication['report'],'execution':None}
+    if batch.get('program_id'):
+        program=await (await conn.execute('SELECT * FROM research_effective_program(%s)',(batch['program_id'],))).fetchone()
+        from peritus.research.tools import json_value
+        result['program']=json_value(program)
+        result['calibration_mode']='frozen_development_candidate_reused_without_oos_retuning'
     result['calendar']={'development':serialized([{'begins_at':batch['starts_at'],'ends_at':batch['development_end']}]),
         'validation':serialized([{'begins_at':validation['begins_at'],'ends_at':validation['ends_at']}]),
         'validation_frozen_at':validation['committed_at'].isoformat(),'finalist_frozen_at':finalist['committed_at'].isoformat(),
@@ -214,7 +225,7 @@ async def collect(conn,settings,book_id):
     for stage,commitment in (('development',validation),('calibration',finalist)):
         row,report,manifest,spec,report_hash=await original_run(conn,settings,commitment['source_run_id'],commitment['config_hash'])
         actual=[{'begins_at':batch['starts_at'],'ends_at':batch['development_end']}]
-        if stage=='calibration':actual.append({'begins_at':validation['begins_at'],'ends_at':validation['ends_at']})
+        if stage=='calibration' and not batch.get('program_id'):actual.append({'begins_at':validation['begins_at'],'ends_at':validation['ends_at']})
         if (row['batch_id']!=batch['id'] or row['source_hash']!=commitment['source_hash']
             or manifest['acceptance'].get('evidence_windows')!=serialized(actual)):
             raise ValueError('Qualification data includes unassigned or intervening dates')
@@ -223,7 +234,7 @@ async def collect(conn,settings,book_id):
             'numeric_gate':numeric_development(report,manifest,spec,policy,commitment['config_hash']),
             'plateau_selected':False}
         from peritus.research.batch_selection import selected_before_commitment
-        receipt=await selected_before_commitment(conn,commitment,'development' if stage=='development' else 'calibration')
+        receipt=await selected_before_commitment(conn,commitment,'development' if stage=='development' or batch.get('program_id') else 'calibration')
         result[stage]['selection']=receipt
         result[stage]['plateau_selected']=bool(receipt and receipt['selected'])
         if stage=='calibration':

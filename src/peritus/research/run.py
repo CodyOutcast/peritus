@@ -76,6 +76,9 @@ async def wait_task(task,pool,guard,message,details,settings):
         if not health or health['state']!='observing' or (datetime.now(timezone.utc)-health['updated_at']).total_seconds()>150:
             raise RuntimeError('Research preempted for live capture health')
         await status(pool,'research_tools','running',message,details)
+        if getattr(guard,'job_id',None) is not None:
+            await status(pool,'research_job','running',message,
+                details|{'job_id':str(guard.job_id),'trading_authorized':False})
 
 
 async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,kind='factor_screen'):
@@ -135,6 +138,8 @@ from peritus.engine.money import accounting, scale
 
 @accounting
 def validate_report(report,spec,manifest,source_hash,kind):
+    from peritus.research.historical_quality import validate
+    validate(manifest)
     if (kind not in ('factor_screen','portfolio_replay','replay_study') or
         report.get('kind')!=kind or report['dataset_hash']!=manifest['dataset_hash'] or
         report['config_hash']!=spec.digest or report['source_hash']!=source_hash or

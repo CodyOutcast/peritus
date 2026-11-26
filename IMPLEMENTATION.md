@@ -1,6 +1,6 @@
 # Implementation status and verification
 
-Last recorded handoff: **24 November 2026**. This is dated evidence, not a live
+Last recorded handoff: **26 November 2026**. This is dated evidence, not a live
 health check. [RUNBOOK.md](RUNBOOK.md) owns current inspection/recovery procedures;
 [framework.md](framework.md) owns product rules and
 [CONTRACTS.md](CONTRACTS.md) owns implementation contracts.
@@ -16,6 +16,219 @@ input auditing limited productive throughput. The scoped repair is deployed;
 [its historical handoff](local_work/research-maintenance-20261120-evening/HANDOFF.md) owns exact
 source, controls, tests, backup/restore, rollback and timestamped live evidence.
 No historical evidence, trial ledger, quotas or financial gates were reset.
+
+## Eligible-day historical selection — 26 November
+
+The operator's correction is deployed as source
+`bdb04ced56a21204d54d32c2eb15343baf761d16b090f9bcd8f68089a4f783d1`,
+source approval148 and authenticated enablement149, with 128 migrations. Selection
+counts backward for the latest 21 eligible completed UTC days inside 28, skipping
+bad dates: older14 development, newer7 unused historical OOS, then one unchanged
+passing winner receives three future live quote-shadow days. Prior exposure is
+permanent. Two append-only tables retain the original program/trials/results and
+seal the final seven eligible dates once. Legacy calendars remain readable.
+Exact interval catalogs, in-interval warmup and entry buffers prevent excluded
+dates being bridged. Unresolved inventory at a gap publishes insufficient evidence
+rather than inventing a sale or causing endless technical retries. Financial,
+resource, provider, queue and original historical trial limits remain unchanged.
+
+At the 12:22 Shanghai live check, research is enabled, the scoped research monitor
+is healthy and the worker is fresh. The collector is connected with zero current
+connection failures and 60/60 recent snapshot minutes. Current development remains
+6–19 November UTC. There are **26 eligible days**, of which22 were already exposed
+to research. **21, 22, 24 and 25 November** now count toward OOS (**4/7**); 23 November
+is skipped for excessive discovery loss. Three more eligible unused days are
+needed. **29 November after08:00 Shanghai** is conditional on those days passing
+audit/archive checks and a development candidate passing all original gates.
+Collection and eligible development continue; funded execution remains disabled
+with zero authorized capital. Historical collection warnings remain visible.
+
+**386 distinct checks** passed across local/staged suites and focused reruns,
+including the full metadata/private-evaluation handoff, once-only publication,
+exposure and source fences, segmented quality, gap inventory, legacy readers,
+recovery, permissions, SQL restore guards and dashboard explanations. An actual
+remote-verified backup (`peritus-20261126T041112Z-36a71376ae354a68afcb08006e73ff26.dump`,
+SHA256 `40975eae2897fdb83b22ac544cbf006e1608dcaf0251ba65d089c158200eea18`)
+restored and upgraded127→128 in120.3seconds. All23 checked original evidence tables,
+original migration rows and original learning results were identical. The native
+auditor is unchanged. The clone was subsequently replaced by the final isolated
+regression fixtures; no production evidence was restored or reset.
+
+[Exact handoff](local_work/eligible-day-program-20261126/handoff.json) and
+[verification](local_work/eligible-day-program-20261126/verification.json) retain the
+checks and timestamped status. Administrator recovery/rollback bytes are under
+`/opt/peritus/recovery/eligible-day-program-20261126`; rollback retains migration128
+and permanent plans and requires paused research before applying exact prior files.
+No unrelated checkout changes were deployed. No implementation goal was reopened.
+
+At the subsequent **12:40 Shanghai** check, a new backtest
+`2530b76e-3d42-58d0-bf29-1021992050d5` is running on attempt1 with no error.
+It had waited for input-copy disk headroom. Removing454,025,216bytes of this
+completed task's synthetic pytest fixtures cleared the wait without lowering the
+reserve or changing automatic retention. File inventories, all verification
+reports, backup and rollback bytes remain. Research/collection are healthy in the
+scoped checks, with60/60 recent snapshot minutes and OOS still4/7 ready.
+[Follow-up receipt](local_work/eligible-day-program-20261126/operational-followup.json).
+
+## Shared historical data quality — 26 November
+
+This earlier v1 deployment is retained as history; the eligible-day correction
+above supersedes its continuous selection and OOS counter.
+
+The operator requested the same data quality rule for fourteen development days
+and seven historical OOS days. This is deployed as source
+`4613ed2ac8af982c73d4e791fad4c22cf36d9c23cbc0c80711daa08e2b0c9c9f`,
+approved at revision143 and authenticated enablement144, with 127 migrations.
+Both new historical stages require complete native-audited snapshot minutes,
+verified archives, one capture policy, usable/reviewed selected states and no
+more than 864 seconds of closed global discovery outage per UTC day. The
+`historical_native_daily_v1` receipt is derived and rechecked from immutable
+packet facts. Original strict flags, manifests, reports and gaps are retained;
+old frozen sources are never silently regraded. Migration127 aligns the SQL
+candidate-freeze guard with the same receipt, preserving its other checks.
+OOS seals, financial thresholds, cumulative trials, unchanged finalists, future
+live shadow and funded activation remain separate requirements.
+
+**333 distinct checks passed**, covering inclusive daily limits, outage unions,
+native/archive failure, old/new packet reuse, source binding, legacy readers,
+candidate freezing, financial gates and dashboard explanations. A real verified
+backup restore rehearsed 126→127 in 155.6 seconds. It preserved original rows,
+migration history, learning, daily evidence and permissions. Completed synthetic
+fixtures and the temporary restore clone were disposed of after recording all
+verification receipts, clearing the input disk wait without changing a reserve,
+retention policy or quota. The original queued job resumed on attempt1.
+
+At 11:27 Shanghai, authenticated routes returned200 and the dashboard showed
+development running and the shared quality rule. Collection remained connected
+with no consecutive failures and no collector restart. The fourteen-day packet's
+quality-only preview passes; its worst daily discovery loss is about131 seconds.
+Its original financial result remains insufficient. OOS remains2/7 audited days,
+with the original conditional earliest close of1 December08:00 Shanghai. These
+are dated observations, not a promise of qualification. Exact artifacts and
+rollback paths are in the [handoff](local_work/historical-quality-20261126/handoff.json).
+
+## Careful framework and live-workflow audit — 26 November
+
+The follow-up audit found real runtime issues beyond green service flags. Exact
+packet reuse incorrectly compared three receipt-projection modules that do not
+decode frozen snapshots; the native reader/schema bindings remain unchanged.
+An explicit recovery now also validates the already-written original catalog
+when a cache wait precedes database registration. No new catalog, trial or attempt
+is substituted. The deployed original job completed at **10:25 Shanghai** with
+`insufficient_evidence`, on **attempt 1**, and all seven public and nine job
+artifacts were verified remotely. A transient integrity-query timeout during
+concurrent regression testing interrupted supervision after output was complete;
+recovery verified and published that output without recomputation. Verification
+load was removed before resuming live work.
+
+Additive migration125 reports a confirmed excessive closed-day OOS outage
+immediately and permits a successor after the consumed reservation. Open gaps
+and late audits/archives remain waits. Migration126 exposes only the development
+gap count through existing restricted program status. Long supervised work now
+refreshes the job heartbeat actually used by the dashboard. The current 55
+historical gaps permitted exploration under the 99% rule but failed the old strict
+promotion coverage gate. The later operator-requested alignment above supersedes
+that restriction for new frozen sources; the old audit/result remains recorded.
+Financial gates are preserved. Obsolete global-ten and calibration wording
+in the framework/contracts was corrected for new programs, retaining legacy rules.
+
+All **178 distinct current checks** passed. Two actual verified-backup restores
+rehearsed migrations125 and126, preserving original rows, migration bytes, learning,
+daily facts and permissions; the latter took 172.3 seconds. Authenticated deployed
+routes and API show the new completion, fresh worker status, 2/7 OOS days and the
+coverage blocker. Collection retained 60/60 recent minutes, connected with zero
+consecutive failures, and collector PID 2978976 was unchanged. Required timers
+remain active; historical receipt/gap warnings remain visible. A new ordinary
+research task followed the published result. Trading remains disabled at zero
+capital. Installed source
+`8d293bd02dfdb0d2eae8eb758fce8058f8816e57807ad548d65bef2f93c17ad0`
+is approved at revision 140 and authenticated enablement 141, with 126 migrations.
+Exact recovery bytes, verification, backups and live evidence are in the
+[careful-audit handoff](local_work/careful-audit-20261126/handoff.json).
+
+## Protected historical testing and outage resilience — 26 November
+
+The operator-requested 14 development + 7 protected historical OOS + 3 future
+live quote-shadow workflow is installed through additive migrations121–124.
+Continuous exploration replaces the global ten-slot stop for new sealed programs;
+each complete experiment still contains at most ten configurations. Existing
+rounds, cumulative trials, attempts, financial gates, provider/spending limits and
+resource ceilings remain original. Selection is independent of performance and
+cannot relabel disclosed data as untouched. The first protected split uses
+6–19 November development and 24–30 November OOS; two test days are ready at this
+dated handoff. The earliest historical evaluation is 1 December after 08:00
+Shanghai, conditional on original data and candidate gates. No passing winner or
+live shadow evidence is implied by elapsed days or engineering tests.
+
+The trusted existing serial worker selects from the full counted population,
+freezes one unchanged candidate, evaluates its protected OOS once, and hands a
+passing candidate to a real future three-day quote tracker. Failed data/test
+programs retire append-only and a new protected program may be selected. Late
+audits/archives wait explicitly. The existing shadow timer is provisioned with a
+simulation-only off-curve identity; no signing key, funded execution or real trade
+is enabled. Publication stays on the offline serial worker; live inventory
+protection remains independent of research pause.
+
+The dashboard separates development activity, OOS progress, shadow status, pauses,
+blocked/stale checks and conditional timing. Registry totals are separate from the
+twenty-row display. Retry diagnostics, backoff/jitter, bounded Retry-After and
+fresh wait heartbeats improve outage recovery without fabricating missing data.
+Live verification caught graph admission and grounded-hypothesis prompt overflows; their scoped source repairs
+use lossless tables and removes duplicates within unchanged limits. Exact packet
+reuse also avoids an incorrect three-copy headroom wait while preserving the
+original reserve and validation checks.
+
+All **484 distinct final checks**, including 120 against the final frozen context
+candidate, and six live desktop/mobile browser cases passed. The fresh verified
+backup actually restored to locked peritus_test in 142.2 seconds; all 23 checked
+original tables, migration rows/bytes, learning and daily facts stayed exact.
+Installed source `338397938897583f15da9f9a5ee11a24c2101149fcf740ab91f752f2140aa471`
+is approved at revision 134 and authenticated enablement 135. Ordinary timer turns
+admitted a new research task and progressed through invention, original evidence
+reads and hypothesis grounding. At the recorded snapshot no new backtest had yet
+completed. Collection retained 60/60 recent minutes and was connected with zero
+consecutive failures; original historical receipt/gap warnings remain visible.
+The context follow-up retained collector PID 2978976; the earlier reconnect rollout
+used one controlled restart. Temporary verification downloads (about 908 MB) were
+removed; screenshots, logs, exact recovery bytes and backups remain. No paid
+engineering probe, quota increase, trial/attempt reset or financial activation
+occurred. Normal authorized research requests resumed automatically.
+
+The complete dated verification, actual backup restores, source approval,
+authenticated enablement, live scheduler/browser evidence and exact rollback
+locations are recorded in the [workflow handoff](local_work/research-workflow-20261125/handoff.json).
+Earlier sections below retain historical observations and superseded forecasts.
+
+## Research progress clarity — 25 November
+
+The live review confirmed no new backtest since 21 November 10:37 Shanghai:
+the latest round has nine completed insufficient-evidence tests and one exhausted
+technical job, consuming ten counted configurations. Only three of seven required
+new audited days are ready. Independently, the dashboard's “20 configurations”
+was its display limit; the permanent registry contains 21 configurations.
+
+The five-file scoped repair shows the true registered count and the bounded
+recent display count, clarifies search/filter scope and uses an explicit progress
+projection on Overview and Research. It shows the data wait, last completion,
+current-round job states, excluded dates with plain reasons and the conditional
+29 November after 08:00 Shanghai forecast. Paused, blocked, unavailable, queued,
+running and eligible-next-window states remain distinct. Browser refresh failure
+removes the old restart assurance. Future lifecycle reservations remain intact.
+
+Installed source `ab1f3029884ac82990b12945cd557e3d26c042ee3b8f417ef1c64fab7b9ec81a` is approved at revision 122 and authenticated enablement 123.
+All 107 distinct affected tests passed, including staged total-count/read-only
+projection checks. A fresh COS-verified backup actually restored to peritus_test
+under the shared lock, preserving 22 original tables, original learning and all 120
+migrations; full restore guards passed. Six live desktop/mobile cases passed with
+no page errors/overflow, including filters, evidence details and unavailable state.
+The candidate's real-data snapshot under peritus_lab completed in 0.689 seconds.
+
+Collector PID 2137457 was retained. Original model requests 318, trial reservations 20
+and graph tasks 62 remained unchanged after rollout; no provider engineering call,
+new trial, migration, grant or data/risk policy change occurred. The transient
+manual-stop supervision warning cleared after the resumed scheduler succeeded;
+historical receipt/gap warnings remain. Trading stays disabled and capital zero.
+[Receipts and exact rollback](local_work/research-clarity-20261125/handoff.json).
 
 ## Research slot efficiency — 24 November
 

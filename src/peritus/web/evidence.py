@@ -100,7 +100,9 @@ def lifecycle(batches,finalists,published,readiness,enabled,now):
             elif evaluation:
                 if (evaluation.get('numeric_gate',{}).get('outcome')=='passed'
                     and evaluation['numeric_gate'].get('numeric_pass') is True and evaluation['outcome']=='exploratory_only'):
-                    state='calibration';reason='Calibrate on the original 14 development and 7 validation days, excluding the gap.'
+                    state='shadow_ready' if batch.get('program_id') else 'calibration'
+                    reason=('Historical out-of-sample passed. The unchanged frozen candidate proceeds to three future live quote-shadow days after shadow readiness checks.'
+                        if batch.get('program_id') else 'Calibrate on the original 14 development and 7 validation days, excluding the gap.')
                 else:
                     state='validation_not_passed';reason='Original validation evidence is missing or failed a fixed gate.'
             elif now<stamp(validation['begins_at']):

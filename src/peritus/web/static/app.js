@@ -213,7 +213,7 @@ async function refresh() {
     if (roundStatus && data.research_round) {
       const round = data.research_round;
       const families = (round.families || []).map(family => `Reviewed family: ${family.used} of ${family.maximum_trials} reserved.`).join(' ');
-      roundStatus.textContent = `Shared research round: ${round.used} of ${round.maximum_trials} counted configurations reserved across families. Screens, failures and mandatory references count. ${families} ${round.round_id ? 'A new round requires genuinely new audited development dates; exhaustion never resets this allowance.' : 'No round declared yet.'}`;
+      roundStatus.textContent = round.program_id ? `Budgeted exploration: ${round.used} counted configurations in this program; ${round.lifetime_counted_configurations} across permanent history. Existing spend, compute and queue limits apply. Every comparison and failure remains recorded.` : `Shared research round: ${round.used} of ${round.maximum_trials} counted configurations reserved across families. Screens, failures and mandatory references count. ${families} ${round.round_id ? 'A new round requires genuinely new audited development dates; exhaustion never resets this allowance.' : 'No round declared yet.'}`;
     }
     const searchStatus = document.querySelector('#research-search-status');
     if (searchStatus && data.research_search) {
@@ -247,7 +247,9 @@ async function refresh() {
       document.querySelector("#accepted-dates").textContent = "Accepted full UTC dates: " + (readiness.accepted_dates.join(", ") || "None verified yet") + ".";
       document.querySelector("#development-dates").textContent = `14-day development data gate: ${readiness.development_data_ready ? "ready" : "waiting"}. Research requires passing engineering and operational gates plus deliberate operator enablement.`;
       const historyException = document.querySelector("#history-exception");
-      if (historyException) historyException.textContent = readiness.history_exception
+      if (historyException) historyException.textContent = data.research_program
+        ? 'Historical development and OOS use the same data quality standard: all 1,440 minute snapshots per UTC day must pass native checks and have verified archives; closed global discovery outages may total up to 14 minutes 24 seconds per day. Original gaps remain recorded. Older frozen tests keep their rules and results; financial and future live shadow gates still apply.'
+        : readiness.history_exception
         ? `Exploratory history exception: ${readiness.history_exception.first_date} through ${readiness.history_exception.last_date} UTC. Discovery gaps remain unresolved; complete-history acceptance and strategy qualification are unchanged. ${readiness.history_exception.version === 'audited_good_days_v3' ? `14 audited days selected. Excluded UTC dates: ${Object.keys(readiness.history_exception.excluded_dates).join(', ')}. Real time gaps remain; this scope is exploratory only.` : readiness.history_exception.version === 'near_complete_discovery_v2' ? 'Rolling recent windows require complete audited snapshots and at least 99% discovery connection coverage per day.' : 'Future dates require normal coverage.'}`
         : "";
       document.querySelector("#audit-identity").textContent = "Audit " + (readiness.auditor_hash || "unavailable");
@@ -268,6 +270,10 @@ async function refresh() {
         const row = element("article", undefined, "service");
         const description = element("div");
         description.append(element("h3", service.name), element("p", service.summary));
+        if (service.name === 'collector' && service.details?.error_category) {
+          const d=service.details;
+          description.append(element('p',`Connection: ${d.error_category.replaceAll('_',' ')}${d.http_status ? ` · HTTP ${d.http_status}` : ''}. Origin unconfirmed. Next permitted retry: ${d.next_retry_at ? new Date(d.next_retry_at).toLocaleString() : 'automatically'}. Independent capture and bounded reconciliation continue; missing minute states remain missing.`));
+        }
         row.append(description, element("span", service.stale ? "STALE" : service.state.toUpperCase(), service.stale ? "badge warning" : "badge"));
         services.append(row);
       }

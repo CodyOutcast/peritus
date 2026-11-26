@@ -159,3 +159,52 @@ async def test_accumulated_results_fit_losslessly_with_original_card_and_growth(
 def test_columnar_projection_keeps_small_or_nonuniform_records(rows):
     before=copy.deepcopy(rows)
     assert graph.columnar_rows(rows)==before and rows==before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('extra_evidence',[0,512])
+async def test_live_program_grounded_card_and_nested_financial_lessons_fit_losslessly(extra_evidence):
+    state=json.loads((Path(__file__).parent/'fixtures/research_program_grounded_context.json').read_text())
+    if extra_evidence:state['working_card']['data']['card']['labelled_growth_fixture']='x'*extra_evidence
+    before=copy.deepcopy(state);model=Inference()
+    reply=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert reply['reason']=='labelled_no_provider_fixture' and state==before
+    assert len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    assert model.prompt['working_card']==state['working_card']
+    assert model.prompt['memory_receipts']==state['memory_receipts']
+    original=learning.prompt_agenda(graph.expanded_planning(state['context'])['research_plan'],minimal=True)
+    assert graph.expanded_rows(model.prompt['backlog']['recent_development_jobs'])==graph.expanded_rows(state['context']['backlog']['recent_development_jobs'])
+    for key in ('questions','lessons'):
+        assert graph.expanded_rows(model.prompt['research_plan'][key])==original[key]
+    assert graph.expanded_rows(model.prompt['research_plan']['sample_profile']['recorded_profiles'])==original['sample_profile']['recorded_profiles']
+    assert len(original['lessons'])==3
+
+
+@pytest.mark.parametrize('rows',[
+    [],[{'a':1}],[{'a':1},{'b':2}],['scalar',{}],
+    [{'id':str(i),'book':{'currency':'SOL','net':i,'scope':'Original scoped facts '*10},'missing':None} for i in range(4)]
+])
+def test_nested_column_tables_round_trip_every_original_value_without_mutation(rows):
+    before=copy.deepcopy(rows);encoded=graph.nested_columns(rows)
+    assert graph.expanded_rows(encoded)==rows==before
+    assert len(canonical(encoded))<=len(canonical(rows))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('extra_evidence',[0,512,1024])
+async def test_second_live_grounded_hypothesis_fits_without_changing_evidence_or_budgets(extra_evidence):
+    state=json.loads((Path(__file__).parent/'fixtures/research_program_second_grounded_context.json').read_text())
+    if extra_evidence:state['working_card']['data']['card']['labelled_growth_fixture']='x'*extra_evidence
+    before=copy.deepcopy(state);model=Inference()
+    reply=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert reply['reason']=='labelled_no_provider_fixture' and state==before
+    assert len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    assert model.prompt['working_card']==state['working_card']
+    assert graph.expanded_rows(model.prompt['memory_receipts'])==state['memory_receipts']
+    assert graph.expanded_rows(model.prompt['already_read'])==state['completed_reads']
+    assert model.prompt['specification']['program']['reviewed_primitives']==state['context']['program']['reviewed_primitives']
+    assert model.prompt['round_allowance']==state['context']['round_allowance']
+    original=learning.prompt_agenda(graph.expanded_planning(state['context'])['research_plan'],minimal=True)
+    for key in ('questions','lessons'):
+        assert graph.expanded_rows(model.prompt['research_plan'][key])==original[key]
+    assert graph.expanded_rows(model.prompt['backlog']['recent_development_jobs'])==graph.expanded_rows(state['context']['backlog']['recent_development_jobs'])

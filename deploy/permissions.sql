@@ -190,6 +190,11 @@ GRANT EXECUTE ON FUNCTION research_reviewed_signal_lineage(text) TO peritus_eval
 GRANT EXECUTE ON FUNCTION research_round_guards_intact()
  TO peritus_evaluator,peritus_model,peritus_agent,peritus_research,peritus_lab,peritus_collector,peritus_check;
 GRANT EXECUTE ON FUNCTION research_round_status() TO peritus_evaluator,peritus_agent,peritus_lab;
+GRANT EXECUTE ON FUNCTION research_program_guards_intact()
+ TO peritus_evaluator,peritus_model,peritus_agent,peritus_research,peritus_lab,peritus_collector,peritus_check;
+GRANT EXECUTE ON FUNCTION research_program_batch_valid(uuid,timestamptz,timestamptz),
+ research_program_commitment_valid(jsonb,text) TO peritus_evaluator;
+GRANT EXECUTE ON FUNCTION research_program_status() TO peritus_evaluator,peritus_agent,peritus_lab;
 REVOKE ALL ON FUNCTION research_discovery_order(),research_discovery_status(text,text)
  FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 GRANT EXECUTE ON FUNCTION research_discovery_order() TO peritus_evaluator;
@@ -339,3 +344,24 @@ REVOKE ALL ON FUNCTION research_good_day_guards_intact()
 -- dependency to the same metadata readers; this supplies no admission authority.
 GRANT EXECUTE ON FUNCTION research_good_day_guards_intact()
  TO peritus_evaluator,peritus_model,peritus_agent,peritus_research,peritus_lab,peritus_collector,peritus_check;
+-- Reviewed coordinator owns source-bound split creation. Models and the graph
+-- receive metadata only, without raw holdout access or sealing authority.
+REVOKE ALL ON research_program FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+GRANT SELECT ON research_program TO peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_check;
+GRANT INSERT ON research_program TO peritus_evaluator;
+GRANT EXECUTE ON FUNCTION research_program_day_valid(date,jsonb) TO peritus_evaluator;
+GRANT EXECUTE ON FUNCTION research_round_status() TO peritus_evaluator,peritus_agent,peritus_lab;
+GRANT EXECUTE ON FUNCTION research_program_guards_intact() TO peritus_evaluator,peritus_model,peritus_agent,peritus_research,peritus_lab,peritus_collector,peritus_check;
+GRANT EXECUTE ON FUNCTION research_program_batch_valid(uuid,timestamptz,timestamptz),research_program_commitment_valid(jsonb,text) TO peritus_evaluator;
+GRANT EXECUTE ON FUNCTION research_program_status() TO peritus_evaluator,peritus_agent,peritus_lab;
+REVOKE ALL ON research_program_end FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+GRANT SELECT ON research_program_end TO peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_check;
+GRANT INSERT ON research_program_end TO peritus_evaluator;
+
+-- Versioned eligible-day plans retain original program rows and trials.
+REVOKE ALL ON research_program_eligible_plan,research_program_oos_selection FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
+GRANT SELECT ON research_program_eligible_plan,research_program_oos_selection TO peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_check;
+GRANT INSERT ON research_program_oos_selection TO peritus_evaluator;
+GRANT EXECUTE ON FUNCTION research_effective_program(uuid),research_program_validation_windows(uuid),research_windows_dates(jsonb),research_dates_windows(jsonb)
+ TO peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_check;
+GRANT EXECUTE ON FUNCTION research_program_oos_available(uuid) TO peritus_evaluator;

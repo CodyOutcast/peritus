@@ -4,7 +4,42 @@ Peritus is a private Solana research lab for long-only, post-graduation canonica
 PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Last recorded status, 24 November 2026:** research slot-efficiency maintenance
+**Last recorded status, 26 November 2026:** the new workflow is installed:
+14 historical development days → 7 protected historical OOS days → one unchanged
+passing winner in 3 future live quote-shadow days. New programs explore within
+existing spending/compute limits, with ten configurations per complete experiment;
+all historical trial/attempt caps remain. Dashboard explanations show actual
+activity, data quality, conditional timing and why a stage waits.
+
+The current split is 6–19 November development and 24–30 November protected OOS.
+Two of seven test days are ready; the earliest historical test is 1 December after
+08:00 Shanghai if every data and candidate gate passes. Development can continue
+while OOS accumulates. Previously disclosed history cannot count as untouched.
+Collection, backups and monitoring remain independent; safe retry diagnostics and
+bounded recovery reduce outage risk. Trading remains disabled with capital zero.
+All 124 additive migrations are deployed; research is source-approved at revision 134 and
+authenticated enablement at revision 135. 484 distinct final checks, a fresh actual backup
+restore and six live desktop/mobile browser cases passed. The ordinary scheduler
+has admitted a new research task; original warnings and trial history remain.
+[Verification, live evidence and rollback](local_work/research-workflow-20261125/handoff.json).
+
+**Historical status, 25 November 2026:** the live dashboard now explains
+research waits on Overview and Research, with the last completed backtest,
+current-round job outcomes, new audited-day progress, excluded dates/reasons and
+a conditional Shanghai continuation date. It distinguishes pauses, source/health
+blocks, missing or stale evidence, queued/running jobs and next-window admission.
+The library shows **21 registered · 20 shown**; registration is separate from
+completed tests and filters explicitly cover the displayed recent rows.
+Research is enabled at revision 123 after source approval 122; the current round
+remains 10/10. Three of seven new audited days are ready. 29 November after 08:00
+Shanghai is the earliest possible next round if remaining days and gates pass.
+All 107 distinct relevant checks, the staged total-count check, an actual fresh
+verified-backup restore and six desktop/mobile live browser cases passed.
+Collector process, all 120 migrations, original evidence, trial history and limits
+remain unchanged; no new paid model call or trial was made. Trading remains disabled.
+[Evidence and rollback](local_work/research-clarity-20261125/handoff.json).
+
+**Historical status, 24 November 2026:** research slot-efficiency maintenance
 is deployed, approved at revision 119 and authenticated research enablement 120.
 Compact planning lessons retain original modeled P&L, SQN, drawdown, trade counts
 and active days alongside coverage limitations, including after prompt compaction.

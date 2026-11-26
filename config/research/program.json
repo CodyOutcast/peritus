@@ -1,0 +1,15 @@
+{
+  "version": "historical_oos_program_v2",
+  "authorized_on": "2026-11-26",
+  "operator_decision": "Count backward from the latest completed day to collect twenty-one quality-eligible days, skipping bad dates: older fourteen development, newer seven protected historical OOS, followed by three future live quote-shadow days. Preserve prior exposure, original trials and attempts, financial gates and all existing spending/provider/resource limits.",
+  "lookback_days": 28,
+  "development_days": 14,
+  "validation_days": 7,
+  "shadow_days": 3,
+  "maximum_pending": 16,
+  "maximum_configurations_per_experiment": 10,
+  "qualification_requires_continuous_days": false,
+  "validation_candidates_per_program": 1,
+  "exploration_allowance": "existing_spend_and_compute_limits",
+  "trading_authorized": false
+}

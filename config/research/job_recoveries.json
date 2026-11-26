@@ -1,1 +1,23 @@
-{"version":"reviewed_original_job_recoveries_v1","jobs":[]}
+{
+  "version": "reviewed_original_job_recoveries_v1",
+  "jobs": [
+    {
+      "job_id": "a9125a7f-fdd7-56e5-9bea-c175524dfb0c",
+      "engineering_hash": "338397938897583f15da9f9a5ee11a24c2101149fcf740ab91f752f2140aa471",
+      "source_hash": "a41d7d1ae6439744e73ef46f0b78aa1b502575513e060785127bb0dc64c9817e",
+      "config_hash": "3e91eb9c1fefa68b47fb927cd32bb9ab83ea8b5d489999f85b812b338e5846eb",
+      "catalog_hash": "485ed019ffa26872bea2f4a3871e553fbaf42698d4c2c7467afd6362344723a3",
+      "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+      "reason": "Reviewed cache-wait recovery: preserve the exact assigned on-disk catalog, original strategy source, configuration, native decoder and remaining attempts. Only non-decoding receipt projection changes cease to invalidate exact packet reuse."
+    },
+    {
+      "job_id": "bdecdd92-9aaa-5fbc-8376-41b5347f0cae",
+      "engineering_hash": "8d293bd02dfdb0d2eae8eb758fce8058f8816e57807ad548d65bef2f93c17ad0",
+      "source_hash": "d421d05e1a6b5edb32795cc52e0cb74430c4e8f5c29b6a5931a1e4fb5e0cde72",
+      "config_hash": "6347e0754502e37ab49c91009bc226a9e31d8f4fba5a5bcceadc2666c233c863",
+      "catalog_hash": "c88633d829cc359f7a94777402a5ddd186956f68976715b64148f7f6bbddeae9",
+      "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+      "reason": "Reviewed source-upgrade recovery for the exact queued original job and assigned on-disk catalog. Preserve its frozen pre-alignment quality policy, strategy, native bytes, configuration, every counted trial and the original attempt allowance. Apply the new historical quality receipt only to new frozen sources."
+    }
+  ]
+}

@@ -56,9 +56,12 @@ async def register_variant(conn,idea_id,config,config_hash,legacy=False):
     return identity
 
 
-async def create_batch(conn,idea_id,start,policy,now=None,*,calendar_version=None,development_windows=None):
+async def create_batch(conn,idea_id,start,policy,now=None,*,calendar_version=None,development_windows=None,program_id=None):
     now=now or datetime.now(timezone.utc);plan=split_plan(start,policy)
     calendar_version=calendar_version or ('prospective_v2' if policy.version=='sol-sqn-v2' else 'fixed_v1')
+    if program_id is not None and development_windows is None:
+        assigned_program=await (await conn.execute('SELECT (research_effective_program(%s)).policy AS policy',(program_id,))).fetchone()
+        development_windows=assigned_program['policy'].get('development_windows')
     if development_windows is not None:
         from peritus.research.calendar import windows,serialized
         assigned=windows(development_windows,336)
@@ -66,9 +69,10 @@ async def create_batch(conn,idea_id,start,policy,now=None,*,calendar_version=Non
         development_windows=serialized(assigned)
         plan.update(development_end=assigned[-1]['ends_at'],validation_end=assigned[-1]['ends_at']+timedelta(days=7),
             holdout_end=assigned[-1]['ends_at']+timedelta(days=10))
+        if program_id is not None and len(assigned)==1:development_windows=None
     await conn.execute('SELECT pg_advisory_xact_lock(71933508)')
-    existing=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s AND starts_at=%s',
-        (idea_id,plan['starts_at']))).fetchone()
+    existing=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s AND starts_at=%s AND program_id IS NOT DISTINCT FROM %s',
+        (idea_id,plan['starts_at'],program_id))).fetchone()
     if existing:
         if existing['policy_hash']!=policy.digest:raise ValueError('Existing batch policy is immutable')
         if existing['calendar_version']!=calendar_version:raise ValueError('Existing batch calendar is immutable')
@@ -77,16 +81,16 @@ async def create_batch(conn,idea_id,start,policy,now=None,*,calendar_version=Non
         return existing
     if calendar_version=='fixed_v1' and plan['validation_end']<=now:raise ValueError('New holdout must begin in the future')
     prior=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s ORDER BY starts_at DESC LIMIT 1',(idea_id,))).fetchone()
-    if prior and plan['starts_at']<prior['starts_at']+timedelta(days=policy.minimum_batch_step_days):
+    if program_id is None and prior and plan['starts_at']<prior['starts_at']+timedelta(days=policy.minimum_batch_step_days):
         raise ValueError('New batch cannot reset a search budget inside the weekly step')
     overlap=await (await conn.execute('''SELECT 1 FROM research_batch WHERE idea_id=%s
         AND validation_end<%s AND holdout_end>%s''',(idea_id,plan['holdout_end'],plan['validation_end']))).fetchone()
     if overlap and calendar_version=='fixed_v1':raise ValueError('Holdout overlaps an earlier consumed or reserved batch')
-    identity=uuid.uuid5(idea_id,plan['starts_at'].isoformat()+policy.digest)
-    await conn.execute('''INSERT INTO research_batch(id,idea_id,starts_at,development_end,validation_end,holdout_end,policy_hash,policy,calendar_version,development_windows)
-        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(identity,idea_id,plan['starts_at'],plan['development_end'],
+    identity=uuid.uuid5(idea_id,plan['starts_at'].isoformat()+policy.digest+(str(program_id) if program_id else ''))
+    await conn.execute('''INSERT INTO research_batch(id,idea_id,starts_at,development_end,validation_end,holdout_end,policy_hash,policy,calendar_version,development_windows,program_id)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(identity,idea_id,plan['starts_at'],plan['development_end'],
         plan['validation_end'],plan['holdout_end'],policy.digest,Jsonb(policy.model_dump()),calendar_version,
-        Jsonb(development_windows) if development_windows is not None else None))
+        Jsonb(development_windows) if development_windows is not None else None,program_id))
     return await (await conn.execute('SELECT * FROM research_batch WHERE id=%s',(identity,))).fetchone()
 
 
@@ -101,7 +105,10 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
     # A proposed label never creates a trusted calculation or a new allowance.
     await conn.execute('SELECT pg_advisory_xact_lock(71933508)')
     idea_id=uuid.uuid5(NAMESPACE,idea.digest)
-    batch=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s ORDER BY starts_at DESC LIMIT 1',(idea_id,))).fetchone()
+    from peritus.research.program import active
+    program=await active(conn)
+    batch=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s AND program_id IS NOT DISTINCT FROM %s ORDER BY starts_at DESC LIMIT 1',
+        (idea_id,program['id'] if program else None))).fetchone()
     native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None)=='native_sol_rank_budget_v2'
     if batch is None:
         first=await (await conn.execute('SELECT min(due_at) AS first FROM snapshot_round')).fetchone()
@@ -114,15 +121,16 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
             ready=await (await conn.execute("SELECT details,updated_at,state FROM service_status WHERE name='collection_integrity'")).fetchone()
             if ready and ready['state']=='ready' and timedelta(0)<=now-ready['updated_at']<timedelta(minutes=5) and ready['details'].get('development_data_ready'):
                 start=datetime.fromisoformat(ready['details']['development_begins_at']).date()
+        if program:start=program['development_begins_at'].date()
         begins=datetime.combine(start,datetime.min.time(),tzinfo=timezone.utc)
     else:
         if batch['policy_hash']!=policy.digest:raise ValueError('Active batch policy differs; explicitly plan a fresh versioned batch')
         begins=batch['starts_at']
     original=await (await conn.execute('''SELECT v.id AS variant_id,v.idea_id,b.id AS batch_id,b.policy_hash
         FROM strategy_trial t JOIN strategy_variant v ON v.id=t.variant_id JOIN research_batch b ON b.id=t.batch_id
-        WHERE b.starts_at=%s AND b.policy_hash=%s AND NOT v.legacy
+        WHERE b.starts_at=%s AND b.policy_hash=%s AND b.program_id IS NOT DISTINCT FROM %s AND NOT v.legacy
           AND research_calculation_hash_v1(v.config)=research_calculation_hash_v1(%s)
-        ORDER BY t.reserved_at,b.id,v.id LIMIT 1''',(begins,policy.digest,Jsonb(spec.model_dump())))).fetchone()
+        ORDER BY t.reserved_at,b.id,v.id LIMIT 1''',(begins,policy.digest,batch.get('program_id') if batch else None,Jsonb(spec.model_dump())))).fetchone()
     if original:
         await conn.execute('SELECT reserve_research_round_trial(%s,%s)',(original['batch_id'],original['variant_id']))
         return dict(original)
@@ -146,22 +154,22 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
             if ready and ready['details'].get('development_begins_at')==begins.isoformat():
                 selected=(ready['details'].get('history_exception') or {}).get('evidence_windows')
         batch=await create_batch(conn,idea_id,start,policy,now,calendar_version='prospective_v2' if native_v2 else 'fixed_v1',
-            development_windows=selected)
+            development_windows=(program['policy'].get('development_windows') if program else selected),program_id=program['id'] if program else None)
     variant=known['id'] if known else await register_variant(conn,idea_id,spec.model_dump(),spec.digest)
     prior=await (await conn.execute('SELECT 1 FROM strategy_trial WHERE batch_id=%s AND variant_id=%s',(batch['id'],variant))).fetchone()
     if not prior:
         native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None)=='native_sol_rank_budget_v2'
         if native_v2:
             frozen=await (await conn.execute('SELECT 1 FROM finalist_commitment WHERE batch_id=%s',(batch['id'],))).fetchone()
-            if frozen:raise ValueError('Finalist is frozen; no further batch configurations')
+            if frozen and not batch.get('program_id'):raise ValueError('Finalist is frozen; no further batch configurations')
             if batch['calendar_version']=='prospective_v2':
                 validation=await (await conn.execute('SELECT 1 FROM validation_commitment WHERE batch_id=%s',(batch['id'],))).fetchone()
-                if validation:
+                if validation and not batch.get('program_id'):
                     from peritus.research.calendar import batch_windows
                     await batch_windows(conn,batch['id'],'calibration')
         elif now>=batch['validation_end']:raise ValueError('Final calibration is closed; plan a fresh batch for new configurations')
         count=await (await conn.execute('SELECT count(*) AS n FROM strategy_trial WHERE batch_id=%s',(batch['id'],))).fetchone()
-        if count['n']>=min(spec.maximum_trials,policy.maximum_trials,batch['policy']['maximum_trials']):
+        if not batch.get('program_id') and count['n']>=min(spec.maximum_trials,policy.maximum_trials,batch['policy']['maximum_trials']):
             raise ValueError('Research configuration allowance exhausted')
     await conn.execute('INSERT INTO strategy_trial(batch_id,variant_id) VALUES(%s,%s) ON CONFLICT DO NOTHING',(batch['id'],variant))
     # New trials bind in the SQL trigger. An old immutable trial may be reused

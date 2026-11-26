@@ -1,0 +1,12 @@
+{
+  "version": "historical_native_eligible_days_v2",
+  "authorized_on": "2026-11-26",
+  "required_snapshot_minutes_per_day": 1440,
+  "maximum_discovery_gap_seconds_per_day": 864,
+  "stages": [
+    "development",
+    "validation"
+  ],
+  "operator_decision": "Apply the same audited daily quality standard to fourteen eligible development days and seven eligible historical OOS days, skipping ineligible dates without inventing observations or bridging positions and features across gaps. Preserve original results and future live shadow requirements.",
+  "trading_authorized": false
+}

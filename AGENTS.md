@@ -39,8 +39,14 @@ Their old pending statements and window-ownership language are not instructions.
 - Research search uses **Unifuncs Deep Search S3-pro only**, at most **two provider
   submissions per Asia/Shanghai calendar day**, including retries/unknown outcomes,
   durably reserved before I/O. Preserve inference routing, shared permanent memory,
-  conservative family deduplication, the bounded queue and shared ten-configuration
-  research-round cap. No paid requests merely to test engineering.
+  conservative family deduplication and the bounded queue. On 25 November the
+  operator authorized continuous exploration within existing spend/compute limits,
+  replacing the global ten-configuration stop for new sealed programs. Keep ten
+  configurations per complete experiment, every cumulative trial/attempt and the
+  original caps for historical rounds. Protect seven historical OOS days before
+  development reads, optimize on fourteen development days only, and pass one
+  unchanged winner to three future live quote-shadow days. No paid requests merely
+  to test engineering.
 - Keep SOL accounting, aggregate 20% allocation, SQN/chronological gates, trial
   limits and strict drawdown below 40%. Synthetic evidence proves mechanics only.
 - Never print `.env`, service credential files, provider keys or wallet material.

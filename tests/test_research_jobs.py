@@ -171,12 +171,69 @@ async def test_missing_native_cache_waits_before_first_execution_attempt_and_res
 
 
 @pytest.mark.asyncio
-async def test_verified_completed_packet_reuses_exact_native_inputs_after_cache_eviction_without_reauditing(job_settings,monkeypatch):
-    settings=job_settings;first,_,_=await queued(settings)
+async def test_reviewed_cache_wait_recovery_binds_existing_catalog_before_db_registration(job_settings,monkeypatch,tmp_path):
+    from peritus.research import admission
+    from peritus.operations.integrity import auditor_hash
+    from test_frozen_source import project_copy
+    settings=job_settings;identity,_,_=await queued(settings)
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as c:
+        relative=c.execute("SELECT relative_path FROM artifact WHERE kind='raw_snapshot' LIMIT 1").fetchone()['relative_path']
+    file=settings.data_dir/relative;original=file.read_bytes();file.unlink()
+    assert (await jobs.work(settings,identity))['reason']=='original_input_cache_unavailable'
+    stored=rows(settings);job=stored['research_run_job'][0]
+    assert job['attempt']==0 and not stored['research_job_assignment']
+    catalog_file=settings.data_dir/'research/jobs'/str(identity)/'catalog.json'
+    catalog=catalog_file.read_bytes();catalog_hash=jobs.digest(json.loads(catalog))
+    project=project_copy(tmp_path/'recovery-runtime')
+    (project/'.venv').symlink_to(Path.cwd()/'.venv',target_is_directory=True)
+    entry=dict(job_id=str(identity),engineering_hash='1'*64,source_hash=job['source_hash'],
+        config_hash=job['config_hash'],catalog_hash=catalog_hash,auditor_hash=auditor_hash(project),
+        reason='Labeled exact original queued job orchestration recovery fixture; no resets or new data.')
+    (project/'config/research/job_recoveries.json').write_text(json.dumps({'version':'reviewed_original_job_recoveries_v1','jobs':[entry]}))
+    settings=settings.model_copy(update={'config_file':project/'config/application.toml'})
+    load=jobs.load_job
+    async def labeled_job(*args,**kwargs):
+        return (await load(*args,**kwargs))|{'engineering_hash':'1'*64}
+    async def fixture_admission(*args,**kwargs):pass
+    monkeypatch.setattr(jobs,'load_job',labeled_job)
+    monkeypatch.setattr(admission,'enforce',fixture_admission)
+    # Original identity disagreement refuses recovery before consuming an
+    # attempt. Restoring the exact catalog permits the ordinary worker.
+    value=json.loads(catalog);value['config_hash']='f'*64;catalog_file.write_text(json.dumps(value))
+    with pytest.raises(ValueError,match='catalog|scope|checksum'):await jobs.work(settings,identity)
+    assert rows(settings)['research_run_job'][0]['attempt']==0
+    catalog_file.write_bytes(catalog);file.write_bytes(original)
+    assert (await jobs.work(settings,identity))['state']=='completed'
+    after=rows(settings)
+    assert after['research_run_job'][0]['attempt']==1 and len(after['strategy_trial'])==1
+    assert after['research_job_assignment'][0]['catalog_hash']==catalog_hash
+    assert catalog_file.read_bytes()==catalog
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('projection_change',[False,True,'quality_policy'])
+async def test_verified_completed_packet_reuses_exact_native_inputs_after_cache_eviction_without_reauditing(job_settings,monkeypatch,tmp_path,projection_change):
+    settings=job_settings
+    if projection_change=='quality_policy':
+        from test_frozen_source import project_copy
+        legacy=project_copy(tmp_path/'legacy-quality-runtime')
+        (legacy/'.venv').symlink_to(Path.cwd()/'.venv',target_is_directory=True)
+        (legacy/'config/research/historical_quality_policy.json').unlink()
+        settings=settings.model_copy(update={'config_file':legacy/'config/application.toml'})
+    first,_,_=await queued(settings)
     assert (await jobs.work(settings,first))['state']=='completed'
     before=rows(settings);old=before['research_job_assignment'][0]
     for record in old['catalog']['records']:
         for item in [record['raw'],*record['derived']]:(settings.data_dir/item['relative_path']).unlink()
+    if projection_change=='quality_policy':settings=job_settings
+    elif projection_change:
+        from test_frozen_source import project_copy
+        project=project_copy(tmp_path/'projection-runtime')
+        (project/'.venv').symlink_to(Path.cwd()/'.venv',target_is_directory=True)
+        for name in ('receipts.py','reconciliation.py','verification.py'):
+            file=project/'src/peritus/data'/name
+            file.write_text(file.read_text()+'\n# Labeled capture projection fixture; no native reader change.\n')
+        settings=settings.model_copy(update={'config_file':project/'config/application.toml'})
     second=await distinct_job(settings)
     monkeypatch.setattr(jobs,'audit_input',forbidden)
     with psycopg.connect(settings.database_dsn) as conn:
@@ -191,7 +248,16 @@ async def test_verified_completed_packet_reuses_exact_native_inputs_after_cache_
         permissions.setattr(psycopg.AsyncConnection,'connect',restricted)
         assert (await jobs.work(settings,second))['state']=='completed'
     after=rows(settings);new=next(row for row in after['research_job_assignment'] if row['job_id']==second)
-    assert new['dataset_hash']==old['dataset_hash'] and new['inputs']['rounds.jsonl.gz']==old['inputs']['rounds.jsonl.gz']
+    assert new['inputs']['rounds.jsonl.gz']==old['inputs']['rounds.jsonl.gz']
+    assert (new['dataset_hash']==old['dataset_hash']) is (not projection_change)
+    if projection_change=='quality_policy':
+        old_manifest=json.loads((settings.data_dir/'research/jobs'/str(first)/'input/manifest.json').read_text())
+        new_manifest=json.loads((settings.data_dir/'research/jobs'/str(second)/'input/manifest.json').read_text())
+        assert 'historical_quality' not in old_manifest['acceptance']
+        from peritus.research.historical_quality import configured_version
+        assert new_manifest['acceptance']['historical_quality']['version']==configured_version(settings.config_file.parent.parent)
+        assert new_manifest['coverage_gaps']==old_manifest['coverage_gaps']
+        assert new_manifest['acceptance']['native_sol_seven_day_gate']==old_manifest['acceptance']['native_sol_seven_day_gate']
     assert next(row for row in after['research_run_job'] if row['id']==second)['attempt']==1
     assert next(row for row in after['research_run_job'] if row['id']==first)==before['research_run_job'][0]
     assert len(after['strategy_trial'])==2
@@ -616,3 +682,25 @@ async def test_private_service_umask_keeps_original_packet_private_and_published
         assert value.stat().st_mode&0o2777==0o2750
     for artifact in rows(settings)['research_artifact']:
         assert (settings.data_dir/artifact['relative_path']).stat().st_mode&0o777==0o440
+
+
+@pytest.mark.asyncio
+async def test_verified_reuse_runs_below_old_three_copy_estimate_without_reauditing(job_settings,monkeypatch):
+    from types import SimpleNamespace
+    settings=job_settings;first,_,_=await queued(settings)
+    assert (await jobs.work(settings,first))['state']=='completed'
+    before=rows(settings);old=before['research_job_assignment'][0]
+    original=settings.data_dir/'research/jobs'/str(first)/'input/rounds.jsonl.gz'
+    size=original.stat().st_size
+    for record in old['catalog']['records']:
+        for item in [record['raw'],*record['derived']]:(settings.data_dir/item['relative_path']).unlink()
+    second=await distinct_job(settings)
+    monkeypatch.setattr(jobs,'audit_input',forbidden)
+    free=settings.policy['collection']['local_disk_floor_bytes']+jobs.PACKET_HEADROOM+2*size
+    monkeypatch.setattr(jobs.shutil,'disk_usage',lambda _:SimpleNamespace(free=free))
+    assert (await jobs.work(settings,second))['state']=='completed'
+    shared=settings.data_dir/'research/jobs'/str(second)/'input/rounds.jsonl.gz'
+    assert shared.stat().st_ino==original.stat().st_ino
+    after=rows(settings)
+    assert len(after['strategy_trial'])==2
+    assert all(row['attempt']==1 for row in after['research_run_job'])

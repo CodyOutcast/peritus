@@ -78,12 +78,12 @@ def test_exact_eighty_percent_is_allowed_and_duplicates_pending_or_incomparable_
     with pytest.raises(ValueError):bs.decide(trials*2,[value],load_policy())
 
 
-async def synthetic_study(conn,settings,spec,*,score=4,neighbors=(3.2,3.3),dataset=None,period='development',start=None):
+async def synthetic_study(conn,settings,spec,*,score=4,neighbors=(3.2,3.3),dataset=None,period='development',start=None,program_id=None):
     """Original SQL/file bindings with deliberately stubbed evaluator metrics."""
     from peritus.research.run import source_bundle
     start=start or (datetime.now(timezone.utc)-timedelta(days=20)).date()
     idea=await registry.register_idea(conn,registry.load_idea(Path('config')))
-    batch=await registry.create_batch(conn,idea,start,load_policy())
+    batch=await registry.create_batch(conn,idea,start,load_policy(),program_id=program_id)
     registered={role:await registry.prepare(conn,settings,s) for role,s in reference_specs(spec).items()}
     identity=uuid.uuid4();folder=settings.data_dir/f'research/runs/{identity}/input';folder.mkdir(parents=True)
     source=folder/'source.tar.gz';source_hash=source_bundle(Path.cwd(),source)

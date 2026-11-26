@@ -161,7 +161,7 @@ def test_prepared_shadow_worker_env_has_only_quote_rpc_keys_public_wallet_and_pr
 async def test_entry_hurdle_uses_real_private_native_audit_and_cannot_bypass_depth_or_corrupt_quote_state(settings):
     from test_private_evaluation import add_native
     now=datetime.now(timezone.utc);when=now.replace(second=0,microsecond=0)-timedelta(minutes=1)
-    await add_native(settings,{'begins_at':when})
+    await add_native(settings,{'begins_at':when},fresh_graduations=True)
     now=datetime.now(timezone.utc)
     native=json.loads(Path('tests/fixtures/snapshot_accounts.json').read_text())
     book,target=fixture_book(top_n=1,maximum_pool_participation_bps=1000,maximum_entry_cost_bps=5000)
@@ -196,7 +196,7 @@ async def test_worker_books_mock_provider_buy_from_original_pending_intent_and_c
     monkeypatch.setattr(runtime,'check_boundary',lambda _: {'state':'passed'})
     settings,_,identity,when=await elapsed_session(local_settings(settings),monkeypatch)
     settings=settings.model_copy(update={'jupiter_api_key':SecretStr('fixture-key')})
-    await add_native(settings,{'begins_at':when-timedelta(minutes=1)})
+    await add_native(settings,{'begins_at':when-timedelta(minutes=1)},fresh_graduations=True)
     native=json.loads(Path('tests/fixtures/snapshot_accounts.json').read_text())
     mint=native['markets'][-1]['mint'];pool_id=native['markets'][-1]['pool']
     async with make_pool(settings.database_dsn) as pool:

@@ -171,6 +171,11 @@ def development_window(health,latest,*,now=None):
     """One calendar decision for trusted context and actual serial admission."""
     from peritus.research.dataset import stamp
     data=health['data'];current=stamp(data['development_begins_at'])
+    if data.get('program_id'):
+        end=stamp(data['development_ends_at'])
+        if end>(now or datetime.now(timezone.utc))-timedelta(minutes=2):
+            raise DevelopmentNotReady('Program development observations are not settled')
+        return {'begins_at':current,'ends_at':end,'advances_round':True,'program_id':data['program_id']}
     begins=current
     if latest and current<latest['starts_at']+timedelta(days=7):begins=latest['starts_at']
     if begins>current or begins+timedelta(days=14)>(now or datetime.now(timezone.utc))-timedelta(minutes=2):
@@ -200,9 +205,9 @@ async def target_batch(conn,settings,health):
     exception=health['data'].get('history_exception') or {}
     selected=exception.get('evidence_windows') if begins.isoformat()==health['data']['development_begins_at'] and exception.get('version')=='audited_good_days_v3' else None
     batch=await registry.create_batch(conn,idea,begins.date(),load_policy(settings.config_file.parent),
-        calendar_version='prospective_v2',development_windows=selected)
+        calendar_version='prospective_v2',development_windows=selected,program_id=health['data'].get('program_id'))
     newest=await (await conn.execute('SELECT id FROM research_batch WHERE idea_id=%s ORDER BY starts_at DESC LIMIT 1',(idea,))).fetchone()
-    if newest['id']!=batch['id']:raise ValueError('Original registry anchor cannot move backward to another allowance')
+    if not batch.get('program_id') and newest['id']!=batch['id']:raise ValueError('Original registry anchor cannot move backward to another allowance')
     return batch
 
 
@@ -216,6 +221,10 @@ async def one(guard,settings):
     source=graph_spec.identity(settings.config_file.parent.parent)
     health,reasons=await readiness(conn,source,auditor_hash(settings.config_file.parent.parent))
     if reasons:return {'state':'waiting','reason':'discovery_not_admitted','reasons':reasons,'trading_authorized':False}
+    from peritus.research.program import ensure
+    program=await ensure(conn,settings,source,health['expected_auditor_hash'])
+    if program and health['data'].get('program_id')!=str(program['id']):
+        return {'state':'waiting','reason':'program_development_audit_pending','trading_authorized':False}
     # A queued future request/recoverable failure retains priority too.
     original=await unfinished(conn)
     if original:return {'state':'waiting','reason':'original_job_first','job_id':str(original['id']),'trading_authorized':False}

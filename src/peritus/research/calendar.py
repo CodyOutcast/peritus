@@ -39,9 +39,10 @@ def serialized(values):
 
 async def batch_windows(conn,batch_id,period):
     from psycopg.errors import NoDataFound,RaiseException
-    try:row=await (await conn.execute('SELECT research_evidence_windows(%s,%s) AS windows',(batch_id,period))).fetchone()
+    try:row=await (await conn.execute('''SELECT research_evidence_windows(%s,%s) AS windows,
+        (SELECT program_id IS NOT NULL FROM research_batch WHERE id=%s) AS program''',(batch_id,period,batch_id))).fetchone()
     except (NoDataFound,RaiseException):raise ValueError('Calibration requires released passing actual validation evidence') from None
-    return windows(row['windows'],336 if period=='development' else 504)
+    return windows(row['windows'],336 if period=='development' or row['program'] else 504)
 
 
 def entry_cutoff(end,spec):

@@ -35,9 +35,9 @@ def candidate(report,spec,policy,*,coverage_complete):
             not metrics.get('counts',{}).get('unresolved_evidence_boundary',0),config_hash=center['config_hash'])}
 
 
-def decide(trials,records,policy):
+def decide(trials,records,policy,*,maximum_trials=None):
     """All originals are retained; no latest/best-repeat result cherry-picking."""
-    if not 1<=len(trials)<=policy.maximum_trials or len({t['variant_id'] for t in trials})!=len(trials):
+    if not 1<=len(trials)<=(maximum_trials or policy.maximum_trials) or len({t['variant_id'] for t in trials})!=len(trials):
         raise ValueError('Complete original counted population required')
     centers={t['variant_id']:t for t in trials if t['kind']=='replay_study' and t['role']=='candidate'
         and t['study_version']=='matched_replay_stability_v2'}
@@ -63,7 +63,7 @@ def decide(trials,records,policy):
     # population. A different source/dataset/budget cannot silently disappear.
     comparisons={r['comparison_hash'] for r in records if r['state']=='completed'}
     if len(comparisons)>1:incomparable.append('studies_have_different_original_evidence_or_budgets')
-    winner=choose_configuration([r['candidate'] for r in eligible],policy) if not incomparable else None
+    winner=choose_configuration([r['candidate'] for r in eligible],policy,maximum_trials=maximum_trials) if not incomparable else None
     selected=next((r for r in eligible if r['candidate']['config_hash']==winner),None)
     return {'version':'counted_batch_selection_v1','state':'recorded',
         'outcome':'incomparable_evidence' if incomparable else 'selected' if winner else 'no_robust_candidate',
@@ -125,7 +125,7 @@ async def freeze(conn,settings,batch_id,period):
     old=await (await conn.execute('SELECT * FROM research_batch_selection WHERE batch_id=%s AND period=%s',(batch_id,period))).fetchone()
     if old:return verify(old)
     batch,policy,trials,records=await collect(conn,settings,batch_id,period)
-    decision=decide(trials,records,policy)
+    decision=decide(trials,records,policy,maximum_trials=1000 if batch.get('program_id') else None)
     if decision['state']=='waiting':return decision
     value={**decision,'batch_id':str(batch_id),'period':period,'evidence_windows':serialized(await batch_windows(conn,batch_id,period))}
     row=await (await conn.execute('''INSERT INTO research_batch_selection(batch_id,period,policy_hash,trials,decision,decision_hash,
