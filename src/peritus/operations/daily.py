@@ -119,7 +119,7 @@ async def record(pool,settings,report,now):
                 evidence['last_observation']={'observed_at':now.isoformat(),'monitor_state':report['state'],
                     'checks_failed':report['checks_failed'],'headroom':report['headroom'],
                     'services':[{**{k:row[k] for k in ('name','state','summary')},'updated_at':row['updated_at'].isoformat(),
-                        **({'details':row['details']} if row['name'] in ('backup','backup_restore') else {})} for row in services],
+                        **({'details':row['details']} if row['name'] in ('backup','backup_restore','chain_verifier') else {})} for row in services],
                     'systemd':report['host'].get('systemd',{'observed_at':None,'units':[]}),
                     'expected_mode':{'research':'enabled' if control['research_running'] else 'disabled',
                         'execution':control['execution_mode'],'capital':str(control['authorized_capital']),

@@ -1,7 +1,6 @@
 """Root-only local provisioning. Never prints credentials or changes bootstrap .env."""
 import argparse
 import ipaddress
-import json
 import os
 from pathlib import Path
 import pwd

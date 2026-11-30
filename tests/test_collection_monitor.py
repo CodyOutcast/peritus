@@ -93,6 +93,35 @@ async def test_actual_aggregate_window_and_guarded_health_do_not_accept_uptime_a
 
 
 @pytest.mark.asyncio
+async def test_delayed_monitor_start_ages_fresh_heartbeats_at_observation_and_probes_current_database_clock(settings):
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        started=datetime.now(timezone.utc)-timedelta(seconds=20)
+        report=await subject.inspect(pool,settings,HOST,started)
+        assert report['checks_failed']==[]
+        sample=report['health']['clock_observation']
+        observed=datetime.fromisoformat(report['as_of'])
+        assert observed>started+timedelta(seconds=19)
+        assert datetime.fromisoformat(sample['begins_at'])<=datetime.fromisoformat(sample['database_at'])<=observed
+        await status(pool,'collector','observing','Labeled stale fixture')
+        async with pool.connection() as conn:
+            await conn.execute("UPDATE service_status SET updated_at=clock_timestamp()-interval '91 seconds' WHERE name='collector'")
+        assert 'monitor_collector' in (await subject.inspect(pool,settings,HOST,started))['checks_failed']
+
+
+@pytest.mark.parametrize('skew,elapsed,failed',[(0,0.1,False),(6,0.1,True),(-6,0.1,True),(0,6,True),(4.9,0.4,True)])
+def test_clock_probe_retains_five_second_limit_and_rejects_uncertain_or_slow_observation(skew,elapsed,failed):
+    from peritus.settings import load_settings
+    now=datetime.now(timezone.utc)
+    services={name:{'updated_at':now,'state':state} for name,(_,state) in subject.SERVICES.items()}
+    services['collection_integrity']={'updated_at':now,'state':'ready'}
+    sample={'begins_at':(now-timedelta(seconds=elapsed)).isoformat(),'ends_at':now.isoformat(),
+        'database_at':(now-timedelta(seconds=elapsed/2)+timedelta(seconds=skew)).isoformat()}
+    bad=subject.failures(load_settings(),healthy(now-timedelta(seconds=20)),services,HOST,now,clock_sample=sample)
+    assert ('monitor_clock' in bad)==failed
+
+
+@pytest.mark.asyncio
 async def test_lost_delivery_reply_restore_and_recovery_preserve_original_revision_and_retry(settings,tmp_path):
     sent=[];fail=True;now=datetime.now(timezone.utc)
     async def handler(request):

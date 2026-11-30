@@ -35,6 +35,34 @@ must cite relevant original development evidence and explain their new informati
 before reserving another configuration. This documentation check grants no
 scientific approval, new family, qualification or extra allowance. Independent
 invention continues to exclude prior configurations and performance rankings.
+An insufficient-evidence verdict can coexist with losing economics. Display the
+original modeled net SOL, SQN, drawdown and active trade days together. A recorded
+entry drawdown latch can explain an inactive test tail; it does not imply missing
+collection. Keep an exactly retrieved original draft available through prompt
+compaction within the existing bounds, without repeated immutable note reads or
+additional decisions, trials or paid cycles on unchanged evidence.
+Store retrieval memberships separately from fresh memory excerpts, using the same
+typed reference contract after invention and later reads. A large memory index
+may be projected to its original receipt/hash and IDs; never treat that index as
+the full original draft, card or development report. Keep those originals and
+their result/limitation evidence available within the existing prompt bounds.
+Retain recorded costs in the same account units as net results; absent costs are
+unknown. A blocked follow-up names its required original results and a correction
+path. Refreshing a retrieval receipt or rewording a question does not change the
+rejected test; amended cards preserve their original draft and thesis. Manual and
+queued development use the same source-bound quality receipt so exact results
+can be reused. Smaller losses from less exposure or fewer trades alone do not
+establish positive expectancy; the account drawdown latch is distinct from a
+strategy-specific stop-loss rule.
+Investigate risk using small, predeclared paired comparisons on the same disclosed
+development data, changing one control at a time. Retain failed attempts and the
+fact that a fired drawdown latch censors later trades. Judge net results, costs,
+SQN and trade/day breadth together. A new stop or sizing mechanism needs its own
+bounded evidence before adoption; it does not replace an economic hypothesis or
+relax the original qualification gates.
+When original development traces exist, check whether a proposed threshold would
+actually bind before reserving another configuration. Repeating a nonbinding
+constraint is not evidence of a different trading mechanism.
 
 ```mermaid
 flowchart TB

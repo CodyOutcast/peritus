@@ -62,6 +62,20 @@ def test_recorded_traits_guide_invention_without_return_rankings_or_prior_recipe
     assert 'lookback_minutes' not in json.dumps(prompt)
 
 
+def test_learning_keeps_recorded_costs_and_unknowns_without_inventing_a_gross_edge():
+    digest={'books':{'candidate':{'metrics':{'account_currency':'SOL',
+        'modeled_net_pnl_account':'-4','costs_account':{'lp_fee_reference_units':'0.25',
+            'protocol_fee_reference_units':'0.5','uncertain_friction_reference_units':'1.25'}}}}}
+    result=learning.diagnostics(digest)['books']['candidate']
+    assert result['recorded_cost_total_account']=='2.00'
+    assert result['negative_observed_pnl'] and result['drawdown_at_least_40_percent'] is None
+    assert 'gross_pnl' not in result and 'entry_drawdown_latched' not in result
+    digest['books']['candidate']['metrics']['costs_account']['lp_fee_reference_units']='unknown'
+    assert learning.diagnostics(digest)['books']['candidate']['recorded_cost_total_account'] is None
+    digest['books']['candidate']['metrics'].pop('costs_account')
+    assert learning.diagnostics(digest)['books']['candidate']['recorded_cost_total_account'] is None
+
+
 def test_single_book_records_causal_funnel_and_distinct_tracking_is_bounded():
     from peritus.engine.replay import evaluate
     from peritus.engine.sampling import SampleFunnel

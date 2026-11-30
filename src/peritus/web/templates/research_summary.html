@@ -1,0 +1,10 @@
+{% set progress=data.research_progress %}
+{% set program=data.research_program %}
+{% set jobs=progress.round_jobs if progress else {} %}
+{% set current=progress and progress.worker_fresh and 'unavailable' not in progress.state %}
+<div class="research-metrics" aria-label="Research at a glance">
+  <div><span>Completed jobs</span><strong id="research-completed">{{ jobs.get('completed','—') if current else '—' }}</strong><small>Current {{ 'program' if program else 'round' }}</small></div>
+  <div><span>Running jobs</span><strong id="research-running">{{ jobs.get('running','—') if current else '—' }}</strong><small id="research-queue">{% if current %}{{ jobs.get('queued','—') }} queued · {{ jobs.get('technical_failure','—') }} failed{% else %}Activity unavailable{% endif %}</small></div>
+  <div><span>Protected test days</span><strong id="research-oos-days">{{ program.validation_days_ready ~ ' / 7' if program and current else '—' }}</strong><small>Audited historical UTC days</small></div>
+  <div><span>Qualified assessments</span><strong id="research-qualified">{{ data.published.qualified }}</strong><small id="research-release-count">{{ data.published.release_eligible }} release records</small></div>
+</div>

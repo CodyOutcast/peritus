@@ -117,6 +117,42 @@ async def test_unchanged_rejected_request_stops_without_dispatching_it_again():
 
 
 @pytest.mark.asyncio
+async def test_blocked_follow_up_keeps_exact_required_run_and_correction_after_compaction():
+    from test_experiment_proposals import request as experiment
+    request=experiment(str(uuid.uuid4()),str(uuid.uuid4()))
+    original={'run_id':str(uuid.uuid4()),'report_sha256':'a'*64,
+        'configuration':{'feature':'rank_blend','lookback_minutes':60}}
+    runtime=graph.Runtime(None,None,None,None)
+    result=await runtime.evaluate({'status':'acted','step':3,'request':request,'reply':{
+        'action':'propose_experiment','data':{'state':'blocked_evidence',
+            'blockers':['nearby_follow_up_requires_original_run_reference'],
+            'research_plan':{'follow_up_review':{'relevant_originals':[original|{'large_optional_body':'x'*12000}]}}}}})
+    feedback=result['recent'][-1]
+    assert feedback['data']['required_originals']==[original]
+    bounded=graph.compact(feedback|{'large_optional_body':'x'*12000},2000)
+    assert bounded['data']['required_originals']==[original]
+    assert 'new card preserving the original draft' in bounded['data']['correction']
+    assert not bounded['data']['evidence_accepted'] and len(canonical(bounded))<=2000
+
+
+@pytest.mark.asyncio
+async def test_refreshing_memory_or_rewording_question_cannot_repeat_same_blocked_card_test():
+    from test_experiment_proposals import request as experiment
+    request=experiment(str(uuid.uuid4()),str(uuid.uuid4()))
+    feedback={'action':'tool_rejected','data':{'experiment_request_key':graph.experiment_request_key(request)}}
+    runtime=graph.Runtime(None,None,None,None)
+    refreshed=request|{'memory_call_id':str(uuid.uuid4()),'unresolved_question':'The same question reworded after refreshing a memory receipt.'}
+    state={'status':'proposed','proposal':{'request':refreshed},'recent':[feedback]}
+    assert await runtime.validate(state)=={'status':'record','reason':'unchanged_experiment_evidence_rejection'}
+    # An amended immutable card or substantive new-information argument still
+    # reaches the ordinary broker; this check grants no compute or approval.
+    for corrected in (refreshed|{'hypothesis_card_id':str(uuid.uuid4())},
+        refreshed|{'incremental_prediction':'A distinct bounded contrast addresses the original limitation without changing the preserved thesis.'}):
+        result=await runtime.validate(state|{'proposal':{'request':corrected}})
+        assert result['status']=='validated'
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('action',['read_hypothesis_card','propose_experiment'])
 @pytest.mark.parametrize('projection',['memory','card','saved'])
 async def test_card_receipt_binding_uses_exact_current_reply_membership_not_embedded_history(action,projection):
@@ -179,7 +215,7 @@ async def test_prompt_distinguishes_current_admitted_scope_from_absent_future_sc
         'context':{'program':{},'backlog':{'admissible_next_development':None},'health':{'data':data},
             'round_allowance':{'used':4,'remaining':6,'maximum_trials':10}}}
     await runtime.propose(state);prompt=inference.prompt
-    assert prompt['current_development']==data
+    assert prompt['current_development']==data|{'historical_data_quality':data.get('historical_data_quality')}
     assert prompt['backlog']['admissible_next_development'] is None
     assert prompt['round_allowance']==state['context']['round_allowance']
     assert 'not that the current window is unavailable' in prompt['specification']['rules']

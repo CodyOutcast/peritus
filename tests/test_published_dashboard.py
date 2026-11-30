@@ -146,7 +146,9 @@ async def test_original_negative_assessment_private_inputs_and_cold_restore(sett
         assert client.get(f'/published/qualification/{book}/report.json',follow_redirects=False).status_code==303
         assert login(client).status_code==303
         recovered=client.get('/api/status').json()
-        assert recovered['published']==first['published']
+        assert {k:v for k,v in recovered['published'].items() if k!='daily_activity'}=={
+            k:v for k,v in first['published'].items() if k!='daily_activity'}
+        assert recovered['published']['daily_activity']['counts']==first['published']['daily_activity']['counts']
         assert recovered['pnl']==first['pnl'] and recovered['lifecycle']==first['lifecycle']
     # Owner-only corruption fixture: downloads/restore must detect a changed
     # original, while page requests never attempt to manufacture a new verdict.

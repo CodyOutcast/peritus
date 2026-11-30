@@ -6,12 +6,12 @@
   <div id="collection-daily-checks" class="daily-checks" aria-label="Evidence safeguards"></div>
   <div id="collection-daily-metrics" class="daily-metrics"></div>
   <div id="collection-daily-comparison" class="table-scroll"></div>
-  <p id="collection-daily-context" class="daily-context"></p>
-  <details class="daily-details"><summary>Storage cleanup</summary>
+  <details id="collection-daily-details" class="daily-details"><summary>Collection history &amp; diagnostics</summary>
+    <p id="collection-daily-context" class="daily-context"></p>
+    <details class="evidence-details"><summary>Storage cleanup</summary>
     <p class="muted prose">Recent market data stays local when space permits; verified older originals remain in COS. Active work and unverified evidence stay protected.</p>
     <div id="cleanup-status" aria-live="polite"><p>Waiting for scheduled cleanup evidence.</p></div>
-  </details>
-  <details id="collection-daily-details" class="daily-details"><summary>Collection history &amp; technical evidence</summary>
+    </details>
     <div id="collection-daily-days"></div>
     <p class="muted prose">Summary calendar: Asia/Shanghai. Research acceptance uses full UTC days separately. Resource extrema cover observed samples only; unobserved intervals remain unknown. This same-host page is inaccessible during a host outage and provides no independent outage notification.</p>
   </details>

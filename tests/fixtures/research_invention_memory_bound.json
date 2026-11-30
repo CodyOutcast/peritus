@@ -1,0 +1,1419 @@
+{
+  "task_id": "2d820c70-e75c-5a22-ba4b-a66e0a1e4136",
+  "step": 1,
+  "context": {
+    "notes": [
+      {
+        "kind": "finding",
+        "note_id": "e641fb2e-1bd3-5ad4-82d2-59644319a320",
+        "text_omitted": true
+      },
+      {
+        "kind": "finding",
+        "note_id": "c79da450-3cf7-5010-98be-117746fb57c0",
+        "text_omitted": true
+      },
+      {
+        "kind": "hypothesis_card",
+        "note_id": "2b118b87-fd1d-5255-9923-b7935bc45164",
+        "text_omitted": true
+      },
+      {
+        "kind": "finding",
+        "note_id": "6097d100-4f33-5265-af7e-07f0978d6db2",
+        "text_omitted": true
+      }
+    ],
+    "scope": "scoped_untrusted_research_context",
+    "health": {
+      "data": {
+        "program_id": "cbcd1cd2-00ec-5d49-8dca-fe3d55263705",
+        "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+        "audit_backlog": 3,
+        "accepted_dates": [],
+        "development_dates": [
+          "2026-11-06",
+          "2026-11-07",
+          "2026-11-08",
+          "2026-11-09",
+          "2026-11-10",
+          "2026-11-11",
+          "2026-11-12",
+          "2026-11-13",
+          "2026-11-14",
+          "2026-11-15",
+          "2026-11-16",
+          "2026-11-17",
+          "2026-11-18",
+          "2026-11-19"
+        ],
+        "history_exception": {
+          "scope": "exploratory_observed_cohort",
+          "version": "near_complete_discovery_v2",
+          "eligible": true,
+          "authorized_on": "2026-11-20",
+          "policy_sha256": "889f2aa230526c05837fdd618c0850a97bd9672c9efe39064916770940c0212d",
+          "admission_blockers": [],
+          "daily_gap_evidence": "original_task_context_and_integrity_status",
+          "trading_authorized": false,
+          "projection_narrowed": true,
+          "qualification_eligible": false,
+          "recovery_assumed_fixed": false,
+          "complete_history_accepted": false,
+          "required_snapshot_minutes": 1440,
+          "unresolved_discovery_gaps": 55,
+          "maximum_discovery_gap_seconds_per_day": 864
+        },
+        "development_ends_at": "2026-11-20T00:00:00+00:00",
+        "development_begins_at": "2026-11-06T00:00:00+00:00",
+        "historical_validation": {
+          "ends_at": null,
+          "protocol": "14_eligible_development_7_eligible_untouched_oos_3_future_shadow",
+          "begins_at": "2026-11-21T00:00:00+00:00",
+          "sealed_at": "2026-11-26T04:22:23.939791+00:00",
+          "end_is_fixed": false,
+          "evidence_windows": null,
+          "required_eligible_days": 7
+        },
+        "development_data_ready": true,
+        "development_data_scope": "exploratory_observed_cohort",
+        "historical_data_quality": {
+          "version": "historical_native_eligible_days_v2",
+          "selection_rule": "latest_21_eligible_days",
+          "trading_authorized": false,
+          "required_snapshot_minutes_per_day": 1440,
+          "maximum_discovery_gap_seconds_per_day": 864
+        },
+        "integrity_failure_rounds": 0
+      },
+      "monitor_at": "2026-11-29T08:40:38.780906+00:00",
+      "collector_at": "2026-11-29T08:40:10.025583+00:00",
+      "integrity_at": "2026-11-29T08:38:51.647342+00:00",
+      "monitor_state": "healthy",
+      "collector_state": "observing",
+      "integrity_state": "ready",
+      "engineering_hash": "b4396ce4d8d0e79a461362a22133d969fee6dc47c0ecad03a326a8370f842ecc",
+      "research_running": true,
+      "trading_authorized": false,
+      "expected_auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+      "monitor_checks_failed": [
+        "monitor_overdue_verifications",
+        "monitor_unrecovered_gaps"
+      ],
+      "monitor_overall_state": "degraded",
+      "qualification_eligible": false,
+      "frozen_scope_discovery_outage": false
+    },
+    "backlog": {
+      "batches": [
+        {
+          "trials": 11,
+          "batch_id": "d7b1737f-ad4f-5dd2-854c-6757db593bd3",
+          "starts_at": "2026-11-06T00:00:00+00:00",
+          "finalist_id": null,
+          "validation_id": null,
+          "shadow_ends_at": null,
+          "development_end": "2026-11-20T00:00:00+00:00",
+          "calendar_version": "prospective_v2",
+          "shadow_begins_at": null,
+          "validation_ends_at": null,
+          "validation_begins_at": null
+        }
+      ],
+      "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+      "variants": [
+        {
+          "kind": "portfolio_replay",
+          "top_n": "3",
+          "feature": "rank_blend",
+          "components": [
+            {
+              "weight": 1,
+              "feature": "downside_resilience"
+            },
+            {
+              "weight": -1,
+              "feature": "momentum"
+            },
+            {
+              "weight": 2,
+              "feature": "price_path_efficiency"
+            }
+          ],
+          "variant_id": "1bde661f-3fd8-5369-9794-4925e73ae1fc",
+          "config_hash": "6566a16dc82dafafc0dde4f0cd610c4a93be839ebec54a8048098cfc56ad85c7",
+          "horizon_minutes": "15",
+          "lookback_minutes": "60"
+        },
+        {
+          "kind": "portfolio_replay",
+          "top_n": "3",
+          "feature": "rank_blend",
+          "components": [
+            {
+              "weight": 1,
+              "feature": "physical_depth_growth"
+            },
+            {
+              "weight": 1,
+              "feature": "residual_momentum"
+            }
+          ],
+          "variant_id": "c2f65974-9842-52c6-bcf5-e2d92a22fa19",
+          "config_hash": "6339ff146904910be8096c1171f36c94d7277fb690be1b75188fd9c76719d354",
+          "horizon_minutes": "15",
+          "lookback_minutes": "60"
+        },
+        {
+          "kind": "portfolio_replay",
+          "top_n": "3",
+          "feature": "price_reversal",
+          "components": null,
+          "variant_id": "532b7054-c111-5b33-a73b-8f845af2facb",
+          "config_hash": "560eedd1526b77f9f68b0a359957efcf7f3d5880787e2ef4468e44478fefb2bf",
+          "horizon_minutes": "15",
+          "lookback_minutes": "60"
+        }
+      ],
+      "policy_hash": "95fe28b279709455a565f203c9b45322f0c2cbb89c8561791991418f8b51c2c0",
+      "source_hash": "b4396ce4d8d0e79a461362a22133d969fee6dc47c0ecad03a326a8370f842ecc",
+      "opportunities": [],
+      "published_runs": [
+        {
+          "kind": "portfolio_replay",
+          "run_id": "f9c0982f-aa06-54ca-8710-4e2fb440c8e1",
+          "outcome": "exploratory_only",
+          "batch_id": "d7b1737f-ad4f-5dd2-854c-6757db593bd3",
+          "variant_id": "1bde661f-3fd8-5369-9794-4925e73ae1fc",
+          "source_hash": "b95bfe5c14b8f9e3c457762a2b6083b95200c8dcde472cc6d0eefdf6c69b3e92",
+          "dataset_hash": "a9e304c1ae83f1e3c3e7e029b3ef6403be81500f3e0406eb4b4a8196c378e3c2"
+        },
+        {
+          "kind": "portfolio_replay",
+          "run_id": "5cca1fc7-d061-5b21-8ce4-4ebeb4b6ecde",
+          "outcome": "insufficient_evidence",
+          "batch_id": "d7b1737f-ad4f-5dd2-854c-6757db593bd3",
+          "variant_id": "c2f65974-9842-52c6-bcf5-e2d92a22fa19",
+          "source_hash": "b95bfe5c14b8f9e3c457762a2b6083b95200c8dcde472cc6d0eefdf6c69b3e92",
+          "dataset_hash": "a9e304c1ae83f1e3c3e7e029b3ef6403be81500f3e0406eb4b4a8196c378e3c2"
+        },
+        {
+          "kind": "portfolio_replay",
+          "run_id": "ca6af361-d0cd-5948-a035-aac05f06ba24",
+          "outcome": "exploratory_only",
+          "batch_id": "d7b1737f-ad4f-5dd2-854c-6757db593bd3",
+          "variant_id": "cb2a2931-1e6d-5e9e-81a3-09b689cd3fa7",
+          "source_hash": "950e1a534d6da7a1e2037d64ae73ea04ad8f9b611a6fcec142f0109e64d9ff50",
+          "dataset_hash": "1ad42e21ff7fbdf1c0aad68e4672bf3342b9566c2cc5f06937909761091d2aa8"
+        }
+      ],
+      "projection_narrowed": true,
+      "recent_development_jobs": {
+        "count": 10,
+        "values": [
+          [
+            1,
+            1,
+            2,
+            2,
+            1,
+            2,
+            2,
+            2,
+            1,
+            2
+          ],
+          {
+            "repeat": "2026-11-06T00:00:00+00:00"
+          },
+          [
+            "6a7e069247107e31e80f0dd70b97a9b5f857fef0a693e8e7a2c962e80566f676",
+            "876c82baad9503bbe2fb4c834473d4fa670480c598f9663bb6c0a20891b1f989",
+            "3101c678b4b1f7f3797afbf8ddc17ee73bd40e022bbf72a0da612b137aacb23c",
+            "1f8210b04a5469f3656fc6d49ba3767928ab1c2d46a3d4afb520e83aee875114",
+            "e17bd130778edc4a5b917555b3a8f2d9b559f1213a1c3046af77a9ca34d599f0",
+            "23ca0830f87516df3f57c3e63e3b82470204a0a37ee36aa3600b0209ad3ee934",
+            "ac85f4bfede8516fc2cae7da641ce4735dadc7794ebbf675e56efea5bd961164",
+            "7d91be51e9a19b4f6e62292514d7ab8e9c6f9203d6d751dd6c32503c0b83681d",
+            "5c854fce0c9a1c3563585dacec4ffbb2e398de78aeb59da20c45d1111fc8d87a",
+            "c4d7674534a90ee954348b5a2ddcbec092c1497fae5e848f849bb8a7f25ea1ae"
+          ],
+          [
+            [
+              {
+                "weight": 1,
+                "feature": "downside_resilience"
+              },
+              {
+                "weight": -1,
+                "feature": "momentum"
+              },
+              {
+                "weight": 2,
+                "feature": "price_path_efficiency"
+              }
+            ],
+            [
+              {
+                "weight": 1,
+                "feature": "physical_depth_growth"
+              },
+              {
+                "weight": 1,
+                "feature": "residual_momentum"
+              }
+            ],
+            [
+              {
+                "weight": -1,
+                "feature": "momentum"
+              },
+              {
+                "weight": 1,
+                "feature": "range_position"
+              }
+            ],
+            [
+              {
+                "weight": -1,
+                "feature": "momentum"
+              },
+              {
+                "weight": 1,
+                "feature": "range_position"
+              }
+            ],
+            [
+              {
+                "weight": -1,
+                "feature": "momentum"
+              },
+              {
+                "weight": 1,
+                "feature": "range_position"
+              }
+            ],
+            null,
+            null,
+            null,
+            [
+              {
+                "weight": -1,
+                "feature": "momentum"
+              },
+              {
+                "weight": 1,
+                "feature": "range_position"
+              }
+            ],
+            [
+              {
+                "weight": -1,
+                "feature": "momentum"
+              },
+              {
+                "weight": 1,
+                "feature": "price_path_efficiency"
+              }
+            ]
+          ],
+          {
+            "repeat": "2026-11-20T00:00:00+00:00"
+          },
+          [
+            null,
+            null,
+            null,
+            null,
+            null,
+            "Interrupted",
+            null,
+            "Interrupted",
+            null,
+            null
+          ],
+          [
+            "rank_blend",
+            "rank_blend",
+            "rank_blend",
+            "rank_blend",
+            "rank_blend",
+            "price_reversal",
+            "price_reversal",
+            "price_reversal",
+            "rank_blend",
+            "rank_blend"
+          ],
+          {
+            "repeat": "15"
+          },
+          [
+            "a072650b-a2f0-56ba-b885-ef0f1ab70a67",
+            "3bad493d-5a6c-5862-9c79-a181fb9d07d0",
+            "129a4ccc-6028-5c7a-abc2-1fea99444995",
+            "04336320-59b4-54a3-9e67-7dbd57446f90",
+            "dfd0de02-730e-5ab8-ae0e-002d3905f5f6",
+            "b48ab1da-f247-59da-b461-369d11886d7a",
+            "594b22d6-f5f3-57a7-9f66-f74d62f4cf53",
+            "9efc1251-3a97-5712-a7cf-ec8db7348bbb",
+            "2530b76e-3d42-58d0-bf29-1021992050d5",
+            "bdecdd92-9aaa-5fbc-8376-41b5347f0cae"
+          ],
+          {
+            "repeat": "60"
+          },
+          [
+            "f9c0982f-aa06-54ca-8710-4e2fb440c8e1",
+            "5cca1fc7-d061-5b21-8ce4-4ebeb4b6ecde",
+            "ca6af361-d0cd-5948-a035-aac05f06ba24",
+            "da485428-484f-5719-8862-638692c4ad01",
+            "8244547e-eb14-5099-9c66-dd20f1dcaece",
+            "dc404b96-e70d-5e76-8c21-f60acb71ee79",
+            "7220a7d6-ff86-50f5-908b-873718d02acd",
+            null,
+            "35683545-8946-5838-88ba-05ddeadc40a5",
+            "e5636747-27c1-50fa-ba8b-79d0302450b7"
+          ],
+          [
+            "completed",
+            "completed",
+            "completed",
+            "completed",
+            "completed",
+            "technical_failure",
+            "completed",
+            "technical_failure",
+            "completed",
+            "completed"
+          ],
+          [
+            "3",
+            "3",
+            "3",
+            "3",
+            "3",
+            "3",
+            "3",
+            "3",
+            "3",
+            "5"
+          ]
+        ],
+        "columns": [
+          "attempt",
+          "begins_at",
+          "calculation_hash",
+          "components",
+          "ends_at",
+          "error_code",
+          "feature",
+          "horizon_minutes",
+          "job_id",
+          "lookback_minutes",
+          "run_id",
+          "state",
+          "top_n"
+        ]
+      },
+      "admissible_next_development": {
+        "ends_at": "2026-11-20T00:00:00+00:00",
+        "begins_at": "2026-11-06T00:00:00+00:00",
+        "program_id": "cbcd1cd2-00ec-5d49-8dca-fe3d55263705",
+        "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+        "advances_round": true,
+        "data_projection_ref": "health.data"
+      },
+      "unproposed_hypothesis_cards": []
+    },
+    "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+    "program": {
+      "role": "initial_baseline_reference_and_legacy_registry_anchor",
+      "anchor_idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+      "reviewed_primitives": {
+        "momentum": "log(current causal price / causal lookback price)",
+        "rank_blend": "Two or three distinct reviewed simple calculations on one complete causal cohort/lookback; average their centered cross-sectional ranks with fixed integer weights -2,-1,1,2 normalized by absolute weight sum. Canonical order and common weight scale cannot create fresh configurations. No matched contrast, fitted interaction, generated formula or extra filter.",
+        "low_volatility": "Negative population standard deviation of complete sampled minute log returns.",
+        "price_reversal": "Negative log(current causal price / causal lookback price); rank recent losers first",
+        "range_position": "Twice the log position of the current price between complete-lookback minimum and maximum minus one; a flat range scores zero.",
+        "residual_momentum": "Original cross-sectional momentum residual after reviewed age/depth controls",
+        "trend_acceleration": "Mean minute log return in the later half minus mean minute log return in the earlier half; the earlier half has floor(N/2) changes.",
+        "downside_resilience": "Negative root mean square of negative sampled minute log returns, including nonnegative minutes in the denominator.",
+        "physical_depth_growth": "Log ratio of current to lookback physical SOL quote-vault reserves; complete positive depth history required, with no LP withdrawal or order-flow attribution.",
+        "price_path_efficiency": "Signed endpoint log return divided by the sum of absolute minute log returns; a flat path scores zero.",
+        "steady_return_fraction": "(positive minute changes - negative minute changes) / all complete lookback minute changes; flats count in the denominator",
+        "depth_deficit_avoidance": "Fixed age/depth-adjusted persistent physical native-SOL reserve deficit, price-stable eligibility, and without-replacement age/initial-depth/pre-entry-price matched pairs. Stable-depth long-only candidate versus its matched deficient long-only reference; replay_depth_match only, fifteen-minute horizon, four counted configurations. Reserve changes do not establish LP withdrawal or flow."
+      },
+      "hypothesis_family_is_not_fixed_by_this_anchor": true
+    },
+    "revision": "7dc8a491dedcd033f2e8a9289c3ff4de175b1da686af4f4ed96e11486e71fd30",
+    "queue_order": {
+      "pattern": [
+        "exploration",
+        "exploration",
+        "improvement"
+      ],
+      "preferred_purpose": "exploration",
+      "new_candidate_opportunities": 22,
+      "mandatory_books_counted_as_opportunities": false
+    },
+    "source_hash": "b4396ce4d8d0e79a461362a22133d969fee6dc47c0ecad03a326a8370f842ecc",
+    "backlog_hash": "76c33153cba1452584b0a9c61ceca0c5d50302e6b5e131cdc9a3adbedcba8a9b",
+    "capabilities": {
+      "external_search": {
+        "model": "s3-pro",
+        "reason": null,
+        "provider": "unifuncs",
+        "max_depth": 3,
+        "billing_policy": "operator_request_quota",
+        "dispatch_allowed": true
+      },
+      "hypothesis_rule": "Use retained evidence or explicitly labelled model conjectures when external search is unavailable. Defer claims requiring unavailable external facts; never invent citations or retry an unchanged blocked search.",
+      "local_development_tools": true
+    },
+    "search_quota": {
+      "day": "2026-11-29",
+      "used": 0,
+      "model": "s3-pro",
+      "provider": "unifuncs",
+      "timezone": "Asia/Shanghai",
+      "remaining": 2,
+      "resets_at": "2026-11-29T16:00:00+00:00"
+    },
+    "research_plan": {
+      "scope": "planning_only_no_trial_or_data_authority",
+      "lessons": {
+        "count": 3,
+        "values": [
+          [
+            "6a7e069247107e31e80f0dd70b97a9b5f857fef0a693e8e7a2c962e80566f676",
+            "876c82baad9503bbe2fb4c834473d4fa670480c598f9663bb6c0a20891b1f989",
+            "3101c678b4b1f7f3797afbf8ddc17ee73bd40e022bbf72a0da612b137aacb23c"
+          ],
+          {
+            "count": 3,
+            "values": [
+              [
+                [
+                  {
+                    "weight": 1,
+                    "feature": "downside_resilience"
+                  },
+                  {
+                    "weight": -1,
+                    "feature": "momentum"
+                  },
+                  {
+                    "weight": 2,
+                    "feature": "price_path_efficiency"
+                  }
+                ],
+                [
+                  {
+                    "weight": 1,
+                    "feature": "physical_depth_growth"
+                  },
+                  {
+                    "weight": 1,
+                    "feature": "residual_momentum"
+                  }
+                ],
+                [
+                  {
+                    "weight": -1,
+                    "feature": "momentum"
+                  },
+                  {
+                    "weight": 1,
+                    "feature": "range_position"
+                  }
+                ]
+              ],
+              {
+                "repeat": "rank_blend"
+              },
+              {
+                "repeat": 15
+              },
+              {
+                "repeat": 60
+              },
+              {
+                "repeat": 3
+              }
+            ],
+            "columns": [
+              "components",
+              "feature",
+              "horizon_minutes",
+              "lookback_minutes",
+              "top_n"
+            ]
+          },
+          [
+            "a9e304c1ae83f1e3c3e7e029b3ef6403be81500f3e0406eb4b4a8196c378e3c2",
+            "a9e304c1ae83f1e3c3e7e029b3ef6403be81500f3e0406eb4b4a8196c378e3c2",
+            "1ad42e21ff7fbdf1c0aad68e4672bf3342b9566c2cc5f06937909761091d2aa8"
+          ],
+          [
+            "prediction_not_supported",
+            "insufficient_evidence",
+            "exploratory_result"
+          ],
+          [
+            [],
+            [
+              "too_few_completed_trades",
+              "too_few_mints",
+              "too_few_trade_days"
+            ],
+            [
+              "too_few_trade_days"
+            ]
+          ],
+          [
+            "rejected",
+            "insufficient_evidence",
+            "insufficient_evidence"
+          ],
+          {
+            "count": 3,
+            "values": [
+              {
+                "count": 3,
+                "values": [
+                  {
+                    "count": 3,
+                    "values": [
+                      {
+                        "repeat": "SOL"
+                      },
+                      [
+                        "6566a16dc82dafafc0dde4f0cd610c4a93be839ebec54a8048098cfc56ad85c7",
+                        "6339ff146904910be8096c1171f36c94d7277fb690be1b75188fd9c76719d354",
+                        "8ed090d05713a1baa3e057c0c308adfb0f616d0103cc62e519c265487e6a494f"
+                      ],
+                      {
+                        "repeat": true
+                      },
+                      {
+                        "count": 3,
+                        "values": [
+                          [
+                            4001163310,
+                            4240428403,
+                            4271372215
+                          ],
+                          [
+                            10000000000,
+                            10040116840,
+                            10000000000
+                          ]
+                        ],
+                        "columns": [
+                          "loss_units",
+                          "peak_units"
+                        ]
+                      },
+                      [
+                        66,
+                        19,
+                        74
+                      ],
+                      [
+                        "-4.001019617",
+                        "-4.200311563",
+                        "-4.271348950"
+                      ],
+                      {
+                        "repeat": true
+                      },
+                      {
+                        "repeat": true
+                      },
+                      [
+                        "3.919840191",
+                        "0.305484282",
+                        "2.592453244"
+                      ],
+                      {
+                        "count": 3,
+                        "values": [
+                          {
+                            "repeat": "0.000000000"
+                          },
+                          [
+                            "0.465823471",
+                            "0.135611990",
+                            "0.997898008"
+                          ],
+                          [
+                            "0.841516669",
+                            "0.029424126",
+                            "0.242644472"
+                          ],
+                          [
+                            "0.048600000",
+                            "0.002600000",
+                            "0.019000000"
+                          ],
+                          [
+                            "0.378365864",
+                            "0.045529468",
+                            "0.508389770"
+                          ],
+                          [
+                            "2.185534187",
+                            "0.092318698",
+                            "0.824520994"
+                          ]
+                        ],
+                        "columns": [
+                          "conversion_units",
+                          "creator_fee_reference_units",
+                          "lp_fee_reference_units",
+                          "network_reference_units",
+                          "protocol_fee_reference_units",
+                          "uncertain_friction_reference_units"
+                        ]
+                      },
+                      [
+                        486,
+                        26,
+                        190
+                      ],
+                      [
+                        "-7.640844933327829",
+                        "-2.8761160544229782",
+                        "-4.899415131459825"
+                      ],
+                      [
+                        4,
+                        1,
+                        2
+                      ],
+                      [
+                        "1bde661f-3fd8-5369-9794-4925e73ae1fc",
+                        "c2f65974-9842-52c6-bcf5-e2d92a22fa19",
+                        "cb2a2931-1e6d-5e9e-81a3-09b689cd3fa7"
+                      ]
+                    ],
+                    "columns": [
+                      "account_currency",
+                      "config_hash",
+                      "drawdown_at_least_40_percent",
+                      "maximum_drawdown_fraction",
+                      "mints",
+                      "modeled_net_pnl_account",
+                      "negative_observed_pnl",
+                      "negative_observed_sqn",
+                      "recorded_cost_total_account",
+                      "recorded_costs_account",
+                      "round_trips",
+                      "sqn",
+                      "utc_trade_days",
+                      "variant_id"
+                    ]
+                  }
+                ],
+                "columns": [
+                  "candidate"
+                ]
+              },
+              {
+                "repeat": "Original tested books and dataset only; modeled results, no mechanism verdict or qualification."
+              }
+            ],
+            "columns": [
+              "books",
+              "scope"
+            ]
+          },
+          [
+            "52284ef595215148597ddfc67ad9acc52bef3d25bafd6a416cfc74353800891a",
+            "9ab7fc01b63043407107ea6203356644989de319106507d691023d2aac25864a",
+            "c34410e20822c0ff4fe34909e03b6f267f6b18222d47961d4fa08825ccad272f"
+          ],
+          [
+            "f9c0982f-aa06-54ca-8710-4e2fb440c8e1",
+            "5cca1fc7-d061-5b21-8ce4-4ebeb4b6ecde",
+            "ca6af361-d0cd-5948-a035-aac05f06ba24"
+          ],
+          {
+            "repeat": {
+              "detail_state": "recorded",
+              "complete_decisions": null
+            }
+          }
+        ],
+        "columns": [
+          "calculation_hash",
+          "configuration",
+          "dataset_hash",
+          "disposition",
+          "insufficient_reasons",
+          "numeric_outcome",
+          "observed_diagnostics",
+          "report_sha256",
+          "run_id",
+          "sample"
+        ]
+      },
+      "version": "bounded_research_agenda_v1",
+      "round_id": "88fd67db-3617-4c5f-9073-b18a003919cb",
+      "plan_hash": "53e178b007e54f833445cc8dafacf75953cfce80ce20867b9bcc45277169fd36",
+      "questions": {
+        "count": 12,
+        "values": [
+          [
+            "momentum",
+            "residual_momentum",
+            "price_reversal",
+            "steady_return_fraction",
+            "depth_deficit_avoidance",
+            "low_volatility",
+            "downside_resilience",
+            "trend_acceleration",
+            "price_path_efficiency",
+            "range_position",
+            "physical_depth_growth",
+            "rank_blend"
+          ],
+          {
+            "repeat": "question_available"
+          },
+          [
+            1,
+            1,
+            1,
+            1,
+            4,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        ],
+        "columns": [
+          "feature",
+          "state",
+          "minimum_counted_configurations"
+        ]
+      },
+      "stop_when": "No faithful affordable unanswered test exists; waiting is successful and creates no paid cycle.",
+      "lesson_scope": "Each original calculation, protocol and dataset only; insufficient support does not reject a mechanism. Retrieve original evidence before advancement.",
+      "revisit_when": "New admissible observations or reviewed evidence addressing the specific limitation; clocks, names and restarts grant no new opportunity.",
+      "capacity_kind": "existing_spend_and_compute_limits",
+      "sample_profile": {
+        "version": "research_sample_profile_v1",
+        "limitations": "Capture selection and missing histories limit inference to observed eligible pools.",
+        "sample_traits": "recorded_for_prior_tested_cohorts",
+        "available_inputs": [
+          "causal_prices",
+          "graduation_age",
+          "physical_quote_depth",
+          "age_depth_controls"
+        ],
+        "recorded_profiles": [
+          {
+            "scope": "Original tested causal eligible cohorts; conditions may differ from a new question.",
+            "run_id": "f9c0982f-aa06-54ca-8710-4e2fb440c8e1",
+            "report_sha256": "52284ef595215148597ddfc67ad9acc52bef3d25bafd6a416cfc74353800891a",
+            "signal_currency": "SOL"
+          },
+          {
+            "scope": "Original tested causal eligible cohorts; conditions may differ from a new question.",
+            "run_id": "5cca1fc7-d061-5b21-8ce4-4ebeb4b6ecde",
+            "report_sha256": "9ab7fc01b63043407107ea6203356644989de319106507d691023d2aac25864a",
+            "signal_currency": "SOL"
+          },
+          {
+            "scope": "Original tested causal eligible cohorts; conditions may differ from a new question.",
+            "run_id": "ca6af361-d0cd-5948-a035-aac05f06ba24",
+            "report_sha256": "c34410e20822c0ff4fe34909e03b6f267f6b18222d47961d4fa08825ccad272f",
+            "signal_currency": "SOL"
+          }
+        ],
+        "traits_projection": "Full prior-cohort traits remain in the original plan and invention context; retrieve original runs if needed.",
+        "unavailable_inputs": [
+          "exact_swap_volume",
+          "distinct_buyers",
+          "order_flow",
+          "verified_LP_withdrawals"
+        ]
+      },
+      "projection_mode": "identities_costs_and_limitations",
+      "projection_narrowed": true,
+      "remaining_configurations": 10
+    },
+    "shared_memory": {
+      "reason": "request_a_narrower_report_section",
+      "sha256": "e2cf762b03f5ab2346a5c7f410d1a919f93e31493d229ec9cada320f4cbacc84",
+      "omitted_large_projection": true
+    },
+    "source_reviews": [],
+    "idea_generation": {
+      "mode": "open",
+      "brief": {
+        "market": "Long-only canonical SOL-quoted post-graduation PumpSwap cohort.",
+        "constraints": [
+          "Snapshot sampling, not a transaction stream; exact volume, distinct buyers and order flow unavailable.",
+          "Rank one to five names; aggregate 20% entry budget; no shorts, leverage or generated code.",
+          "Planned holds 5\u201360 minutes; causal history must exist before the decision.",
+          "Drafts create no trial, data approval, empirical claim or qualification.",
+          "Planning capacity (requires trusted admission): 10; mandatory comparison books must fit together. Unsupported or unaffordable drafts may be retained but not computed.",
+          "Continuous exploration uses existing spend, compute and bounded queue controls. The ten-configuration planning limit is per complete experiment, not a global stopping counter. All previous attempts remain counted. Optimize only on the sealed fourteen development days; never read, tune against or replace the seven protected validation days. One unchanged winner may consume that test and proceed to three future live quote-shadow days."
+        ],
+        "observations": [
+          "causal_prices: complete sampled minute price paths available before decisions",
+          "graduation_age: original verified migration and observation clocks",
+          "physical_quote_depth: physically backed native SOL account reserves",
+          "age_depth_controls: existing age and physical-depth controls"
+        ],
+        "sample_profile": {
+          "version": "research_sample_profile_v1",
+          "limitations": "Capture selection and missing histories limit inference to observed eligible pools.",
+          "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+          "sample_traits": "recorded_for_prior_tested_cohorts",
+          "available_inputs": [
+            "causal_prices",
+            "graduation_age",
+            "physical_quote_depth",
+            "age_depth_controls"
+          ],
+          "development_dates": [
+            "2026-11-06",
+            "2026-11-07",
+            "2026-11-08",
+            "2026-11-09",
+            "2026-11-10",
+            "2026-11-11",
+            "2026-11-12",
+            "2026-11-13",
+            "2026-11-14",
+            "2026-11-15",
+            "2026-11-16",
+            "2026-11-17",
+            "2026-11-18",
+            "2026-11-19"
+          ],
+          "recorded_profiles": [
+            {
+              "scope": "Original tested causal eligible cohorts; conditions may differ from a new question.",
+              "run_id": "f9c0982f-aa06-54ca-8710-4e2fb440c8e1",
+              "traits": {
+                "age_minutes": {
+                  "total": 2243296017.3166733,
+                  "maximum": 10080.933333333332,
+                  "minimum": 61.233333333333334,
+                  "observations": 527065
+                },
+                "price_log_change": {
+                  "total": -15609.342109097695,
+                  "maximum": 4.294890596494405,
+                  "minimum": -12.969926344796523,
+                  "observations": 527065
+                },
+                "current_physical_depth_account": {
+                  "total": 152079491.51118183,
+                  "maximum": 14037.923921657,
+                  "minimum": 3.000083535,
+                  "observations": 527065
+                }
+              },
+              "report_sha256": "52284ef595215148597ddfc67ad9acc52bef3d25bafd6a416cfc74353800891a",
+              "signal_currency": "SOL"
+            },
+            {
+              "scope": "Original tested causal eligible cohorts; conditions may differ from a new question.",
+              "run_id": "5cca1fc7-d061-5b21-8ce4-4ebeb4b6ecde",
+              "traits": {
+                "age_minutes": {
+                  "total": 2243296017.3166733,
+                  "maximum": 10080.933333333332,
+                  "minimum": 61.233333333333334,
+                  "observations": 527065
+                },
+                "price_log_change": {
+                  "total": -15609.342109097695,
+                  "maximum": 4.294890596494405,
+                  "minimum": -12.969926344796523,
+                  "observations": 527065
+                },
+                "current_physical_depth_account": {
+                  "total": 152079491.51118183,
+                  "maximum": 14037.923921657,
+                  "minimum": 3.000083535,
+                  "observations": 527065
+                }
+              },
+              "report_sha256": "9ab7fc01b63043407107ea6203356644989de319106507d691023d2aac25864a",
+              "signal_currency": "SOL"
+            },
+            {
+              "scope": "Original tested causal eligible cohorts; conditions may differ from a new question.",
+              "run_id": "ca6af361-d0cd-5948-a035-aac05f06ba24",
+              "traits": {
+                "age_minutes": {
+                  "total": 2243296017.3166733,
+                  "maximum": 10080.933333333332,
+                  "minimum": 61.233333333333334,
+                  "observations": 527065
+                },
+                "price_log_change": {
+                  "total": -15609.342109097695,
+                  "maximum": 4.294890596494405,
+                  "minimum": -12.969926344796523,
+                  "observations": 527065
+                },
+                "current_physical_depth_account": {
+                  "total": 152079491.51118183,
+                  "maximum": 14037.923921657,
+                  "minimum": 3.000083535,
+                  "observations": 527065
+                }
+              },
+              "report_sha256": "c34410e20822c0ff4fe34909e03b6f267f6b18222d47961d4fa08825ccad272f",
+              "signal_currency": "SOL"
+            }
+          ],
+          "unavailable_inputs": [
+            "exact_swap_volume",
+            "distinct_buyers",
+            "order_flow",
+            "verified_LP_withdrawals"
+          ],
+          "historical_exception": true,
+          "development_data_ready": true
+        },
+        "recent_questions": [
+          "Does pre-entry physical SOL depth growth, net of recent price repricing, rank next-15-minute returns?",
+          "Does recent sampled price weakness reverse over the next 15 minutes after frozen costs?",
+          "Does recent sampled path efficiency, not cumulative repricing, predict next 15-minute returns?",
+          "Does limited sampled downside predict stronger next-15-minute returns than a quiet low-volatility path?",
+          "Does sampled price persistence beyond graduation age and physical depth rank next-15-minute returns?",
+          "Does a high sampled range position with weak recent momentum predict stronger next-15-minute returns than total repricing alone?",
+          "Does native SOL depth growth near the lower sampled range predict higher next-15-minute returns than depth growth alone?",
+          "Does sampled price persistence not explained by graduation age and physical depth rank next-15-minute returns?",
+          "Does a sustained sampled price path, beyond total repricing, rank next-15-minute returns?",
+          "Does sustained sampled price progress with weak total repricing rank higher next-15-minute returns than total momentum alone?",
+          "Does an additive rank of residual price persistence and physical SOL depth growth rank next-15-minute returns better than either dimension alone?",
+          "Does one-sided absorption, measured by efficient upside with limited downside net of cumulative repricing, rank next-15-minute returns?"
+        ],
+        "source_observations": [],
+        "experiment_feasibility": {
+          "scope": "Reviewed calculation availability and cost only; no recipe, predictive evidence or admission authority.",
+          "round_id": "88fd67db-3617-4c5f-9073-b18a003919cb",
+          "plan_hash": "53e178b007e54f833445cc8dafacf75953cfce80ce20867b9bcc45277169fd36",
+          "questions": {
+            "rows": [
+              [
+                "momentum",
+                1,
+                "Does recent repricing persist after the frozen costs and holding period?",
+                "question_available"
+              ],
+              [
+                "residual_momentum",
+                1,
+                "Does price persistence contain information beyond observed age and depth?",
+                "question_available"
+              ],
+              [
+                "price_reversal",
+                1,
+                "Does recent repricing reverse rather than persist?",
+                "question_available"
+              ],
+              [
+                "steady_return_fraction",
+                1,
+                "Does a sustained price path distinguish persistence from a single jump?",
+                "question_available"
+              ],
+              [
+                "depth_deficit_avoidance",
+                4,
+                "Do price-stable physical-depth groups supply comparable pre-entry pairs?",
+                "question_available"
+              ],
+              [
+                "low_volatility",
+                1,
+                "Does sampled price-path stability distinguish subsequent cross-sectional returns?",
+                "question_available"
+              ],
+              [
+                "downside_resilience",
+                1,
+                "Does limited sampled downside distinguish subsequent cross-sectional returns?",
+                "question_available"
+              ],
+              [
+                "trend_acceleration",
+                1,
+                "Does changing sampled trend speed contain information beyond total repricing?",
+                "question_available"
+              ],
+              [
+                "price_path_efficiency",
+                1,
+                "Does directional path efficiency distinguish persistence from oscillation?",
+                "question_available"
+              ],
+              [
+                "range_position",
+                1,
+                "Does position inside the observed price range distinguish subsequent returns?",
+                "question_available"
+              ],
+              [
+                "physical_depth_growth",
+                1,
+                "Does observed physical SOL depth growth distinguish subsequent returns?",
+                "question_available"
+              ],
+              [
+                "rank_blend",
+                1,
+                "Does a bounded weighted combination of reviewed causal ranks distinguish subsequent returns?",
+                "question_available"
+              ]
+            ],
+            "columns": [
+              "feature",
+              "minimum_counted_configurations",
+              "question",
+              "state"
+            ]
+          },
+          "capacity_kind": "existing_spend_and_compute_limits",
+          "remaining_configurations": 10
+        }
+      },
+      "ordinal": 50,
+      "version": "mechanism_first_v1",
+      "review_due": false,
+      "scheduling": "Alternation changes inspiration only; trusted two-exploration/one-improvement admission is unchanged.",
+      "review_rule": "Review mechanism breadth, duplicate outcomes, input gaps, measured results and billed operations; no automatic gate or schedule changes.",
+      "unformalized_drafts": [
+        {
+          "state": "unformalized_untested",
+          "note_id": "f34211d0-cf7c-509d-9bf5-2b2af282f5db",
+          "question": "Does a sustained sampled price path, beyond total repricing, rank next-15-minute returns?",
+          "core_hash": "d4da89598d8a1b7f8c16a8e5d0d1f98d91c3f4d8b782a64fd3b7e63eb220a83f",
+          "retrieval_query": "Does a sustained sampled price path, beyond total repricing, rank next-15-minute returns?"
+        },
+        {
+          "state": "unformalized_untested",
+          "note_id": "0032b336-56cb-592a-a290-e5adda795321",
+          "question": "Does native SOL depth growth near the lower sampled range predict higher next-15-minute returns than depth growth alone?",
+          "core_hash": "a68cb3a21dee7d1b1fa397a00296344ccbb7697000e80348e0d070056c737171",
+          "retrieval_query": "Does native SOL depth growth near the lower sampled range predict higher next-15-minute returns than"
+        },
+        {
+          "state": "unformalized_untested",
+          "note_id": "c42220af-7182-5659-95da-a5e094831542",
+          "question": "Does limited sampled downside predict stronger next-15-minute returns than a quiet low-volatility path?",
+          "core_hash": "0546d5912899621bcba6bda631d52910370e020f12b09bddfe0e15779290a7e5",
+          "retrieval_query": "Does limited sampled downside predict stronger next-15-minute returns than a quiet low-volatility pa"
+        },
+        {
+          "state": "unformalized_untested",
+          "note_id": "445ca3a7-8e1d-57af-9417-2fc3a40b34c3",
+          "question": "Does pre-decision growth in physical SOL depth, measured without sampled price, predict higher next-15-minute returns?",
+          "core_hash": "27c1ffd6dc73fa787157385ccfed582cb580b85a868a596608be44b9b710bf11",
+          "retrieval_query": "Does pre-decision growth in physical SOL depth, measured without sampled price, predict higher next-"
+        },
+        {
+          "state": "unformalized_untested",
+          "note_id": "62d0eb81-999a-5a3a-ba66-71be24551a72",
+          "question": "Does pre-decision growth in physical SOL depth, measured without sampled price, predict higher next-15-minute returns?",
+          "core_hash": "9a8be65b9f69506c18f1e6b68e7c6c1032960c0565b4a10f5fe60b055409496e",
+          "retrieval_query": "Does pre-decision growth in physical SOL depth, measured without sampled price, predict higher next-"
+        },
+        {
+          "state": "unformalized_untested",
+          "note_id": "e00e45f8-f6cd-585a-9f13-66cd8e659e40",
+          "question": "Does a fixed +1 downside_resilience / -1 low_volatility rank contrast predict next 15-minute returns, separating asymmetry from quiet price paths?",
+          "core_hash": "1e392ce94eb1dd079b8ab50b567e637859b8877412cbb7beca050d13f21938a6",
+          "retrieval_query": "Does a fixed +1 downside_resilience / -1 low_volatility rank contrast predict next 15-minute returns"
+        }
+      ]
+    },
+    "round_allowance": {
+      "used": 11,
+      "scope": "continuous_budgeted_exploration",
+      "version": "budgeted_exploration_status_v1",
+      "families": [],
+      "round_id": "88fd67db-3617-4c5f-9073-b18a003919cb",
+      "remaining": 10,
+      "starts_at": "2026-11-06T00:00:00+00:00",
+      "program_id": "cbcd1cd2-00ec-5d49-8dca-fe3d55263705",
+      "allowance_kind": "existing_spend_and_compute_limits",
+      "maximum_trials": null,
+      "development_end": "2026-11-20T00:00:00+00:00",
+      "trading_authorized": false,
+      "data_readiness_is_separate": true,
+      "lifetime_counted_configurations": 31,
+      "planning_configurations_per_experiment": 10
+    },
+    "projection_narrowed": true,
+    "background_retrieval": "Optional prose omitted; retrieve original typed IDs with read_research_memory/read_notes/read_source."
+  },
+  "invention": {
+    "mode": "open",
+    "scope": "untested_model_conjectures",
+    "drafts": [
+      {
+        "draft": {
+          "trigger": "At each decision time, rank eligible pools by signed path efficiency.",
+          "question": "Does directional sampled path efficiency, not cumulative repricing, rank next-15-minute returns?",
+          "falsifier": "Efficiency shows no positive cross-sectional rank relation to next-15m returns, or its relation is matched by total momentum in separate books.",
+          "mechanism": "In a thin post-graduation pool, a price path that reaches its net move with little oscillation reflects one-sided informed absorption; choppy paths of similar net change reflect offsetting flow and weaker continuation.",
+          "reference": "Sampled minute price path over fixed lookback ending at decision.",
+          "prediction": "Pools with high signed path efficiency over the fixed lookback should have higher next-15-minute returns than low-efficiency pools.",
+          "source_ids": [],
+          "essential_setup": "Causal sampled minute prices for eligible pools; compute signed path efficiency over a fixed pre-entry lookback.",
+          "horizon_minutes": 15,
+          "required_inputs": [
+            "causal_prices"
+          ],
+          "temporal_structure": "Use only prices before decision; hold 15 minutes after entry.",
+          "discriminating_test": "Run separate one-book ranks for price_path_efficiency and momentum on the sealed development days; efficiency should show a positive return-rank relation while momentum is flat or weaker.",
+          "directional_behavior": "High signed efficiency ranks higher expected next-15m return; low efficiency ranks lower.",
+          "competing_explanation": "The result is just total repricing: large net moves, regardless of path shape, drive continuation."
+        },
+        "note_id": "19f00953-207e-587f-9f9e-0f010673cb05",
+        "core_hash": "fcc4c880884bb36152ff7849415002f0cb6b6a3e015e4eaa7933a222bab694ad"
+      },
+      {
+        "draft": {
+          "trigger": "At each decision time, rank eligible pools by downside resilience.",
+          "question": "Does limited sampled downside, beyond low volatility, rank stronger next-15-minute returns?",
+          "falsifier": "Resilience has no positive rank relation, or low-volatility rank explains it equally in separate books.",
+          "mechanism": "Pools that absorb sell pressure with shallow sampled drawdowns while not repricing upward may retain latent demand; asymmetric resilience is distinct from uniformly quiet volatility.",
+          "reference": "Sampled minute price path over fixed lookback ending at decision.",
+          "prediction": "Pools with smaller sampled downside for similar path length should have higher next-15-minute returns than less resilient pools.",
+          "source_ids": [],
+          "essential_setup": "Causal sampled minute prices; measure downside dispersion over a fixed pre-entry lookback.",
+          "horizon_minutes": 15,
+          "required_inputs": [
+            "causal_prices"
+          ],
+          "temporal_structure": "Use only pre-decision sampled prices; hold 15 minutes after entry.",
+          "discriminating_test": "Compare one-book downside_resilience rank with one-book low_volatility rank on the sealed development days; resilience should rank returns while low volatility is flat or weaker.",
+          "directional_behavior": "Higher downside resilience ranks higher expected next-15m return; weaker resilience ranks lower.",
+          "competing_explanation": "Low volatility alone: quiet paths, not asymmetric downside absorption, predict returns."
+        },
+        "note_id": "e03263f8-f952-505a-9ecf-227a470db77d",
+        "core_hash": "066d2572c6d9709c0680c379fd5d5affa595e9374083015b846e8a71a18a9d4c"
+      }
+    ],
+    "ordinal": 50,
+    "version": "strategy_draft_batch_v1",
+    "draft_note_ids": [
+      "19f00953-207e-587f-9f9e-0f010673cb05",
+      "e03263f8-f952-505a-9ecf-227a470db77d"
+    ],
+    "no_idea_reason": "",
+    "selected_index": 0,
+    "trials_reserved": 0,
+    "selection_reason": "Price-path efficiency has a clear informed-flow mechanism and a distinct comparison against total repricing using two available one-book scores.",
+    "model_operation_id": "205e7a23-d566-5bfb-8cc9-14ad01a96712"
+  },
+  "recent": [
+    {
+      "data": {
+        "ideas": [],
+        "notes": [
+          {
+            "kind": "finding",
+            "text": "{\"draft_note_ids\":[\"19f00953-207e-587f-9f9e-0f010673cb05\",\"e03263f8-f952-505a-9ecf-227a470db77d\"],\"mode\":\"open\",\"model_operation_id\":\"205e7a23-d566-5bfb-8cc9-14ad01a96712\",\"no_idea_reason\":\"\",\"ordinal\":50,\"scope\":\"untested_model_conjectures\",\"selected_index\":0,\"selection_reason\":\"Price-path efficiency has a clear informed-flow mechanism and a distinct comparison against total repricing using two available one-book scores.\",\"trials_reserved\":0,\"version\":\"strategy_draft_batch_v1\"}",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "0b98e4d2-a64c-5153-b634-c34715b9db00",
+            "truncated": false,
+            "created_at": "2026-11-29T08:43:02.583961+00:00",
+            "variant_id": null,
+            "tool_call_id": "3d5bdedb-6dd3-5785-a519-1cb7c9180101",
+            "original_tool_result_hash": "8aec245ddbdc48e4fb06cbd3da69a0719d74f589987edac764d3299a4b78f1c5"
+          },
+          {
+            "kind": "hypothesis_card",
+            "text": "{\"empirical_claims_accepted\":false,\"evidence\":{\"development\":[],\"invention\":{\"competing_explanation\":\"A broad cumulative repricing or generic low-volatility effect could produce the same apparent one-sided path without a distinct absorption mechanism.\",\"core_hash\":\"d0d7fc8ebadb77fc95acb5bcdfeea63e50608527850abda5ced75a711d59cc44\",\"discriminating_test\":\"Rank the fixed blend (+2 price_path_efficiency, +1 downside_resilience, -1 momentum) on the same lookback and cohort and measure next-15-minute returns; positive rank association with the negative momentum weight supports absorption beyond total repricing.\",\"draft_note_id\":\"ee1ab0cd-6bfd-563b-b486-a7dba7e81771\",\"draft_sha256\":\"c747bdb41d020e226da3b017bce60dfc7f4e34809c39dfd1fcf56a66746fced6\",\"original_task_id\":\"e3f6cf10-4475-5d9b-a3b1-cd24db8d25b9\",\"scope\":\"untested_conjecture_not_semantic_novelty\"},\"operator_idea\":null,\"sources\":[]},\"experiment_admission\":false,\"hypothesis\":{\"closest_ideas\":[\"7f8ef2f4-485d-55d9-8ea6-b48656c98d43\"],\"deve",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "2b118b87-fd1d-5255-9923-b7935bc45164",
+            "truncated": true,
+            "created_at": "2026-11-29T08:32:00.327718+00:00",
+            "variant_id": null,
+            "tool_call_id": "c4aadc75-f795-58d4-b5d4-939e5ef27a0d",
+            "original_tool_result_hash": "39ec22986806566f3bbff02572ca967723bfba5dfab553fdba571bb4640a756f"
+          },
+          {
+            "kind": "hypothesis",
+            "text": "{\"auditor_hash\":\"cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a\",\"censoring\":\"Original and new books keep the unchanged 40% entry latch; hitting it censors subsequent trades. Compare gate, net PNL, trade costs and breadth, not only time to latch.\",\"complete_plan_sha256\":\"f5d06c703a0f0a8dfec2ffcb9a0e2c6404d2344ae857e62b762e696694d1c86e\",\"configuration_count_including_originals\":8,\"controls\":{\"half_allocation\":{\"token_allocation_bps\":1000},\"longer_cooldown\":{\"cooldown_minutes\":60},\"lower_entry_cost\":{\"maximum_entry_cost_bps\":500}},\"development_begins_at\":\"2026-11-06T00:00:00+00:00\",\"development_ends_at\":\"2026-11-20T00:00:00+00:00\",\"maximum_configurations\":10,\"oos_read\":false,\"original_run_ids\":[\"af1d8221-facb-5882-a652-e12ec1356489\",\"35683545-8946-5838-88ba-05ddeadc40a5\"],\"paid_requests\":0,\"prediction\":\"Smaller exposure may postpone the latch without improving net expectancy; a cost/churn control must improve net return, SQN and breadth, rather than merely slow losses.\"",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "682ea030-b0c6-5210-869f-bc57def0bc13",
+            "truncated": true,
+            "created_at": "2026-11-29T05:38:18.270523+00:00",
+            "variant_id": null,
+            "tool_call_id": "cb78b5d8-4859-4ad0-a656-606cfb0f67ae",
+            "original_tool_result_hash": "ba026e63c5c3d3f9a9746b834f6558d1a0f13163716c6f2e69ea13fb9057fc37"
+          },
+          {
+            "kind": "limitation",
+            "text": "Scoped limitation for this round: the only retained unselected draft referenced in memory (note 83546343, kind=finding) was not supplied in full text, and the remaining decision allowance is one. Grounding its own hypothesis card and proposing a faithful affordable experiment would require rewriting its thesis or inventing unsupported details. The resolved residual_momentum calculation is not repeated. Revisit only with the full original draft text and a fresh allowance.",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "e17abfd8-13f0-5671-b251-a70ab102d67c",
+            "truncated": false,
+            "created_at": "2026-11-26T03:49:54.926252+00:00",
+            "variant_id": null,
+            "tool_call_id": "37620d1e-b143-5cd6-ab94-fc61685e7d64",
+            "original_tool_result_hash": "0188356194bd67701e3d07e872067e6bd946884b7646abf7bee6de2e8454ce00"
+          },
+          {
+            "kind": "source_review",
+            "text": "{\"basis\":\"Original source cannot construct decision1 within its prompt bound. Preserve the completed invention and end this proposal task as an engineering limitation before source replacement. No hypothesis verdict is inferred.\",\"checkpoint_before\":{\"configurable\":{\"checkpoint_id\":\"1f1e3b42-5e98-674c-8005-35c612564993\",\"checkpoint_ns\":\"\",\"thread_id\":\"28ba841d-34a9-53cf-b7b7-46ae859975fb\"}},\"decisions_used\":1,\"maximum_prompt_bytes\":24000,\"new_trial_reserved\":false,\"observed_prompt_bytes\":26725,\"provider_io_performed\":false,\"qualification_eligible\":false,\"reason\":\"scoped_prompt_overflow_before_decision_1\",\"source_hash\":\"4c3d48adedfb060f2ec5c6b614275e74f8ad4a7e5668f809e678fa30b721c9b7\",\"task_id\":\"28ba841d-34a9-53cf-b7b7-46ae859975fb\",\"trading_authorized\":false,\"version\":\"operator_engineering_task_disposition_v1\"}",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "fd5e37a2-1945-5b90-858f-98ee2427a7f7",
+            "truncated": false,
+            "created_at": "2026-11-19T01:06:33.094274+00:00",
+            "variant_id": null,
+            "tool_call_id": "4dd5c1b0-4ccc-583d-ae47-3e59c8c8301c",
+            "original_tool_result_hash": "3c23e2e0c0fcba6b6b7f14c3c3b29609a40c885cc538a8f099ee9d2f131413c0"
+          }
+        ],
+        "query": "does directional sampled path efficiency not cumulative repricing rank next 15 minute returns",
+        "scope": "shared_untrusted_research_memory",
+        "sources": [
+          {
+            "url": "https://api.unifuncs.com/deepsearch/v1/chat/completions",
+            "claim": "Untrusted provider_generated_research_report; inspect original retrieval/source before relying on a claim.",
+            "title": "Retained S3-pro provider report",
+            "sha256": "8bf90fba3207e06ed48f6f0094a05d656607388c179c37f8801ab95b4e441df6",
+            "excerpt": "# Depth Recovery as a 15-Minute Return Signal in SOL-Quoted AMM Tokens: What Is Structurally Mechanical, and What Still Needs Evidence\n\n**Scope and integrity note:** This is an internal working memo prepared for the requesting researcher, per instruction **not for publication or sharing**. No profitability is asserted, accepted, or implied; nothing here is investment advice. **No external citation indices appear in this memo because no live sources were retrieved this session** \u2014 the retrieval phase failed before any search returned (see \"Retrieval status\"). Rather than fabricate support, this",
+            "source_id": "57b7db77-341b-5e49-a0a2-508fb1bdc35e",
+            "truncated": true,
+            "retrieved_at": "2026-11-18T02:34:54.165834+00:00"
+          }
+        ],
+        "memory_call_id": "c3bc281b-795e-5d8a-9666-0a43aadf45a5",
+        "retrieval_policy": "bounded round-robin across owners/note kinds/source domains; spare capacity filled",
+        "technical_failures": [],
+        "development_evidence": [],
+        "experiment_admission": false,
+        "private_periods_disclosed": false,
+        "notes_and_sources_are_claims": true,
+        "retrieval_diversity_is_not_semantic_novelty": true,
+        "technical_failure_is_not_a_predictiveness_verdict": true
+      },
+      "as_of": "2026-11-29T08:43:02.647609+00:00",
+      "action": "read_research_memory",
+      "trading_authorized": false,
+      "qualification_eligible": false
+    }
+  ],
+  "memory_receipts": [
+    {
+      "data": {
+        "ideas": [],
+        "notes": [
+          {
+            "kind": "finding",
+            "text": "{\"draft_note_ids\":[\"19f00953-207e-587f-9f9e-0f010673cb05\",\"e03263f8-f952-505a-9ecf-227a470db77d\"],\"mode\":\"open\",\"model_operation_id\":\"205e7a23-d566-5bfb-8cc9-14ad01a96712\",\"no_idea_reason\":\"\",\"ordinal\":50,\"scope\":\"untested_model_conjectures\",\"selected_index\":0,\"selection_reason\":\"Price-path efficiency has a clear informed-flow mechanism and a distinct comparison against total repricing using two available one-book scores.\",\"trials_reserved\":0,\"version\":\"strategy_draft_batch_v1\"}",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "0b98e4d2-a64c-5153-b634-c34715b9db00",
+            "truncated": false,
+            "created_at": "2026-11-29T08:43:02.583961+00:00",
+            "variant_id": null,
+            "tool_call_id": "3d5bdedb-6dd3-5785-a519-1cb7c9180101",
+            "original_tool_result_hash": "8aec245ddbdc48e4fb06cbd3da69a0719d74f589987edac764d3299a4b78f1c5"
+          },
+          {
+            "kind": "hypothesis_card",
+            "text": "{\"empirical_claims_accepted\":false,\"evidence\":{\"development\":[],\"invention\":{\"competing_explanation\":\"A broad cumulative repricing or generic low-volatility effect could produce the same apparent one-sided path without a distinct absorption mechanism.\",\"core_hash\":\"d0d7fc8ebadb77fc95acb5bcdfeea63e50608527850abda5ced75a711d59cc44\",\"discriminating_test\":\"Rank the fixed blend (+2 price_path_efficiency, +1 downside_resilience, -1 momentum) on the same lookback and cohort and measure next-15-minute returns; positive rank association with the negative momentum weight supports absorption beyond total repricing.\",\"draft_note_id\":\"ee1ab0cd-6bfd-563b-b486-a7dba7e81771\",\"draft_sha256\":\"c747bdb41d020e226da3b017bce60dfc7f4e34809c39dfd1fcf56a66746fced6\",\"original_task_id\":\"e3f6cf10-4475-5d9b-a3b1-cd24db8d25b9\",\"scope\":\"untested_conjecture_not_semantic_novelty\"},\"operator_idea\":null,\"sources\":[]},\"experiment_admission\":false,\"hypothesis\":{\"closest_ideas\":[\"7f8ef2f4-485d-55d9-8ea6-b48656c98d43\"],\"deve",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "2b118b87-fd1d-5255-9923-b7935bc45164",
+            "truncated": true,
+            "created_at": "2026-11-29T08:32:00.327718+00:00",
+            "variant_id": null,
+            "tool_call_id": "c4aadc75-f795-58d4-b5d4-939e5ef27a0d",
+            "original_tool_result_hash": "39ec22986806566f3bbff02572ca967723bfba5dfab553fdba571bb4640a756f"
+          },
+          {
+            "kind": "hypothesis",
+            "text": "{\"auditor_hash\":\"cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a\",\"censoring\":\"Original and new books keep the unchanged 40% entry latch; hitting it censors subsequent trades. Compare gate, net PNL, trade costs and breadth, not only time to latch.\",\"complete_plan_sha256\":\"f5d06c703a0f0a8dfec2ffcb9a0e2c6404d2344ae857e62b762e696694d1c86e\",\"configuration_count_including_originals\":8,\"controls\":{\"half_allocation\":{\"token_allocation_bps\":1000},\"longer_cooldown\":{\"cooldown_minutes\":60},\"lower_entry_cost\":{\"maximum_entry_cost_bps\":500}},\"development_begins_at\":\"2026-11-06T00:00:00+00:00\",\"development_ends_at\":\"2026-11-20T00:00:00+00:00\",\"maximum_configurations\":10,\"oos_read\":false,\"original_run_ids\":[\"af1d8221-facb-5882-a652-e12ec1356489\",\"35683545-8946-5838-88ba-05ddeadc40a5\"],\"paid_requests\":0,\"prediction\":\"Smaller exposure may postpone the latch without improving net expectancy; a cost/churn control must improve net return, SQN and breadth, rather than merely slow losses.\"",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "682ea030-b0c6-5210-869f-bc57def0bc13",
+            "truncated": true,
+            "created_at": "2026-11-29T05:38:18.270523+00:00",
+            "variant_id": null,
+            "tool_call_id": "cb78b5d8-4859-4ad0-a656-606cfb0f67ae",
+            "original_tool_result_hash": "ba026e63c5c3d3f9a9746b834f6558d1a0f13163716c6f2e69ea13fb9057fc37"
+          },
+          {
+            "kind": "limitation",
+            "text": "Scoped limitation for this round: the only retained unselected draft referenced in memory (note 83546343, kind=finding) was not supplied in full text, and the remaining decision allowance is one. Grounding its own hypothesis card and proposing a faithful affordable experiment would require rewriting its thesis or inventing unsupported details. The resolved residual_momentum calculation is not repeated. Revisit only with the full original draft text and a fresh allowance.",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "e17abfd8-13f0-5671-b251-a70ab102d67c",
+            "truncated": false,
+            "created_at": "2026-11-26T03:49:54.926252+00:00",
+            "variant_id": null,
+            "tool_call_id": "37620d1e-b143-5cd6-ab94-fc61685e7d64",
+            "original_tool_result_hash": "0188356194bd67701e3d07e872067e6bd946884b7646abf7bee6de2e8454ce00"
+          },
+          {
+            "kind": "source_review",
+            "text": "{\"basis\":\"Original source cannot construct decision1 within its prompt bound. Preserve the completed invention and end this proposal task as an engineering limitation before source replacement. No hypothesis verdict is inferred.\",\"checkpoint_before\":{\"configurable\":{\"checkpoint_id\":\"1f1e3b42-5e98-674c-8005-35c612564993\",\"checkpoint_ns\":\"\",\"thread_id\":\"28ba841d-34a9-53cf-b7b7-46ae859975fb\"}},\"decisions_used\":1,\"maximum_prompt_bytes\":24000,\"new_trial_reserved\":false,\"observed_prompt_bytes\":26725,\"provider_io_performed\":false,\"qualification_eligible\":false,\"reason\":\"scoped_prompt_overflow_before_decision_1\",\"source_hash\":\"4c3d48adedfb060f2ec5c6b614275e74f8ad4a7e5668f809e678fa30b721c9b7\",\"task_id\":\"28ba841d-34a9-53cf-b7b7-46ae859975fb\",\"trading_authorized\":false,\"version\":\"operator_engineering_task_disposition_v1\"}",
+            "run_id": null,
+            "idea_id": "7f8ef2f4-485d-55d9-8ea6-b48656c98d43",
+            "note_id": "fd5e37a2-1945-5b90-858f-98ee2427a7f7",
+            "truncated": false,
+            "created_at": "2026-11-19T01:06:33.094274+00:00",
+            "variant_id": null,
+            "tool_call_id": "4dd5c1b0-4ccc-583d-ae47-3e59c8c8301c",
+            "original_tool_result_hash": "3c23e2e0c0fcba6b6b7f14c3c3b29609a40c885cc538a8f099ee9d2f131413c0"
+          }
+        ],
+        "query": "does directional sampled path efficiency not cumulative repricing rank next 15 minute returns",
+        "scope": "shared_untrusted_research_memory",
+        "sources": [
+          {
+            "url": "https://api.unifuncs.com/deepsearch/v1/chat/completions",
+            "claim": "Untrusted provider_generated_research_report; inspect original retrieval/source before relying on a claim.",
+            "title": "Retained S3-pro provider report",
+            "sha256": "8bf90fba3207e06ed48f6f0094a05d656607388c179c37f8801ab95b4e441df6",
+            "excerpt": "# Depth Recovery as a 15-Minute Return Signal in SOL-Quoted AMM Tokens: What Is Structurally Mechanical, and What Still Needs Evidence\n\n**Scope and integrity note:** This is an internal working memo prepared for the requesting researcher, per instruction **not for publication or sharing**. No profitability is asserted, accepted, or implied; nothing here is investment advice. **No external citation indices appear in this memo because no live sources were retrieved this session** \u2014 the retrieval phase failed before any search returned (see \"Retrieval status\"). Rather than fabricate support, this",
+            "source_id": "57b7db77-341b-5e49-a0a2-508fb1bdc35e",
+            "truncated": true,
+            "retrieved_at": "2026-11-18T02:34:54.165834+00:00"
+          }
+        ],
+        "memory_call_id": "c3bc281b-795e-5d8a-9666-0a43aadf45a5",
+        "retrieval_policy": "bounded round-robin across owners/note kinds/source domains; spare capacity filled",
+        "technical_failures": [],
+        "development_evidence": [],
+        "experiment_admission": false,
+        "private_periods_disclosed": false,
+        "notes_and_sources_are_claims": true,
+        "retrieval_diversity_is_not_semantic_novelty": true,
+        "technical_failure_is_not_a_predictiveness_verdict": true
+      },
+      "as_of": "2026-11-29T08:43:02.647609+00:00",
+      "action": "read_research_memory",
+      "trading_authorized": false,
+      "qualification_eligible": false
+    }
+  ]
+}

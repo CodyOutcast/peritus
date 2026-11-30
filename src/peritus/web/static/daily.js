@@ -32,6 +32,7 @@ function collectionSummary(data) {
     monitor_archive:['archive',2,'Archive checks need attention','Recent verified delivery has not been confirmed.','Inspect the archive task and its last result.'],
     monitor_overdue_archives:['archive',2,'Evidence is waiting for archive','Closed files have waited more than five minutes.','Restore archive delivery; retain unverified local files.'],
     monitor_backup:['backup',2,'Backup verification needs attention','A recent verified backup is missing or stale.','Inspect the scheduled backup and its verification result.'],
+    monitor_unit_backup_service:['backup-unit',2,'backup.service failed','The scheduled database backup unit did not complete successfully.','Inspect backup.service journals and restore a verified backup.'],
     monitor_collection_integrity:['audit',3,'Scheduled integrity check needs attention','The last audit is missing, stale or failed.','Inspect the scheduled audit; do not infer usable history.'],
     monitor_snapshot_minutes:['recent',4,'Recent capture has missing minutes','Capture has gaps within the latest settled hour.','Review the missing interval and confirm capture continues.'],
     monitor_systemd:['checks',2,'Service checks are unavailable','Restart, limit and failure observations are missing.','Restore the local supervised service check.']
@@ -63,7 +64,15 @@ function collectionSummary(data) {
   const notes = [];
   if (!today) notes.push('Today’s summary is awaiting its first scheduled check.');
   if (today?.missing_minutes || yesterday?.missing_minutes) notes.push('Historical missing minutes remain recorded in the day totals.');
-  if ([...checks].some(code => background.has(code))) notes.push('Receipt verification is catching up or quota-paused.');
+  if (today) notes.push(`Today (Shanghai): ${today.recorded_unrecovered_gaps ?? 'unknown'} unresolved gap records overlap this day. Historical gap warnings remain separate from current capture.`);
+  const verifier=services.find(service=>service.name==='chain_verifier');
+  if (verifier && !verifier.stale && fresh(verifier.updated_at,90)) {
+    const receipt=verifier.details;
+    if (verifier.state==='paused') notes.push('Receipt fetching is quota-paused; counters are unavailable until a fresh verification pass. The UTC allowance reset is shown in technical evidence.');
+    else if (receipt && Number.isInteger(receipt.fetch_queue)) notes.push(`Receipts: ${receipt.fetch_queue} pending fetch; ${receipt.retained_unverified} retained for review; ${receipt.exhausted_without_receipt} exhausted without a receipt. Exhausted attempts stay closed.`);
+    else notes.push('Detailed receipt queues unavailable.');
+  } else notes.push('Current receipt queue status unavailable.');
+  if ([...checks].some(code=>historical.has(code))) notes.push('Historical gaps alone do not stop research. Research readiness is shown separately below.');
   const needsReview = data.state === 'degraded' || actions.length > 0;
   return {available,collecting,today,yesterday,lastSuccess,seen,resource,metrics,recoveries,
     title:!available ? 'Collection status unavailable' : checks.has('monitor_clock') ? 'Collection timing needs attention'
@@ -117,7 +126,7 @@ function collectionSummary(data) {
       row.append(node('strong',action.title),node('p',action.next),evidence);actions.append(row);
     }
     if (!model.actions.length) actions.append(node('p',model.available
-      ? 'Next action: keep collection running and check this summary daily.' : 'Next action: restore the scheduled checks.','daily-next'));
+      ? model.tone==='warning' ? 'Keep collection running. Background warnings remain in collection history.' : 'No immediate action needed. Check this summary daily.' : 'Next action: restore the scheduled checks.','daily-next'));
     const current = model.metrics, floor = model.seen?.headroom?.disk_reserve_bytes;
     const card = (label,value,detail) => {
       const item = node('article','','daily-metric');item.append(node('span',label),node('strong',value),node('small',detail));metrics.append(item);
@@ -180,7 +189,7 @@ function collectionSummary(data) {
       const audit = day.audit;
       const auditAge = Date.parse(data.as_of) - Date.parse(audit.status?.updated_at);
       article.append(node('p', `Native audit: ${auditAge >= -5000 && auditAge <= 300000 ? audit.status.state : 'stale / unavailable'}, checked ${time(audit.status?.updated_at)} · ${audit.observed_current_auditor_rounds} rounds observed by the current auditor, ${day.successful_minutes-audit.observed_current_auditor_rounds} awaiting current audit; ${audit.passed} passed / ${audit.unusable} unusable / ${audit.integrity_failures} integrity failures. This is not research-day acceptance.`),
-        node('p', `Archives: ${day.archives.verified}/${day.archives.artifacts} day artifacts verified; ${day.archives.current_overdue} currently overdue. Verification backlog ${day.verification.pending}, exhausted receipts ${day.verification.exhausted}. Recorded unresolved gaps ${day.recorded_unrecovered_gaps}.`));
+        node('p', `Archives: ${day.archives.verified}/${day.archives.artifacts} day artifacts verified; ${day.archives.current_overdue} currently overdue. Unverified receipts total ${day.verification.pending}, including ${day.verification.exhausted} exhausted attempts (overlapping counts). Unresolved gap records overlapping this Shanghai day: ${day.recorded_unrecovered_gaps}.`));
       const resource = day.resources;
       const metrics = resource.extrema || {};
       article.append(node('p', `Resource coverage: ${number(resource.observed_minutes)}/${number(resource.expected_minutes)} minute samples, ${number(resource.missing_sample_minutes)} unsampled. Last sample ${time(resource.last_at)}. Unsampled intervals and extrema are unknown.`),

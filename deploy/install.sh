@@ -52,6 +52,8 @@ for peritus_funded_unit in peritus-executor.service peritus-signer.service; do
   fi
 done
 peritus_source=$(cd "$(dirname "$0")/.." && pwd)
+install -m 0644 "$peritus_source/deploy/peritus-test-lock.conf" /etc/tmpfiles.d/peritus-test-lock.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/peritus-test-lock.conf
 for peritus_identity in peritus_lab peritus_collector peritus_proxy peritus_check peritus_research peritus_agent peritus_evaluator peritus_model; do
   if ! id "$peritus_identity" >/dev/null 2>&1; then
     useradd --system --user-group --no-create-home --home-dir "/var/lib/$peritus_identity" --shell /usr/sbin/nologin "$peritus_identity"

@@ -116,7 +116,8 @@ async def test_daily_history_keeps_recovery_reopen_sampling_restart_and_restore(
         assert value['supervised_24h']['state']=='pending'
         await issue(pool,'labeled_outage','Labeled reopened archive outage','Inspect original recovery')
         await monitor.monitor(settings,host=HOST)
-        value=await daily.read(pool)
+        observed=datetime.now(timezone.utc)
+        value=await daily.read(pool,observed)
         incident=next(row for row in value['days'][0]['incidents'] if row['code']=='labeled_outage')
         assert incident['resolved_at'] is None and len(incident['events'])==3
         assert incident['affected_duration_seconds'] is None
@@ -127,7 +128,7 @@ async def test_daily_history_keeps_recovery_reopen_sampling_restart_and_restore(
         assert conn.info.dbname=='peritus_test';conn.execute('DROP SCHEMA public CASCADE');conn.execute('CREATE SCHEMA public')
     subprocess.run(['pg_restore','--exit-on-error','--no-owner','--no-privileges','-d',settings.database_dsn,str(dump)],check=True,capture_output=True,timeout=20)
     async with make_pool(settings.database_dsn) as restarted:
-        restored=await daily.read(restarted)
+        restored=await daily.read(restarted,observed)
         assert restored['days']==value['days']
         stale=await daily.read(restarted,now+timedelta(seconds=151))
         assert stale['state']=='unavailable' and not stale['available'] and stale['days']
@@ -197,7 +198,10 @@ const copy=()=>JSON.parse(JSON.stringify(base)), summarize=data=>ctx.collectionS
 let d=copy(),m=summarize(d);assert.equal(m.label,'WORKING');assert.equal(m.actions.length,0);
 d.state='degraded';d.days[1].missing_minutes=999;d.days[0].last_observation.checks_failed=['monitor_unrecovered_gaps','monitor_overdue_verifications'];
 d.days[0].incidents=[{code:'archive_failure',summary:'Recovered',severity:'critical',resolved_at:base.as_of,events:[]}];
-m=summarize(d);assert.equal(m.title,'Collection is running');assert.equal(m.label,'NEEDS REVIEW');assert.equal(m.actions.length,0);assert.equal(m.recoveries(m.today),1);assert.match(m.context,/Historical missing/);assert.match(m.context,/catching up/);
+m=summarize(d);assert.equal(m.title,'Collection is running');assert.equal(m.label,'NEEDS REVIEW');assert.equal(m.actions.length,0);assert.equal(m.recoveries(m.today),1);assert.match(m.context,/Historical missing/);assert.match(m.context,/receipt queue status unavailable/);
+d.days[0].last_observation.services.push({name:'chain_verifier',state:'observing',updated_at:base.as_of,details:{fetch_queue:0,retained_unverified:100,exhausted_without_receipt:50}});
+m=summarize(d);assert.match(m.context,/0 pending fetch; 100 retained for review; 50 exhausted/);assert(!m.context.includes('quota-paused'));
+d.days[0].last_observation.services.at(-1).state='paused';m=summarize(d);assert.match(m.context,/quota-paused/);assert(!m.context.includes('0 pending fetch'));
 d.days[0].incidents[0].resolved_at=null;d.days[0].incidents[0].action='Review archive';
 d.days[0].incidents[0].events=[{message:'Issue resolved.',created_at:base.as_of}];
 m=summarize(d);assert.equal(m.recoveries(m.today),1);assert.equal(m.actions[0].group,'archive');

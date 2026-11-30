@@ -81,13 +81,14 @@ async def wait_task(task,pool,guard,message,details,settings):
                 details|{'job_id':str(guard.job_id),'trading_authorized':False})
 
 
-async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,kind='factor_screen'):
+async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,kind='factor_screen',*,before_isolation=None):
     from peritus.research import experiment
     if kind in experiment.KINDS:
         await experiment.freeze(settings,guard,input_dir,kind)
     module={'factor_screen':'peritus.engine.screen','portfolio_replay':'peritus.engine.replay',
             'replay_study':'peritus.engine.study','chronological_evaluation':'peritus.engine.evaluation',
             'fixed_revalidation':'peritus.engine.evaluation'}[kind]
+    if before_isolation is not None:await before_isolation()
     await isolated(project,input_dir,output_dir,pool,guard,settings,module,timeout=timeout,kind=kind)
 
 
@@ -255,6 +256,16 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                     freeze_task=asyncio.create_task(asyncio.to_thread(freeze,settings.data_dir,records,gaps,input_dir,
                         Decoder(settings.config_file.parent),source_hash,progress=advanced,evidence_windows=fixed_window.get('evidence_windows')))
                     manifest=await wait_task(freeze_task,pool,guard,'Auditing raw accounts, availability clocks, membership and archive checksums.',progress,settings)
+                    # Manual and queued development must freeze the same
+                    # source-bound quality receipt or exact evidence cannot be
+                    # reused, despite identical native observations and math.
+                    intervals=fixed_window.get('evidence_windows')
+                    if kind in ('portfolio_replay','replay_study') and spec.account_currency=='SOL' and hours==336 and intervals:
+                        from peritus.research.historical_quality import configured_version,ELIGIBLE_VERSION,attach
+                        quality_version=configured_version(project)
+                        if quality_version and (len(intervals)==1 or quality_version==ELIGIBLE_VERSION):
+                            attach(manifest,'development',intervals,version=quality_version)
+                            write_json(input_dir/'manifest.json',manifest)
                 identity=hashlib.sha256(canonical({'kind':kind,'dataset':manifest['dataset_hash'],'config':spec.digest,'source':source_hash})).hexdigest()
                 run_id=uuid.uuid5(NAMESPACE,identity);destination=research/'runs'/str(run_id)
                 async with guard.connection.transaction():

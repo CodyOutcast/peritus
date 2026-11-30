@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 
 from peritus.research import graph_spec,registry
 from peritus.research.files import canonical
-from peritus.research.discovery import digest,PENDING,MAX_PENDING,SIGNAL_FIELDS,signal_definition,repeatability
+from peritus.research.discovery import digest,PENDING,MAX_PENDING,signal_definition,repeatability
 from peritus.research.spec import StudySpec
 from peritus.research.policy import load_policy
 

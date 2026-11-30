@@ -1,12 +1,13 @@
 <section class="panel" id="strategy-workspace" data-initial="{{ data.workspace|tojson|forceescape }}" aria-labelledby="strategy-library-title">
-  <div class="panel-heading"><h2 id="strategy-library-title">Strategy library</h2><span class="tag" id="strategy-count">{% if data.workspace.strategy_total is defined %}{{ data.workspace.strategy_total }} registered · {% endif %}{{ data.workspace.strategies|length }} shown</span></div>
+  <div class="panel-heading"><div><h2 id="strategy-library-title">Strategy library</h2><p class="section-note">Modeled development results · SOL accounting</p></div><span class="tag" id="strategy-count">{% if data.workspace.strategy_total is defined %}{{ data.workspace.strategy_total }} registered · {% endif %}{{ data.workspace.strategies|length }} loaded</span></div>
   <div class="toolbar">
-    <label class="search-field">Search shown configurations<input type="search" id="strategy-search" placeholder="Name, family or configuration…" maxlength="160"></label>
+    <label class="search-field">Search loaded strategies<input type="search" id="strategy-search" placeholder="Name, family or configuration…" maxlength="160"></label>
     <label>Evidence state<select id="strategy-filter"><option value="all">All configurations</option><option value="active">Active champion</option><option value="release">Release / qualified</option><option value="research">Research only</option><option value="attention">Untested / needs review</option></select></label>
   </div>
   <p id="strategy-filter-count" class="section-note" role="status"></p>
   <div id="strategy-table" class="table-scroll"></div>
-  <p class="table-hint">Scroll horizontally to inspect all statistics →</p>
+  <p class="table-hint">Scroll horizontally for all statistics.</p>
+  <nav class="table-pagination" aria-label="Strategy results pages"><span id="strategy-page" role="status"></span><div><button type="button" id="strategy-previous" aria-controls="strategy-table">Previous</button><button type="button" id="strategy-next" aria-controls="strategy-table">Next</button></div></nav>
   <details class="evidence-details"><summary>How to read these results</summary><p class="prose">The registered total includes historical, reference and untested configurations; it is not a count of completed tests. The table and filters cover up to 20 recent configurations, with an active champion pinned first. Older records remain in permanent evidence. Published development statistics describe individual modeled books, not actual account returns. Missing results remain unavailable.</p></details>
   <details class="evidence-details"><summary>Permanent hypothesis memory</summary><div id="strategy-ideas">{% for idea in data.strategy_library.ideas %}<article class="service"><div><h3>{{ idea.title }}</h3><p>{{ idea.mechanism }}</p><small>{{ idea.feature_family }} · {{ idea.id }}</small></div><span class="badge">PERMANENT</span></article>{% else %}<p class="empty">No hypotheses registered yet. Collection continues while research is paused.</p>{% endfor %}</div></details>
 </section>

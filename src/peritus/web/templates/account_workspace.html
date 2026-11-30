@@ -7,7 +7,7 @@
     <article><span>Native balance <span class="metric-unit">SOL</span></span><strong id="account-native">{{ account.native_sol if account.native_sol is not none else '—' }}</strong><small>Token &amp; rent value separate</small></article>
   </section>
   <section class="panel equity-panel" aria-labelledby="equity-title">
-    <div class="panel-heading"><div><h2 id="equity-title">Account equity</h2><p class="section-note" id="account-observation">{{ account.risk_at or 'No original risk observation recorded' }}</p></div><a class="quiet-link" href="#account-controls">Manage account →</a></div>
+    <div class="panel-heading"><div><h2 id="equity-title">Account equity</h2><p class="section-note" id="account-observation">{{ account.risk_at or 'No original risk observation recorded' }}</p></div></div>
     <p id="account-protection" class="account-protection" role="status"></p>
     <div class="toolbar chart-toolbar">
       <label>Measure<select id="equity-measure"><option value="nav_sol">Conservative NAV · SOL</option><option value="drawdown_pct">Recorded epoch drawdown · %</option></select></label>
@@ -15,7 +15,7 @@
     </div>
     <div id="account-chart" class="account-chart"></div>
     <div class="chart-inspector" id="chart-inspector" hidden><label for="equity-point">Inspect recorded observation</label><input type="range" id="equity-point" min="0" max="0" value="0"><output id="equity-point-value" for="equity-point"></output></div>
-    <p class="section-note">Recorded observations, not a live quote. Gaps remain visible; deposits and withdrawals can change NAV.</p>
+    <p class="section-note" id="account-chart-note">Recorded observations · deposits and withdrawals can change NAV.</p>
     <details class="evidence-details"><summary>Exact observations &amp; accounting</summary><p class="prose">Last 240 stored risk observations at most. The range ends at the latest retained point; missing or incomplete observations break the line. This is not a return series or a current executable valuation.</p><div id="equity-table" class="table-scroll"></div><dl class="definition-grid" id="account-accounting"></dl></details>
   </section>
   <section class="panel" aria-labelledby="positions-title"><div class="panel-heading"><h2 id="positions-title">Open positions</h2><span class="badge" id="position-count">{{ account.position_count if account.position_count is not none else '—' }} held</span></div><div id="account-positions" class="table-scroll"></div></section>

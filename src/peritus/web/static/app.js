@@ -12,6 +12,116 @@ function element(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
+function renderDailySummary(summary) {
+  const panel = document.querySelector('#daily-summary');
+  if (!panel) return;
+  panel.querySelector('#daily-summary-content').hidden = !summary;
+  panel.querySelector('#daily-summary-unavailable').hidden = Boolean(summary);
+  panel.querySelector('#daily-summary-period').textContent = summary?.period_label ?? '';
+  if (!summary) return;
+  for (const count of panel.querySelectorAll('[data-summary-count]')) {
+    count.textContent = summary.counts[count.dataset.summaryCount].toLocaleString('en-GB');
+  }
+  for (const key of ['research', 'operations']) {
+    const list = panel.querySelector(`#daily-summary-${key}`);
+    const entries = summary[key];
+    list.hidden = !entries.length;
+    panel.querySelector(`#daily-summary-${key}-empty`).hidden = Boolean(entries.length);
+    // Preserve focus on report links while polling unchanged activity.
+    const receipt = JSON.stringify(entries);
+    if (list.dataset.entries === receipt) continue;
+    list.dataset.entries = receipt;
+    list.replaceChildren(...entries.map(event => {
+      const row = element('li');
+      const body = element('div');
+      const title = event.run_id ? element('a', event.label, 'quiet-link') : element('span', event.label);
+      if (event.run_id) title.href = `/research/${encodeURIComponent(event.run_id)}`;
+      body.append(title);
+      if (event.detail) body.append(element('small', event.detail));
+      const time = element('time', event.time_label);
+      time.dateTime = event.at;
+      row.append(body, time);
+      return row;
+    }));
+  }
+}
+const dailyReview = document.querySelector('#daily-review');
+const routineIssueCodes = new Set(dailyReview?.dataset.routineCodes.split(' '));
+const reviewClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone:'Asia/Shanghai', dateStyle:'medium', timeStyle:'short', hourCycle:'h23',
+});
+function reviewTime(value) {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? reviewClock.format(timestamp) : 'Unknown';
+}
+let dailyHandoff = '';
+function renderDailyReview(data) {
+  if (!dailyReview) return;
+  // Warning forms of these checks have their own retry/reset or scheduling path.
+  // Keep critical escalations and open incidents that call for manual review.
+  const issues = data?.issues?.filter(issue => !issue.resolved_at &&
+    (issue.severity === 'critical' || !routineIssueCodes.has(issue.code)));
+  const hasIssues = Boolean(issues?.length);
+  const status = dailyReview.querySelector('#daily-review-status');
+  const text = dailyReview.querySelector('#daily-review-text');
+  const feedback = dailyReview.querySelector('#daily-review-feedback');
+  dailyReview.querySelector('#daily-review-copy').hidden = !hasIssues;
+  dailyReview.querySelector('#daily-review-details').hidden = !hasIssues;
+  dailyReview.querySelector('#daily-review-toggle').textContent = `View ${issues?.length ?? 0} open ${issues?.length === 1 ? 'issue' : 'issues'}`;
+  status.hidden = hasIssues;
+  if (!hasIssues) {
+    status.textContent = issues ? 'No open issues need operator review.' : 'Issue status unavailable.';
+    dailyHandoff = '';
+    feedback.hidden = true;
+    text.hidden = true;
+    text.value = '';
+    return;
+  }
+  dailyHandoff = [
+    'Investigate these open Peritus issues and make scoped repairs supported by current evidence. Preserve existing capture and recorded attempts.',
+    `Dashboard snapshot · ${reviewTime(data.as_of)} Shanghai time`,
+    ...issues.map((issue, index) => [
+      `${index + 1}. ${issue.summary} [${issue.severity}, ${issue.code}]`,
+      `   Recorded next step · ${issue.action}`,
+      `   First seen · ${reviewTime(issue.first_seen)} | Last observed · ${reviewTime(issue.last_seen)} | Recorded checks/attempts · ${issue.attempts}`,
+    ].join('\n')),
+  ].join('\n\n');
+  const list = dailyReview.querySelector('#daily-review-list');
+  const receipt = JSON.stringify(issues.map(({code,severity,summary,action}) => [code,severity,summary,action]));
+  if (list.dataset.entries === receipt) return;
+  list.dataset.entries = receipt;
+  feedback.hidden = true;
+  text.hidden = true;
+  text.value = '';
+  list.replaceChildren(...issues.map(issue => {
+    const row = element('li');
+    const body = element('div');
+    body.append(element('strong', issue.summary), element('small', issue.action));
+    const severity = element('span', issue.severity, 'badge');
+    severity.dataset.tone = issue.severity === 'critical' ? 'danger' : 'warning';
+    row.append(body, severity);
+    return row;
+  }));
+}
+dailyReview?.querySelector('#daily-review-copy').addEventListener('click', async () => {
+  if (!dailyHandoff) return;
+  const text = dailyReview.querySelector('#daily-review-text');
+  const feedback = dailyReview.querySelector('#daily-review-feedback');
+  try {
+    await navigator.clipboard.writeText(dailyHandoff);
+    if (!dailyHandoff) return;
+    text.hidden = true;
+    feedback.textContent = 'Copied. Paste into Codex.';
+  } catch {
+    if (!dailyHandoff) return;
+    text.value = dailyHandoff;
+    text.hidden = false;
+    text.focus();
+    text.select();
+    feedback.textContent = 'Copy the selected text and paste it into Codex.';
+  }
+  feedback.hidden = false;
+});
 let cleanupDeadline = 0;
 function renderCleanup(services) {
   const target = document.querySelector('#cleanup-status');
@@ -195,6 +305,8 @@ async function refresh() {
     if (response.status === 401) { location.assign("/login"); return; }
     if (!response.ok) throw new Error("unavailable");
     const data = await response.json();
+    renderDailySummary(data.published?.daily_activity);
+    renderDailyReview(data);
     renderCleanup(data.services);
     window.PeritusWorkspace?.render(data);
     renderEvidence(data);
@@ -346,6 +458,8 @@ async function refresh() {
     connection.textContent = "CONNECTED";
     connection.className = "badge";
   } catch {
+    renderDailySummary(null);
+    renderDailyReview(null);
     renderCleanup([]);
     window.PeritusWorkspace?.availability(false);
     const executionState = document.querySelector('#execution-view-state');

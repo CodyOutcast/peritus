@@ -24,7 +24,7 @@ from peritus.research.dataset import freeze,stamp
 from peritus.research.catalog import catalog
 from peritus.research.evaluate import audit_compatible,durable,file_map,verify_files,fsync_dir
 from peritus.research.files import canonical,checksum,write_json
-from peritus.research.job_fence import singleton,RETRYABLE
+from peritus.research.job_fence import singleton,RETRYABLE,CAPTURE_CACHE_LOCK
 from peritus.research.policy import load_policy
 from peritus.research.spec import ReplaySpec,StudySpec
 from peritus.research.tools import json_value
@@ -40,6 +40,27 @@ INVALID=(ValueError,KeyError,psycopg.errors.CheckViolation,psycopg.errors.RaiseE
 def job_spec(job):
     if job['period']=='revalidation':return RevalidationSpec.model_validate(job['revalidation_spec'])
     return (StudySpec if job['config']['kind']=='replay_study' else ReplaySpec).model_validate(job['config'])
+
+
+async def input_lock(guard):
+    """Bulk packet I/O yields to the native audit; compute never holds this lock."""
+    return (await (await guard.execute('SELECT pg_try_advisory_lock(%s) AS held',
+        (CAPTURE_CACHE_LOCK,))).fetchone())['held']
+
+
+async def input_unlock(guard):
+    # Cleanup releases this session's lock even after admission was revoked.
+    # It grants no data/control authority and never updates a stale job.
+    async with asyncio.timeout(2):
+        await guard.connection.rollback()
+        await guard.connection.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
+
+
+async def audit_wait(pool,settings,job):
+    value={'state':'waiting','reason':'native_capture_audit_active','job_id':str(job['id']),
+        'attempt':job['attempt'],'trading_authorized':False}
+    await status(pool,'research_job','waiting','Native capture audit finishes before bulk packet verification.',value)
+    return value
 
 
 def specification_hash(spec):
@@ -681,18 +702,29 @@ async def work(settings,identity=None,*,scheduled=False):
         if job['ready_at']>datetime.now(timezone.utc):return {'job_id':str(job['id']),'state':'waiting','reason':'anchored_period_unsettled'}
         if job['state']=='technical_failure' and (job['attempt']>=2 or job['error_code'] not in RETRYABLE):
             return {'job_id':str(job['id']),'state':'technical_failure','reason':'exhausted_or_invalid_evidence'}
-        stopped=threading.Event()
+        stopped=threading.Event();cache_locked=False
         try:
+            # A multi-GB verification can push the simultaneous full-window
+            # audit over its unchanged query deadline. Serialize just packet
+            # I/O on the existing audit/cache fence, retaining every hash and
+            # original freshness/resource gate. A busy fence spends no attempt.
+            cache_locked=await input_lock(guard)
+            if not cache_locked:return await audit_wait(pool,settings,job)
             await health(guard,settings)
             await status(pool,'research_job','checking','Checking the original queued test and its frozen inputs.',
                 {'job_id':str(job['id']),'stage':'input_preflight','trading_authorized':False})
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
-            assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
-            if result:return await publish(pool,guard,settings,job,assignment,result)
+            assignment=None
+            if result:
+                assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+                return await publish(pool,guard,settings,job,assignment,result)
             if job['state']=='running':
                 # Adopt complete original output before consuming the retry.
                 previous=path(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
-                if assignment and assignment['inputs'] and job['run_id'] and all((previous/name).exists() for name in run.OUTPUTS):
+                complete_output=job['run_id'] is not None and all((previous/name).exists() for name in run.OUTPUTS)
+                if complete_output:
+                    assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+                if assignment and assignment['inputs'] and complete_output:
                     spec=job_spec(job)
                     assignment.pop('catalog',None)
                     manifest,_=await verify_packet(pool,guard,settings,job,spec,
@@ -703,6 +735,8 @@ async def work(settings,identity=None,*,scheduled=False):
                     assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
                     return await publish(pool,guard,settings,job,assignment,result)
                 await guard.execute("UPDATE research_run_job SET state='technical_failure',error_code='Interrupted' WHERE id=%s",(job['id'],))
+                if job['run_id']:
+                    await guard.execute("UPDATE research_run SET state='technical_failure',error_type='Interrupted',finished_at=now() WHERE id=%s AND state='running'",(job['run_id'],))
                 if job['attempt']>=2:return {'state':'technical_failure','reason':'attempts_exhausted','job_id':str(job['id'])}
             del assignment
             try:
@@ -742,7 +776,18 @@ async def work(settings,identity=None,*,scheduled=False):
                 await guard.check()
                 assignment=await (await guard.execute('SELECT job_id,dataset_hash,inputs FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
                 reused=await reuse_published(pool,guard,settings,job,assignment,output) if not isinstance(spec,RevalidationSpec) else False
-                if not reused:await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind)
+                if not reused:
+                    async def before_isolation():
+                        nonlocal cache_locked
+                        # Experiment freezing also hashes the complete packet.
+                        # Only the actual numeric kernel releases audit I/O.
+                        await input_unlock(guard);cache_locked=False
+                    await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind,
+                        before_isolation=before_isolation)
+                    # A complete output is adopted on the next call without a
+                    # new attempt if an audit currently owns publication I/O.
+                    cache_locked=await input_lock(guard)
+                    if not cache_locked:return await audit_wait(pool,settings,job)
                 await guard.check();await seal(guard,settings,job,spec,manifest,output)
             # Publication revalidates the durable catalog itself. Release the
             # input manifest before loading that catalog and its own manifest.
@@ -781,3 +826,7 @@ async def work(settings,identity=None,*,scheduled=False):
                         'Original source, catalog and input identity are retained. Sealed output is never recomputed. Error type: '+type(exc).__name__)
                 except Exception:pass
             raise
+        finally:
+            if cache_locked and not guard.connection.closed:
+                try:await input_unlock(guard)
+                except BaseException:await guard.connection.close()

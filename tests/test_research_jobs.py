@@ -67,6 +67,61 @@ def forbidden(*args,**kwargs):raise AssertionError('Recovery must reuse original
 
 
 @pytest.mark.asyncio
+async def test_native_audit_defers_packet_io_without_an_attempt_and_runs_during_compute(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    from peritus.research.job_fence import CAPTURE_CACHE_LOCK
+    async with await psycopg.AsyncConnection.connect(settings.database_dsn,autocommit=True) as probe:
+        await probe.execute('SELECT pg_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,))
+        result=await jobs.work(settings,identity)
+        assert result['state']=='waiting' and result['reason']=='native_capture_audit_active'
+        assert rows(settings)['research_run_job'][0]['attempt']==0
+        await probe.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
+        original=jobs.run.isolated;observed=[]
+        async def isolated(*args,**kwargs):
+            if kwargs.get('kind')=='portfolio_replay':
+                held=(await (await probe.execute('SELECT pg_try_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,))).fetchone())[0]
+                assert held;observed.append(True)
+                await probe.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
+            return await original(*args,**kwargs)
+        monkeypatch.setattr(jobs.run,'isolated',isolated)
+        assert (await jobs.work(settings,identity))['state']=='completed'
+        assert observed==[True] and rows(settings)['research_run_job'][0]['attempt']==1
+
+
+@pytest.mark.asyncio
+async def test_audit_at_publication_preserves_complete_output_and_original_attempt(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    from peritus.research.job_fence import CAPTURE_CACHE_LOCK
+    async with await psycopg.AsyncConnection.connect(settings.database_dsn,autocommit=True) as probe:
+        original=jobs.run.compute
+        async def complete_then_audit(*args,**kwargs):
+            await original(*args,**kwargs)
+            await probe.execute('SELECT pg_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,))
+        monkeypatch.setattr(jobs.run,'compute',complete_then_audit)
+        result=await jobs.work(settings,identity)
+        assert result['reason']=='native_capture_audit_active'
+        before=rows(settings);job=before['research_run_job'][0]
+        assert job['attempt']==1 and job['run_id'] and not before['research_job_result']
+        await probe.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
+        monkeypatch.setattr(jobs.run,'compute',forbidden)
+        assert (await jobs.work(settings,identity))['state']=='completed'
+        assert rows(settings)['research_run_job'][0]['attempt']==1
+
+
+@pytest.mark.asyncio
+async def test_packet_failure_releases_the_shared_audit_fence(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    from peritus.research.job_fence import CAPTURE_CACHE_LOCK
+    async def failure(*args,**kwargs):raise RuntimeError('Labeled preparation failure')
+    monkeypatch.setattr(jobs,'inputs',failure)
+    with pytest.raises(RuntimeError,match='Labeled preparation failure'):await jobs.work(settings,identity)
+    with psycopg.connect(settings.database_dsn,autocommit=True) as probe:
+        assert probe.execute('SELECT pg_try_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,)).fetchone()[0]
+        probe.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
+    assert rows(settings)['research_run_job'][0]['attempt']==1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('period',['development','calibration'])
 @pytest.mark.parametrize('study',[False,True])
 async def test_queued_job_runs_its_original_source_and_publishes_one_anchored_research_only_result(job_settings,monkeypatch,period,study):

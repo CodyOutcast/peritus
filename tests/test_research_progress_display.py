@@ -111,3 +111,38 @@ def test_shared_historical_quality_explains_threshold_without_relabeling_old_res
     assert value['state']=='development_running' and 'count alone does not block' in value['reason']
     p=describe_program(dict(state='validation_data_collecting',validation_ends_at='2026-12-01T00:00:00+00:00',development_unrecovered_gap_count=0))
     assert p['development_qualification_coverage']=='per_packet_quality_check' and 'Financial gates' in p['development_qualification_reason']
+
+
+def test_failed_backup_checks_are_exact_and_separate_from_historical_warnings():
+    codes=['monitor_backup','monitor_unit_backup_service','monitor_unrecovered_gaps','monitor_overdue_verifications']
+    services=[dict(name='collection_monitor',stale=False,details={'checks_failed':codes})]
+    issues=[dict(code=c,summary=c+' original summary',action='Inspect original evidence') for c in codes]
+    value=progress({},dict(enabled=True,blockers=['monitor_not_healthy']),{}, {},[],None,NOW,services=services,issues=issues)
+    assert [c['code'] for c in value['failed_checks']]==codes[:2]
+    assert [c['code'] for c in value['historical_warnings']]==codes[2:]
+    assert '[monitor_backup]' in value['reason'] and '[monitor_unit_backup_service]' in value['reason']
+    assert '[monitor_unrecovered_gaps]' not in value['reason']
+    services[0]['stale']=True
+    value=progress({},dict(enabled=True,blockers=['monitor_not_healthy']),{}, {},[],None,NOW,services=services,issues=issues)
+    assert not value['failed_checks'] and 'unavailable' in value['reason']
+
+
+def test_full_horizon_exclusions_survive_a_ready_frozen_window_and_status_expiry():
+    readiness=dict(development_data_ready=True,stale=False,historical_day_quality=[
+        dict(date='2026-11-20',eligible=False,discovery_gap_seconds=1000.5,unknown_or_unsupported_gaps=0,
+             reasons=['discovery_loss_exceeds_one_percent']),
+        dict(date='2026-11-24',eligible=True,reasons=[])])
+    value=progress(readiness,dict(enabled=True,blockers=[]),{}, {},[],dict(updated_at=NOW),NOW)
+    assert value['day_quality_available'] and len(value['excluded_day_quality'])==1
+    assert value['excluded_day_quality'][0]['discovery_gap_seconds']==1000.5
+    readiness['stale']=True
+    assert not progress(readiness,{}, {},{},[],None,NOW)['day_quality_available']
+
+
+def test_an_empty_compute_queue_does_not_claim_that_planning_has_finished():
+    program=dict(state='validation_data_collecting',validation_days_ready=6,validation_ends_at='2026-11-30T00:00:00+00:00',
+        job_counts=dict(queued=0,running=0,completed=3,technical_failure=0))
+    value=progress(dict(development_data_ready=True,stale=False),dict(enabled=True,blockers=[]),{}, {},[],
+        dict(updated_at=NOW,details={'reason':'no_worthwhile_admissible_opportunity'}),NOW,program_status=program)
+    assert value['state']=='awaiting_experiment_proposal'
+    assert 'Planning may continue' in value['reason'] and 'task has finished' not in value['reason']

@@ -61,7 +61,7 @@ def host_health(settings):
         'systemd':service_health()}
 
 
-def failures(settings,health,services,host,now):
+def failures(settings,health,services,host,now,*,clock_sample=None):
     """Current health is distinct from historical completeness/data acceptance."""
     bad={}
     if health.get('research_running'):
@@ -127,8 +127,15 @@ def failures(settings,health,services,host,now):
         or integrity['state'] not in ('ready','waiting')):
         bad['monitor_collection_integrity']=('warning','Scheduled native integrity checks are missing, stale or failed.',
             'Inspect peritus-integrity.timer and its supervised task. Elapsed capture uptime cannot establish usable audited days.')
-    database_at=datetime.fromisoformat(health['database_at'])
-    if abs((now-database_at).total_seconds())>5 or not host['clock_synchronized'] or health['future_rounds']:
+    if clock_sample is None:
+        clock_bad=abs((now-datetime.fromisoformat(health['database_at'])).total_seconds())>5
+    else:
+        starts,ends,database_at=(datetime.fromisoformat(clock_sample[key]) for key in ('begins_at','ends_at','database_at'))
+        elapsed=(ends-starts).total_seconds()
+        # Bound uncertainty as well as measured skew. A slow/ambiguous probe
+        # cannot certify synchronization; aggregate-query latency is not skew.
+        clock_bad=elapsed<0 or elapsed>5 or abs((database_at-(starts+(ends-starts)/2)).total_seconds())+elapsed/2>5
+    if clock_bad or not host['clock_synchronized'] or health['future_rounds']:
         bad['monitor_clock']=('critical','Collection clock synchronization needs attention.',
             'Restore trusted UTC synchronization; audit affected dates without relabeling existing evidence.')
     if host['disk_free']<settings.policy['collection']['local_disk_floor_bytes']:
@@ -201,7 +208,15 @@ async def inspect(pool,settings,host,now):
         control=await (await conn.execute('SELECT research_running FROM control')).fetchone()
         health['research_running']=control['research_running'] is True
         services={row['name']:row for row in await (await conn.execute("SELECT name,state,updated_at,CASE WHEN name IN ('chain_verifier','discovery_reconciliation') THEN details ELSE '{}'::jsonb END AS details FROM service_status")).fetchall()}
-    bad=failures(settings,health,services,host,now)
+        # now() in collection_health is the transaction start. Compare clocks
+        # with a bounded current-time probe after the aggregate/service reads,
+        # then age heartbeats at their actual observation time.
+        starts=datetime.now(timezone.utc)
+        database_at=(await (await conn.execute('SELECT clock_timestamp() AS at')).fetchone())['at']
+        now=datetime.now(timezone.utc)
+    clock_sample={'begins_at':starts.isoformat(),'ends_at':now.isoformat(),'database_at':database_at.isoformat()}
+    health['clock_observation']=clock_sample
+    bad=failures(settings,health,services,host,now,clock_sample=clock_sample)
     for code,(severity,summary,action) in bad.items():await issue(pool,code,summary,action,severity)
     async with pool.connection() as conn:
         codes=await (await conn.execute('SELECT code FROM issue WHERE code=ANY(%s) AND resolved_at IS NULL',
@@ -240,6 +255,7 @@ async def monitor(settings,*,client=None,host=None):
                     if not lock['locked']:return {'state':'busy'}
                     try:
                         report=await inspect(pool,settings,host or await asyncio.to_thread(host_health,settings),now)
+                        now=datetime.fromisoformat(report['as_of'])
                         report.update(notification_policy='daily_dashboard',alerts_configured=bool(alerts),
                             heartbeat_configured=bool(heartbeat),funded_monitoring_ready=False)
                         if (alerts and heartbeat) or not report['health'].get('execution_protection_required'):

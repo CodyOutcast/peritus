@@ -172,7 +172,10 @@ async def test_compatible_packet_copy_headroom_waits_before_attempt_even_with_al
     old=job_rows(settings)['research_job_assignment'][0]
     size=old['inputs']['rounds.jsonl.gz']['byte_size'];second=await distinct_job(settings)
     actual=jobs.shutil.disk_usage(settings.data_dir)
-    free=settings.policy['collection']['local_disk_floor_bytes']+jobs.PACKET_HEADROOM+2*size
+    # The completed immutable packet is shared by inode on this filesystem.
+    # Even one byte below its actual one-copy allowance must wait; the older
+    # three-copy fallback is no longer the premise of this fixture.
+    free=settings.policy['collection']['local_disk_floor_bytes']+jobs.PACKET_HEADROOM+size-1
     monkeypatch.setattr(jobs.shutil,'disk_usage',lambda _:actual._replace(free=free,used=actual.total-free))
     result=await jobs.work(settings,second)
     assert result['state']=='waiting' and result['reason']=='original_input_copy_headroom_unavailable'

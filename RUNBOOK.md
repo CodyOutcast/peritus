@@ -1,12 +1,116 @@
 # Peritus operations
 
-Updated **26 November 2026**. Product rules/workflow:
+Updated **30 November 2026**. Product rules/workflow:
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
 review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
+
+The current research source is
+`6d071ca4dc3e54796e1bf7096784d527f641c92c134488d6b8b62d3bf4692cd9`,
+approved at revision 179 and enabled through the authenticated control at
+revision 180 on 30 November. When a proposal explicitly selects an older draft
+just retrieved by the task, the graph copies the original mechanism,
+prediction and falsifier into the grounding request. The model supplies the
+evidence and its interpretation. The broker verifies the note, current-task read,
+source and evidence references, horizon and required inputs as before.
+[Verification and rollback](local_work/research-grounding-bind-20261130/handoff.json).
+
+The preceding 30 November research source was
+`fff56d565fbf987c8d23ac23b1768fffc7f04e101842a7d8ba14d4347e29d19a`,
+approved at revision 176 and enabled through the authenticated control at
+revision 177 on 30 November. After reusing an exact backtest, the planner keeps
+up to three original alternate draft IDs and carries a retrieved draft through
+grounding to the experiment proposal. The original evidence and admission gates
+still govern reuse and new trials.
+[Verification and rollback](local_work/research-draft-continuation-20261130/handoff.json).
+
+The preceding 30 November research source was
+`c3aa03d3785b3a0192836f2705917b065e5ab5e56deb03dc1e364c83a7cbb22d`,
+approved at revision 173 and enabled through the authenticated control at
+revision 174 on 30 November. When a related hypothesis card and an independent
+selected draft both need space, the planner shortens its instructions and
+retains both full originals. The saved failed decision now fits at 22,712 bytes
+within the 24,000-byte limit. The repair changes only the graph source file.
+[Verification and rollback](local_work/research-post-card-20261130/handoff.json).
+
+The preceding 29 November research-loop source was
+`45d9d69e29753abe1c8d7d2af4dfb11cf3dd4e382319641e1038eebe6fdc9c72`,
+approved at revision 170 and authenticated enablement 171. The two-file repair
+stores invention memory receipts as typed memberships, like subsequent reads.
+Older full-index receipts use the existing bounded projection with their original
+hash. Fresh reads and original draft/report evidence stay in permanent records;
+an index excerpt never substitutes for a full card or development report.
+The exact stalled checkpoint fits the unchanged 24,000-byte prompt bound and
+132 final affected checks pass. Growing tool context narrows optional older
+comparison metadata to typed IDs/checksums before its unchanged envelope fills;
+the complete current science, costs, creative inputs and jobs stay intact.
+All 129 migrations, the native auditor, financial
+and provider/compute/decision gates are unchanged. Collection was not restarted.
+[Evidence, source snapshot and rollback](local_work/innovation-review-20261129/handoff.json).
+
+The earlier 29 November risk-review maintenance source was
+`b4396ce4d8d0e79a461362a22133d969fee6dc47c0ecad03a326a8370f842ecc`,
+approved at revision 164 and authenticated enablement 165. The native auditor
+and all 128 previous migrations are unchanged; additive migration129 compares
+the original immutable assignment fields directly instead of copying the whole
+catalog into row JSON. Its source/interval/file/write-once guards are preserved.
+The scoped repair streams packet JSON
+without changing canonical bytes, shares the existing audit/cache lock during
+bulk input verification and publication, and releases it for isolated numerical
+compute. A busy audit waits before an attempt; completed output waits for
+publication without another calculation. Existing freshness, resource and attempt
+limits still apply. Do not run heavy restore/regression work alongside live
+research. The [review receipts](local_work/risk-review-20261129/) retain 522
+distinct passing checks, a fresh off-host verified and actually restored backup,
+source approval and exact rollback bytes. Trading remains disabled at zero capital.
+
+Original rejection evidence and a concrete correction path now survive bounded
+planning. A refreshed retrieval receipt or reworded question does not create a
+different experiment. Recorded costs retain their original account units; absent
+costs remain unknown. Manual and queued fourteen-day native development share
+the same source-bound quality receipt for exact result reuse.
+
+Monitor heartbeats are aged at observation time after aggregate/service reads.
+A separate current database-clock probe retains its local observation bounds;
+skew plus measurement uncertainty must remain within the original five seconds.
+A stale heartbeat, genuine skew, slow/ambiguous probe or failed daily projection
+still blocks research. Do not widen these limits to conceal load or latency.
+For a finite operator batch running faster than the ordinary two-minute worker
+timer, wait for the independent audit to refresh after the previous publication
+before starting the next bulk preparation. The retained finite driver does this
+with bounded read-only waits; it installs no new timer or monitor. Back-to-back
+publication/preparation can otherwise deny the audit its turn until freshness
+correctly preempts a calculation.
+
+The following paragraphs retain the earlier 29 November maintenance evidence.
+That source was
+`4347bf1c325290229dd583e693292dd11ab748b82383d034970019579bdeee99`,
+approved at revision 152 and authenticated enablement 153. All 128 migrations and
+the native auditor are unchanged. The [handoff](local_work/smoothness-20261129/handoff.json)
+retains 234 distinct checks, the actual fresh restore, exact rollback and live
+diagnostics. Collection was not restarted. Trading remains disabled at zero capital.
+
+The 28–29 November backup failures occurred before pg_dump: systemd could not
+bind the absent `/tmp/peritus-test.lock`. `/etc/tmpfiles.d/peritus-test-lock.conf`
+now creates that ubuntu-owned lock at boot and exempts it from age cleanup.
+Keep the shared inode; never unlink/recreate a lock while a holder may exist.
+The repaired normal backup service completed and its off-host verified dump
+passed isolated restore with 16 permanent research/evidence tables matching.
+Restore guards now explicitly use UTC, since frozen JSON intervals must compare
+in their canonical timezone even when peritus_test defaults to Shanghai time.
+
+Research diagnostics separate exact operational failures from the retained
+historical/background warnings. The expandable 28-day quality table uses the
+existing SQL quality gate and unioned closed discovery intervals; missing/stale
+diagnostics remain unavailable. Receipt fetching, retained review, exhausted
+attempts and an observed quota pause are distinct. A quiet compute queue does
+not prove that a planning task has finished. Original simulated losses, SQN,
+drawdown and active trade days remain visible alongside evidence limitations.
+
+The following paragraphs retain the dated 26 November baseline.
 
 All **128 additive migrations** are deployed. The 26 November eligible-day
 correction uses source
@@ -69,15 +173,12 @@ unused days are ready. The serial worker seals those seven dates once; financial
 results cannot cause replacement. Bad dates before sealing are skipped, not a
 reason to retire or restart the whole research program. Development continues.
 
-The existing program retains **6–19 November UTC** development. Its append-only
-eligible-day plan recovers unused **21, 22, 24 and 25 November** for OOS; **20 and
-23 November** exceeded the daily discovery-loss limit. At this dated review there
-are **26 quality-eligible days in the latest 28 completed days**, but prior research
-already exposed 22 of them. Thus this program is **4/7 OOS days ready**, not 2/7.
-The remaining three eligible unused days accumulate automatically. **29 November
-after 08:00 Shanghai** is a conditional earliest close, assuming the next three
-days pass all audits/archives. A passing development candidate and all existing
-admission gates are still required; the dashboard reports live status and reasons.
+Read the live dashboard for the program's exact development/OOS intervals,
+eligible unused day count and current blockers. These change as collection and
+auditing progress; a conditional earliest close is not a promised qualification
+date. The original 26 November selection and day counts remain in
+[the dated rollout evidence](local_work/eligible-day-program-20261126/handoff.json)
+and [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 Versioned exact intervals prevent features, labels or open simulated inventory
 crossing skipped dates. Entry buffers apply before every interval end. Retained
@@ -229,7 +330,7 @@ is not a scoped collection/research repair procedure.
 | Optional baseline factor-screen timer | Disabled |
 | Research scheduler/job timers and model/tool brokers | Supervised after deliberate enablement; each admission still needs fresh source/data/health/resources/budget evidence |
 | Signer, executor, funded dashboard delegate | Unprovisioned/off |
-| Control | Reviewed research enabled at revision123; execution disabled, authorized capital 0 |
+| Control | Reviewed source and research revision shown above; execution disabled, authorized capital 0 |
 
 A service success is not data acceptance. Historical discovery gaps and unproved
 receipts remain visible even when current collection works. Missing/stale checks
@@ -443,6 +544,13 @@ acceptance/hydration is in
 
 ## Backup, restore and rollback
 
+Latest scoped source rollback: `/opt/peritus/recovery/smoothness-20261129/rollback.py`.
+`--check` verifies exact original bytes. Actual source rollback requires an
+authenticated research pause and no unfinished graph/jobs; retain all 128
+migrations, source/control events, results, trials and attempts. Renew source
+approval and authenticated enablement after restarting the affected services.
+Keep the durable host lock and its tmpfiles rule when rolling back research source.
+
 Nightly custom PostgreSQL dumps receive catalog/SHA-256 checks and off-host COS
 dump/manifest verification. Actual checksum-verified isolated restores are recorded
 in `backup_restore` and the dated IMPLEMENTATION receipts. A verified dump alone
@@ -457,6 +565,7 @@ original provisioning/verified archives. Start no restored funded services.
 
 | Rollout | Retained exact rollback |
 | --- | --- |
+| 29 November risk review, research I/O scheduling and monitor clock sampling | `/opt/peritus/recovery/risk-review-20261129/rollback.py` (`--check` verifies exact rollback bytes; authenticated pause and inactive original work required; restores seven scoped files to source4347…; renewed source approval/enablement required; preserves all129 migrations, results, trials and attempts; exact original/current SQL guard definitions retained for reviewed forward repair) |
 | 26 November careful audit | `/opt/peritus/recovery/careful-audit-20261126/` and `/opt/peritus/recovery/research-heartbeat-20261126/`: exact `before/` bytes, file manifests and approved source snapshots. Preserve migrations125–126 and every result/trial/attempt. Pause through authenticated control and preserve unfinished original work before any source rollback; renewed approval/enablement is required. |
 | 25 November research clarity | `/opt/peritus/recovery/research-clarity-20261125/rollback.py` (exact five-file rollback; pause and inactive original work required; renewed source approval and authenticated enablement follow; all 120 migrations remain) |
 | 21 November final admission-context compaction | `/opt/peritus/recovery/research-continuation-context-20261121/rollback.py` (exact graph file only; pause/inactive work and source approval required; earlier fixes and all migrations remain) |

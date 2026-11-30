@@ -41,7 +41,8 @@ def json_value(value):
 def book_view(value):
     fields=('account_currency','config_hash','initial_cash_account','ending_cash_account','ending_liquidation_nav_account',
         'modeled_net_pnl_account','maximum_drawdown_bps','maximum_drawdown_fraction','counts','trade_statistics',
-        'costs_account','maximum_held_and_reserved_slots','terminal_stranded_mints')
+        'costs_account','gross_turnover_reference_account','entry_drawdown_latched','token_allocation_bps','normalization',
+        'maximum_held_and_reserved_slots','terminal_stranded_mints')
     return {key:value[key] for key in fields if key in value}
 
 

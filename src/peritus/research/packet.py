@@ -4,25 +4,49 @@ Only a small verified manifest projection crosses back to the supervisor. The
 complete original manifest, proofs and hashes remain untouched on disk.
 """
 from pathlib import Path
+import hashlib
+import json
+import os
 import sys
 
 from peritus.research.files import checksum,write_json
 
 
+def canonical_chunks(value):
+    """Identical canonical JSON bytes without materializing another large copy."""
+    encoder=json.JSONEncoder(sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False)
+    for chunk in encoder.iterencode(value):yield chunk.encode()
+
+
+def packet_digest(value):
+    sha=hashlib.sha256()
+    for chunk in canonical_chunks(value):sha.update(chunk)
+    return sha.hexdigest()
+
+
+def write_manifest(path,value):
+    temporary=path.with_suffix('.tmp')
+    with temporary.open('xb') as stream:
+        for chunk in canonical_chunks(value):stream.write(chunk)
+        stream.write(b'\n');stream.flush();os.fsync(stream.fileno())
+    os.replace(temporary,path)
+
+
 def reuse_plan(input_dir):
     """Compare two immutable catalogs and native dependencies, without bulk I/O."""
-    from peritus.research.jobs import read_json,digest,CATALOG_LIMIT
+    from peritus.research.jobs import read_json,CATALOG_LIMIT
     from peritus.research.source import bundle_hashes
     from peritus.research.evaluate import audit_paths
     root=Path(input_dir);request=read_json(root/'reuse.json');fingerprints=[];proof_hash=None
     for label in ('current','original'):
         meta=request[label];catalog=read_json(root/(label+'-catalog.json'),CATALOG_LIMIT)
-        if (digest(catalog)!=meta['catalog_hash'] or catalog['job_id']!=meta['id']
+        if (packet_digest(catalog)!=meta['catalog_hash'] or catalog['job_id']!=meta['id']
             or catalog['source_hash']!=meta['source_hash'] or catalog['config_hash']!=meta['config_hash']
             or catalog['period']!='development'):raise ValueError('Reuse catalog identity rejected')
         if label=='original':
-            proof_hash=digest([a for row in catalog['records'] for a in [row['raw'],*row['derived']]])
-        fingerprints.append(digest({k:v for k,v in catalog.items() if k not in ('job_id','source_hash','config_hash')}))
+            proof_hash=packet_digest([a for row in catalog['records'] for a in [row['raw'],*row['derived']]])
+        else:intervals=catalog.get('evidence_windows',[])
+        fingerprints.append(packet_digest({k:v for k,v in catalog.items() if k not in ('job_id','source_hash','config_hash')}))
         del catalog
     if fingerprints[0]!=fingerprints[1]:return None
     old=bundle_hashes(root/'original/source.tar.gz',request['original']['source_hash'],root/'runtime')
@@ -32,15 +56,16 @@ def reuse_plan(input_dir):
     if any(old.get(name)!=new.get(name) or name not in old for name in names):return None
     return {'scope_hash':fingerprints[0],'proof_hash':proof_hash,
         'original_job_id':request['original']['id'],'original_dataset_hash':request['original']['dataset_hash'],
-        'original_source_hash':request['original']['source_hash'],'current_source_hash':request['current']['source_hash']}
+        'original_source_hash':request['original']['source_hash'],'current_source_hash':request['current']['source_hash']},intervals
 
 
 def reuse(input_dir,output_dir):
-    from peritus.research.jobs import read_json,verify_input,digest
+    from peritus.research.jobs import read_json,verify_input
     from peritus.research.spec import ReplaySpec,StudySpec
-    root=Path(input_dir);request=read_json(root/'reuse.json');plan=reuse_plan(root)
-    if plan is None:
+    root=Path(input_dir);request=read_json(root/'reuse.json');planned=reuse_plan(root)
+    if planned is None:
         write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'incompatible'});return
+    plan,intervals=planned
     registered=request['original'].get('inputs') is not None
     if request.get('plan_only') and registered:
         write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'compatible','receipt':plan});return
@@ -52,7 +77,7 @@ def reuse(input_dir,output_dir):
         manifest,metadata=verify_input(root/'original',request['original'],spec,
             request['original']['inputs'],request['original']['dataset_hash'])
         if (manifest.get('schema_version')!=2 or manifest.get('scope')!='development_observed_cohort'
-            or digest(manifest['sources'])!=plan['proof_hash']):raise ValueError('Reuse native provenance rejected')
+            or packet_digest(manifest['sources'])!=plan['proof_hash']):raise ValueError('Reuse native provenance rejected')
     except (ValueError,KeyError):
         if registered:raise
         # An unregistered interrupted preparation is only a candidate cache.
@@ -81,13 +106,13 @@ def reuse(input_dir,output_dir):
             or any(hashes.get('src/peritus/research/'+name)!=checksum(Path(__file__).with_name(name))
                 for name in ('historical_quality.py','history_exception.py','calendar.py'))):
             raise ValueError('Packet historical quality policy differs from reviewed source')
-        from peritus.research.jobs import CATALOG_LIMIT
-        catalog=read_json(root/'current-catalog.json',CATALOG_LIMIT)
-        if len(catalog.get('evidence_windows',[]))==1 or quality_version==ELIGIBLE_VERSION:
-            attach(manifest,'development',catalog['evidence_windows'],version=quality_version)
+        # Reuse only the small date vector from the fully verified catalog;
+        # parsing that multi-week catalog again duplicates the manifest in RAM.
+        if len(intervals)==1 or quality_version==ELIGIBLE_VERSION:
+            attach(manifest,'development',intervals,version=quality_version)
     manifest.pop('dataset_hash',None)
-    manifest['dataset_hash']=digest(manifest)
-    write_json(Path(output_dir)/'manifest.json',manifest)
+    manifest['dataset_hash']=packet_digest(manifest)
+    write_manifest(Path(output_dir)/'manifest.json',manifest)
     write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'verified',
         'receipt':plan|{'dataset_hash':manifest['dataset_hash'],'rounds_sha256':manifest['rounds_sha256']}})
 

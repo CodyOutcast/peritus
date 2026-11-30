@@ -26,6 +26,7 @@ from peritus.research.run import check_resources
 from peritus.operations.integrity import auditor_hash
 
 IMMUTABLE_READS=('read_run','read_source','read_memory_evidence','read_hypothesis_card')
+DRAFT_TEXT_FIELDS=('mechanism','prediction','falsifier')
 
 class State(TypedDict,total=False):
     task_id:str
@@ -53,10 +54,23 @@ class State(TypedDict,total=False):
     created_card:dict|None
     completed_reads:list
     resolved_experiments:list
+    working_draft:dict
 
 
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 def logical(state,name):return uuid.uuid5(uuid.UUID(state['task_id']),name)
+
+
+def experiment_request_key(request):
+    """Fresh retrieval IDs do not change a rejected immutable card/test."""
+    normalized=TOOL_REQUEST.validate_json(canonical(request),strict=True).model_dump(mode='json')
+    return digest({key:normalized.get(key) for key in ('hypothesis_card_id','analysis','parameters',
+        'purpose','incremental_prediction','comparison_call_id')})
+
+
+def immutable_read(request):
+    return request.get('action') in IMMUTABLE_READS or (
+        request.get('action')=='read_notes' and bool(request.get('note_id')))
 
 
 def card_memory(recent,note_id):
@@ -126,7 +140,7 @@ def expanded_planning(context):
         result['research_plan']={**plan,**{key:expanded_rows(plan[key])
             for key in ('questions','lessons') if key in plan}}
     generation=context.get('idea_generation')
-    if generation:
+    if generation and isinstance(generation.get('brief'),dict):
         brief=generation['brief'];feasibility=brief.get('experiment_feasibility')
         brief={**brief,'recent_questions':expanded_rows(brief.get('recent_questions',[]))}
         if isinstance(feasibility,dict):
@@ -161,6 +175,18 @@ def compact(value,maximum=8000):
                 'scope':'untrusted_note_inventory_not_full_text',
                 'next_read':'read_notes(note_id=the needed original ID, kind=finding for a retained draft, limit=1). The selected draft is already supplied; do not repeat this inventory.'})
             while notes and len(canonical(result))>maximum:notes.pop()
+    if isinstance(value,dict) and value.get('action')=='tool_rejected':
+        data=value.get('data',{})
+        result.update(action='tool_rejected',data={key:data[key] for key in (
+            'request_hash','experiment_request_key','rejected_action','code','blockers',
+            'required_originals','correction','evidence_accepted') if key in data})
+        if len(canonical(result))>maximum:
+            result['data']['required_originals']=[{key:row[key] for key in ('run_id','report_sha256') if key in row}
+                for row in result['data'].get('required_originals',[])]
+        if len(canonical(result))>maximum:
+            result['data'].pop('correction',None)
+        if len(canonical(result))>maximum:
+            result['data'].pop('required_originals',None)
     return result
 
 
@@ -290,6 +316,7 @@ class Runtime:
                 return {'status':'record','reason':'invented_source_reference','retry_at':None}
             return {'draft_response':batch,'status':'invention_proposed','reason':'independent_drafts','retry_at':None}
         working=state.get('working_card')
+        draft=state.get('working_draft')
         recent=[row for row in state.get('recent',[]) if not (working and row.get('action')=='read_hypothesis_card'
             and row.get('data',{}).get('note_id')==working.get('data',{}).get('note_id'))]
         recent=[row for row in recent if not (row.get('action')=='read_research_memory' and any(
@@ -341,6 +368,7 @@ class Runtime:
             'progress':{'decisions_used':state['step'],'decisions_remaining':spec.MAX_DECISIONS-state['step']},
             'working_card':working,'recent':recent,'completed_job':state.get('job')}
         invention=state.get('invention')
+        grounded_selection=False
         if invention:
             prompt['specification']['program']={'role':'reviewed_capabilities_not_a_strategy_template',
                 'reviewed_primitives':state['context']['program'].get('reviewed_primitives',{})}
@@ -350,13 +378,15 @@ class Runtime:
             # The immutable batch's original selection is never rewritten.
             chosen=next((i for i,d in enumerate(invention['drafts'])
                 if d['note_id']==linked.get('draft_note_id')),chosen)
+            grounded_selection=(chosen is not None and linked.get('draft_note_id')==invention['drafts'][chosen]['note_id']
+                or bool(draft and linked.get('draft_note_id')==draft['note_id']))
             prompt['invention']={'selected_draft':invention['drafts'][chosen] if chosen is not None else None,
                 'unselected_untested':[{'note_id':d['note_id'],'question':d['draft']['question']}
                     for i,d in enumerate(invention['drafts']) if i!=chosen],
                 'selection_reason':invention['selection_reason'],'scope':'untrusted_untested_conjectures'}
             # A related card is counterevidence, not the original invention.
             # Omit the draft only when this card preserves that exact draft.
-            if chosen is not None and linked.get('draft_note_id')==invention['drafts'][chosen]['note_id']:
+            if grounded_selection:
                 prompt['invention'].pop('selected_draft')
             prompt['invention']['retained_unformalized']=state['context'].get('idea_generation',{}).get('unformalized_drafts',[])
             prompt['specification']['objective']=('Ground the original selected causal draft, retrieve counterevidence, '
@@ -379,7 +409,7 @@ class Runtime:
                 'A new grounded card continues to experiment admission in this same allowance. '
                 'Choose the cheapest useful falsification before a multi-configuration stability study; all references count. '
                 'Do not force an experiment or treat a technical failure, missing data or insufficient sample as alpha rejection.')
-            if chosen is not None and linked.get('draft_note_id')==invention['drafts'][chosen]['note_id']:
+            if grounded_selection:
                 prompt['specification']['objective']=(
                     'The full working_card preserves the selected original draft. Propose one faithful cheapest '
                     'discriminating experiment using its current-task memory_call_id and note_id. Keep the original '
@@ -402,6 +432,7 @@ class Runtime:
             'An eligible_next_development_unreserved capacity projection requires ordinary trusted admission; the prior round ledger is unchanged. '
             'Record a limitation and wait when no useful affordable measurement remains.')
         resolved=state.get('resolved_experiments',[])
+        grounded_draft=((working or {}).get('data',{}).get('card',{}).get('hypothesis',{}).get('invention') or {}).get('draft_note_id')
         if resolved:
             prompt['resolved_experiments']=resolved
             prompt['recent']=[row for row in prompt['recent'] if row.get('action')!='reuse_experiment_evidence']
@@ -412,15 +443,45 @@ class Runtime:
                 prompt['working_card']={'action':working['action'],'data':{
                     k:working['data'][k] for k in ('note_id','memory_call_id')}|{
                     'scope':'resolved_card_full_original_retained_in_tool_receipt'}}
+                resolved_drafts={row.get('draft_note_id') for row in resolved}|{grounded_draft}
+                if invention:
+                    # Keep a bounded exact-ID menu even under prompt pressure.
+                    # Older drafts still need their original current-task read.
+                    contents=prompt['invention']
+                    contents.pop('selected_draft',None)
+                    candidates=[{'note_id':row['note_id'],'question':row['draft']['question']}
+                        for row in invention['drafts']]
+                    candidates.extend(contents.pop('retained_unformalized',[]))
+                    alternatives={}
+                    for row in candidates:
+                        if row['note_id'] not in resolved_drafts:
+                            alternatives.setdefault(row['note_id'],row['question'])
+                    contents['unselected_untested']=[
+                        {'note_id':note_id,'question':question} for note_id,question in list(alternatives.items())[:3]]
+                prompt['scoped_notes']=[]
                 prompt['specification']['objective']=(
-                    'The working card calculation already has original evidence in resolved_experiments. '
-                    'Reuse resolved that calculation, not the remaining independent research questions. '
-                    'Within this same decision allowance, consider a materially different retained unselected draft: '
-                    'read_notes(kind=finding,note_id=its original draft ID,limit=1), preserve its full thesis, '
-                    'ground its own card, then propose its faithful affordable experiment. '
-                    'Do not repeat the resolved calculation, rename it, change parameters merely for novelty, '
-                    'rewrite an original thesis, force a test or treat insufficient evidence as rejection. '
-                    'Record a scoped limitation if no useful distinct retained hypothesis fits the remaining allowance.')
+                    'The working card calculation is resolved. Choose a materially different original from '
+                    'invention.unselected_untested. Use its exact note_id with read_notes(kind=finding,limit=1); '
+                    'these IDs name drafts, not task summaries. Ground the unchanged draft, then propose its faithful '
+                    'affordable test. Compare the proposed calculation with recent_development_jobs and resolved_experiments '
+                    'before submitting. Do not repeat or rename a calculation, force a test, or treat insufficient '
+                    'evidence as rejection. Record a limitation if no distinct faithful test fits the remaining decisions.')
+                if draft and draft['note_id'] not in resolved_drafts:
+                    prompt['specification']['objective']=(
+                        'Ground the supplied full working_draft using its exact note_id and explain its material difference. '
+                        'The prior working card is resolved. Preserve the draft and use current-task memory to ground it. '
+                        'Then propose a faithful affordable test distinct from recent_development_jobs and resolved_experiments. '
+                        'Use the listed alternate draft IDs only if this draft has no such test.')
+                elif draft and draft['note_id'] in resolved_drafts:
+                    draft=None
+        if draft and grounded_draft!=draft['note_id']:
+            # Keep the authenticated exact-note reply outside optional recent
+            # compaction. A note ID or a clipped inventory is not its thesis.
+            prompt['working_draft']=draft
+            prompt['specification']['objective']+=(
+                ' Ground the supplied working_draft by exact note_id, without reading it again. The runtime '
+                'takes mechanism, prediction and falsifier from that original note. Preserve its horizon, '
+                'source IDs and input names. Supply your own evidence references, relationship and material difference.')
         prompt['input_contract']={'canonical_names':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls'],
             'calculation_inventory':'Check recent_development_jobs before proposing exact configurations; prior measurements do not ban a mechanism or rank performance.',
             'rule':'Use these exact names only when they describe the actual needed input. Other names require source review; '
@@ -537,7 +598,7 @@ class Runtime:
             # A fresh grounded card can still exceed the envelope by a small
             # amount. Narrow repeated instructions, never its original body,
             # evidence, financial lessons, definitions or counted inventory.
-            if invention and chosen is not None and linked.get('draft_note_id')==invention['drafts'][chosen]['note_id'] and not resolved:
+            if grounded_selection and not resolved:
                 prompt['specification']['objective']=(
                     "Propose the full working_card's cheapest faithful test with current-task memory_call_id/note_id. "
                     'Preserve thesis, inputs, horizon and draft; count every reference/stability book. '
@@ -556,11 +617,44 @@ class Runtime:
                 prompt['specification']['program']={key:value for key,value in program.items() if key!='role'}
             prompt['input_contract']={**prompt['input_contract'],
                 'calculation_inventory':'Check recent_development_jobs for exact prior calculations; measurements do not ban mechanisms or rank performance.',
-                'rule':'Canonical names describe actual inputs; other names need source review. Free text grants no support. Reserves prove no volume, buyers or order flow.'}
+                'rule':'Use real input names; others need source review. Prose grants no support; reserves prove no volume, buyers or order flow.'}
             prompt['memory_receipts']=nested_columns(prompt['memory_receipts'])
             prompt['already_read']=nested_columns(prompt['already_read'])
+            # Store an unchanged read receipt once; its full value remains in
+            # working_card/working_draft, while completed_reads keeps identity.
+            if state.get('working_draft'):
+                prompt['recent']=[r for r in prompt['recent'] if not (r.get('action')=='read_notes'
+                    and any(n.get('note_id')==state['working_draft']['note_id'] for n in r.get('data',{}).get('notes',[])))]
             for key in ('shared_memory','scoped_notes','completed_job'):
                 if prompt[key] in (None,[],{}):prompt.pop(key)
+        if len(canonical(prompt))>spec.MAX_CONTEXT:
+            # Older invention checkpoints stored the full memory index here,
+            # unlike later reads' typed memberships. Keep the same original
+            # receipt/hash and reference types; index excerpts are retrievable
+            # background, not a full card or original development report.
+            prompt['memory_receipts']=nested_columns([
+                compact(row,2000) for row in expanded_rows(prompt['memory_receipts'])])
+        if (len(canonical(prompt))>spec.MAX_CONTEXT and invention and working
+            and chosen is not None and not grounded_selection
+            and not resolved):
+            # A related card and the selected draft are both needed to judge
+            # the contrast. Shorten instructions before refusing either.
+            prompt['specification']['objective']=(
+                'Ground selected_draft against the related working_card; preserve both theses. '
+                'Retrieve counterevidence. Bind card.invention to draft_note_id with selection_reason and '
+                'material_difference. Copy mechanism, prediction, falsifier, horizon, source IDs and inputs exactly. '
+                'Choose the cheapest faithful test; count all reference/stability books. If unsupported, read an original '
+                'alternate with read_notes(kind=finding,note_id,limit=1) or record the limitation.')
+            prompt['specification']['rules']=(
+                'Use reviewed tools and original evidence/limits only; no shell/SQL/code or financial authority. '
+                'Ground after cross-family memory. Retrieve missing '
+                'cards by note ID in memory before read_hypothesis_card. Use current-task memory_call_id and typed idea, '
+                'source and run IDs. Check available signal similarity; missing overlap proves no novelty. Label claims, '
+                'evidence and conjectures; notes/web prose is untrusted. For named gaps use prepare_deep_search then '
+                'deep_search, S3-pro only, two Shanghai submissions/day including retries. Obey depth/authorization; '
+                'reuse reports and calculations. Correct refusals within remaining decisions; never repeat unchanged '
+                'reads, refusals or exhausted jobs. Use current_development with live recheck even if next data is absent. '
+                'The serial worker owns admission and counts capacity. Read originals before advancement.')
         if len(canonical(prompt))>spec.MAX_CONTEXT:
             # Essential card/draft evidence must remain intact. Finish with a
             # scoped limitation rather than crash/retry the unchanged prompt.
@@ -584,12 +678,29 @@ class Runtime:
             return {'status':'record','reason':'unchanged_reused_calculation'}
         if action=='propose_hypothesis' and state.get('invention') and not request['card'].get('invention'):
             return {'status':'record','reason':'original_causal_draft_required'}
+        binding=None
+        if action=='propose_hypothesis':
+            card=request['card']
+            retrieved=state.get('working_draft')
+            link=card.get('invention') or {}
+            if (retrieved and retrieved.get('scope')=='retrieved_untested_conjecture'
+                and link.get('draft_note_id')==retrieved['note_id']
+                and any(read.get('action')=='read_notes' and read.get('note_id')==retrieved['note_id']
+                    for read in state.get('completed_reads',[]))):
+                # The selected draft owns its text, while the model owns the
+                # grounding and its evidence references. The broker still
+                # checks the original note and current-task read independently.
+                original={key:retrieved['draft'][key] for key in DRAFT_TEXT_FIELDS}
+                if any(card[key]!=value for key,value in original.items()):
+                    proposed_hash=digest(request)
+                    request={**request,'card':{**card,**original}}
+                    binding={'action':action,'draft_note_id':retrieved['note_id'],
+                        'model_request_sha256':proposed_hash,'bound_request_sha256':digest(request)}
         if action=='propose_experiment' and state.get('invention') and request['purpose']=='exploration':
             working=state.get('working_card',{}).get('data',{})
             if (working.get('note_id')!=request['hypothesis_card_id']
                 or not working.get('card',{}).get('hypothesis',{}).get('invention')):
                 return {'status':'record','reason':'exploration_requires_original_draft_grounding'}
-        binding=None
         if action in ('read_hypothesis_card','propose_experiment'):
             note_id=request['note_id' if action=='read_hypothesis_card' else 'hypothesis_card_id']
             receipt=card_memory([*state.get('memory_receipts',[]),*state.get('recent',[])],note_id)
@@ -600,6 +711,10 @@ class Runtime:
         if any(row.get('action')=='tool_rejected' and row.get('data',{}).get('request_hash')==digest(request)
             for row in state.get('recent',[])):
             return {'status':'record','reason':'unchanged_tool_policy_rejection'}
+        if action=='propose_experiment' and any(row.get('action')=='tool_rejected'
+            and row.get('data',{}).get('experiment_request_key')==experiment_request_key(request)
+            for row in state.get('recent',[])):
+            return {'status':'record','reason':'unchanged_experiment_evidence_rejection'}
         if action in ('read_research_context','read_review_packet','register_candidate','submit_run'):
             return {'status':'record','reason':'internal_projection_not_a_model_action'}
         if action in ('record_note','read_notes') and request['idea_id']!=state['idea_id']:
@@ -614,7 +729,7 @@ class Runtime:
     async def act(self,state):
         if state['status']=='invention_validated':return await self.retain_drafts(state)
         if state['status']!='validated':return {}
-        if state['request']['action'] in IMMUTABLE_READS and state['request'] in state.get('completed_reads',[]):
+        if immutable_read(state['request']) and state['request'] in state.get('completed_reads',[]):
             return {'reply':{'action':'tool_rejected','data':{'request':state['request'],
                 'request_hash':digest(state['request']),'rejected_action':state['request']['action'],
                 'code':'unchanged_read_already_processed','evidence_accepted':False},
@@ -709,7 +824,8 @@ class Runtime:
             memory=state.get('reply');invention=state['invention']
             return {'step':state['step']+1,'draft_response':None,'deferrals':0,
                 'recent':[compact(memory)] if memory else [],
-                'memory_receipts':[compact(memory)] if memory else [],
+                'memory_receipts':[{'action':'read_research_memory',
+                    'data':memory_membership(memory['data'])}] if memory else [],
                 'status':'continue' if invention['drafts'] else 'record',
                 'reason':'original_drafts_retained' if invention['drafts'] else 'no_coherent_hypothesis'}
         if state['status']=='deferred':
@@ -729,8 +845,11 @@ class Runtime:
         resolved=state.get('resolved_experiments',[])
         if reused:
             evidence=result['data']['existing_evidence'];request=state['request']
+            working=(state.get('working_card') or {}).get('data',{})
+            draft_id=(working.get('card',{}).get('hypothesis',{}).get('invention') or {}).get('draft_note_id')
             resolved=[*resolved,{
                 'hypothesis_card_id':request['hypothesis_card_id'],
+                **({'draft_note_id':draft_id} if draft_id and working.get('note_id')==request['hypothesis_card_id'] else {}),
                 'request_calculation_hash':digest({'analysis':request['analysis'],'parameters':request['parameters']}),
                 **{k:evidence.get(k) for k in ('run_id','calculation_hash','dataset_hash','report_sha256',
                     'configuration','disposition','insufficient_reasons')}}][-spec.MAX_DECISIONS:]
@@ -744,14 +863,39 @@ class Runtime:
         blocked=result['action']=='propose_experiment' and result['data'].get('state')=='blocked_evidence'
         if blocked:
             status='continue'
+            follow_up=result['data'].get('research_plan',{}).get('follow_up_review',{})
             feedback={'action':'tool_rejected','data':{'request':compact(state['request'],2000),
                 'request_hash':digest(state['request']),'rejected_action':'propose_experiment',
-                'code':'blocked_evidence','blockers':result['data']['blockers'],'evidence_accepted':False},
+                'experiment_request_key':experiment_request_key(state['request']),
+                'code':'blocked_evidence','blockers':result['data']['blockers'],
+                'required_originals':[{key:row[key] for key in ('run_id','report_sha256','configuration') if key in row}
+                    for row in follow_up.get('relevant_originals',[])[:3]],
+                'correction':'Retrieve the named original with read_research_memory(query=run_id), then '
+                    'read_memory_evidence. If the immutable card lacks the relevant development_run_ids, '
+                    'propose a new card preserving the original draft and thesis with those retrieved references. '
+                    'Use incremental_prediction to explain the unresolved contrast, not merely untested parameters. '
+                    'A new memory receipt alone does not change this rejection; record a limitation if no faithful correction fits.',
+                'evidence_accepted':False},
                 'trading_authorized':False,'qualification_eligible':False}
             recent=[*recent,feedback][-2:]
         reads=state.get('completed_reads',[])
-        if result['action'] in IMMUTABLE_READS and state.get('request') and state['request'] not in reads:
+        request=state.get('request')
+        # An empty filtered lookup can be corrected; it did not retrieve a note.
+        exact_note=result['action']=='read_notes' and bool(result.get('data',{}).get('notes'))
+        if request and immutable_read(request) and (result['action'] in IMMUTABLE_READS or exact_note) and request not in reads:
             reads=[*reads,state['request']][-spec.MAX_DECISIONS:]
+        draft=None
+        if exact_note and request and request.get('note_id'):
+            for note in result['data']['notes']:
+                if note.get('note_id')!=request['note_id']:continue
+                try:body=json.loads(note['text'])
+                except (KeyError,TypeError,ValueError):continue
+                if not isinstance(body,dict) or body.get('version')!='strategy_draft_v1':continue
+                from peritus.research.ideation import StrategyDraft,core_hash
+                try:original=StrategyDraft.model_validate(body['draft']).model_dump(mode='json')
+                except (KeyError,TypeError,ValueError):continue
+                if core_hash(original)!=body.get('core_hash'):continue
+                draft={'note_id':note['note_id'],'draft':original,'scope':'retrieved_untested_conjecture'}
         created=state.get('created_card')
         if created:
             data=created['data']
@@ -760,6 +904,7 @@ class Runtime:
             reads=[*reads,{'action':'read_hypothesis_card','note_id':data['note_id'],
                 'memory_call_id':data['memory_call_id']}][-spec.MAX_DECISIONS:]
         return {'recent':recent,'memory_receipts':receipts,
+            **({'working_draft':draft} if draft else {}),
             'resolved_experiments':resolved,
             **({'pending_proposal_id':str(uuid.UUID(result['data']['proposal_id']))} if result['action']=='propose_experiment' and not blocked and not reused else {}),
             **({'working_card':compact(created or result,14000)} if created or result['action']=='read_hypothesis_card' else {}),

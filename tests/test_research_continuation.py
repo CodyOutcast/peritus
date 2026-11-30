@@ -63,26 +63,40 @@ async def test_repeating_same_calculation_is_stopped_before_another_tool_call_ev
 
 class AlternateModel(CreativeModel):
     """Read an original alternate, ground it unchanged, then test reversal."""
+    def __init__(self, *, retained_only=False):
+        super().__init__()
+        self.retained_only=retained_only
+
     async def complete(self,identity,messages,**kwargs):
         prompt=json.loads(messages[0]['content'])
+        if self.retained_only and kwargs['contract']=='strategy_drafts':
+            reply=deepcopy(await super().complete(identity,messages,**kwargs))
+            reply['result']['hypotheses']=reply['result']['hypotheses'][:1]
+            return reply
         if kwargs['contract']=='tool_decision' and prompt.get('resolved_experiments'):
             working=prompt.get('working_card',{}).get('data',{})
+            grounded_draft=prompt.get('working_draft')
             if working.get('note_id') in {r['hypothesis_card_id'] for r in prompt['resolved_experiments']}:
-                notes=[n for r in prompt['recent'] if r.get('action')=='read_notes'
-                    for n in r['data'].get('notes',[]) if n.get('text')]
-                if not notes:
-                    chosen=prompt['invention']['unselected_untested'][0]
+                assert 'selected_draft' not in prompt['invention']
+                if 'working_draft' not in prompt:
+                    chosen=next(row for row in prompt['invention']['unselected_untested']
+                        if 'temporary pressure' in row['question'])
+                    assert chosen['note_id'] not in {r.get('draft_note_id') for r in prompt['resolved_experiments']}
                     self.calls.append((identity,prompt,kwargs))
                     return {'status':'completed','result':{'request':{'action':'read_notes','idea_id':next(r['data']['ideas'][0]['idea_id'] for r in prompt['memory_receipts'] if r.get('action')=='read_research_memory' and r['data'].get('ideas')),'kind':'finding',
                         'note_id':chosen['note_id'],'limit':1},'rationale':'Retrieve the full preserved alternate before grounding a distinct thesis.'}}
-                original=json.loads(notes[0]['text'])
                 prompt['working_card']=None
-                prompt['invention']['selected_draft']={'note_id':notes[0]['note_id'],'draft':original['draft']}
+                prompt['invention']['selected_draft']=prompt['working_draft']
                 prompt.pop('resolved_experiments')
             else:
                 assert 'selected_draft' not in prompt['invention'], 'The full alternate card owns its original draft.'
                 prompt.pop('resolved_experiments')
             reply=await super().complete(identity,[{'role':'user','content':canonical(prompt).decode()}],**kwargs)
+            if self.retained_only and grounded_draft and reply['result']['request']['action']=='propose_hypothesis':
+                reply=deepcopy(reply)
+                card=reply['result']['request']['card']
+                for field in graph.DRAFT_TEXT_FIELDS:
+                    card[field]+=' This is an echo of the retained draft.'
             if reply['result']['request']['action']=='propose_experiment':
                 reply=deepcopy(reply);reply['result']['request']['parameters']['feature']='price_reversal'
             return reply
@@ -90,7 +104,8 @@ class AlternateModel(CreativeModel):
 
 
 @pytest.mark.asyncio
-async def test_real_cycle_reuses_then_publishes_distinct_alternate_without_new_task_or_budget(settings,monkeypatch):
+@pytest.mark.parametrize('retained_only',[False,True])
+async def test_real_cycle_reuses_then_publishes_distinct_alternate_without_new_task_or_budget(settings,monkeypatch,retained_only):
     settings=await admitted(settings);monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
     end=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
     await add_native(settings,{'begins_at':end-timedelta(days=14)+timedelta(minutes=1)})
@@ -104,7 +119,7 @@ async def test_real_cycle_reuses_then_publishes_distinct_alternate_without_new_t
             first=await graph.step(settings,tools=client,inference=initial)
             if first['state']=='completed':break
         assert first['state']=='completed'
-        model=AlternateModel();task=None;saw_reuse=False
+        model=AlternateModel(retained_only=retained_only);task=None;saw_reuse=False
         for _ in range(10):
             following=await graph.step(settings,tools=client,inference=model)
             if task is None:task=following['task_id']
@@ -127,6 +142,12 @@ async def test_real_cycle_reuses_then_publishes_distinct_alternate_without_new_t
             assert [(r['feature'],r['attempt'],r['state']) for r in rows]==[
                 ('steady_return_fraction',1,'completed'),('price_reversal',1,'completed')]
             assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==2
+            if retained_only:
+                grounded=(await (await conn.execute("""SELECT request FROM research_tool_call
+                    WHERE graph_task_id=%s AND action='propose_hypothesis' ORDER BY created_at DESC LIMIT 1""",(task,))).fetchone())['request']['card']
+                draft=(await (await conn.execute('SELECT text FROM research_note WHERE id=%s',
+                    (grounded['invention']['draft_note_id'],))).fetchone())['text']
+                assert all(grounded[key]==json.loads(draft)['draft'][key] for key in graph.DRAFT_TEXT_FIELDS)
             context=await __import__('peritus.research.context',fromlist=['research_context']).research_context(conn,settings)
             assert all('top_n' in row and 'components' in row for row in context['backlog']['recent_development_jobs'])
 

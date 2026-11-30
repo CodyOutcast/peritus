@@ -153,7 +153,7 @@ async def snapshot(pool,config=None,identities=None) -> dict:
     research_plan=research_agenda({'data':data_readiness},round_status,plan_facts,reviewed['primitives'])
     stages=lifecycle(batches,finalists,published,data_readiness,research_control['enabled'],now)
     progress=research_progress(data_readiness,research_control,round_status,progress_facts,round_jobs,
-        next((s for s in services if s['name']=='research_job'),None),now,program_status=program_status)
+        next((s for s in services if s['name']=='research_job'),None),now,program_status=program_status,services=services,issues=issues)
     if stages[0]['state'] in ('development','development_ready','waiting_for_data'):
         stages[0].update(state=progress['state'],reason=progress['reason'])
     return {"control": control, 'execution':execution,"services": services, "issues": issues, "counts": counts,

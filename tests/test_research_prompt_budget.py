@@ -21,6 +21,52 @@ class Inference:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('legacy_receipt',[False,True])
+@pytest.mark.parametrize('growth',[0,1024,2048])
+async def test_invention_grounding_survives_full_memory_index_and_lesson_growth(legacy_receipt,growth):
+    """Nov29's real invention stalled before grounding on a 27,485-byte prompt."""
+    state=json.loads((Path(__file__).parent/'fixtures/research_invention_memory_bound.json').read_text())
+    if not legacy_receipt:
+        state['memory_receipts']=[{'action':r['action'],'data':graph.memory_membership(r['data'])}
+            for r in state['memory_receipts']]
+    plan=graph.expanded_planning(state['context'])['research_plan']
+    plan['lessons'][0]['observed_diagnostics']['scope']+='x'*growth
+    state['context']={**state['context'],'research_plan':plan}
+    before=copy.deepcopy(state);model=Inference()
+    result=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert result['reason']=='labelled_no_provider_fixture'
+    assert state==before and len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    assert model.prompt['invention']['selected_draft']==state['invention']['drafts'][state['invention']['selected_index']]
+    assert model.prompt['progress']=={'decisions_used':1,'decisions_remaining':7}
+    receipts=graph.expanded_rows(model.prompt['memory_receipts'])
+    assert [graph.memory_membership(r['data']) for r in receipts]==[
+        graph.memory_membership(r['data']) for r in state['memory_receipts']]
+    for original,projected in zip(state['memory_receipts'],receipts,strict=True):
+        if projected.get('omitted_large_projection'):
+            assert projected['sha256']==graph.digest(original)
+    projected=model.prompt['research_plan']
+    assert projected['plan_hash']==plan['plan_hash']
+    assert graph.expanded_rows(projected['lessons'])==plan['lessons']
+    assert graph.expanded_rows(projected['questions'])==plan['questions']
+    assert graph.expanded_rows(model.prompt['backlog']['recent_development_jobs'])==graph.expanded_rows(
+        state['context']['backlog']['recent_development_jobs'])
+
+
+@pytest.mark.asyncio
+async def test_invention_keeps_fresh_memory_and_typed_memberships_separate():
+    state=json.loads((Path(__file__).parent/'fixtures/research_invention_memory_bound.json').read_text())
+    memory=state['memory_receipts'][0]
+    incoming={'status':'invention_acted','step':0,'reply':memory,'invention':state['invention']}
+    before=copy.deepcopy(incoming)
+    result=await graph.Runtime(None,None,None,None).evaluate(incoming)
+    assert incoming==before and result['step']==1 and result['status']=='continue'
+    assert result['recent']==[memory]  # Fresh excerpts remain available once.
+    assert result['memory_receipts']==[{'action':'read_research_memory',
+        'data':graph.memory_membership(memory['data'])}]
+    assert graph.card_memory(result['memory_receipts'],memory['data']['notes'][1]['note_id'])==memory['data']['memory_call_id']
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('evidence_size',[0,4000])
 async def test_dense_agenda_and_original_draft_fit_without_hiding_failed_jobs_or_changing_plan(evidence_size):
     digests=[{'run_id':str(uuid.uuid4()),'calculation_hash':str(i)*64,'dataset_hash':'d'*64,
@@ -208,3 +254,27 @@ async def test_second_live_grounded_hypothesis_fits_without_changing_evidence_or
     for key in ('questions','lessons'):
         assert graph.expanded_rows(model.prompt['research_plan'][key])==original[key]
     assert graph.expanded_rows(model.prompt['backlog']['recent_development_jobs'])==graph.expanded_rows(state['context']['backlog']['recent_development_jobs'])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('extra_evidence',[0,1024])
+async def test_related_card_and_independent_draft_fit_together(extra_evidence):
+    fixtures=Path(__file__).parent/'fixtures'
+    state=json.loads((fixtures/'research_program_grounded_context.json').read_text())
+    grounding=json.loads((fixtures/'research_invention_memory_bound.json').read_text())
+    state['invention']=grounding['invention']
+    card=state['working_card']['data']['card']
+    if extra_evidence:card['labelled_growth_fixture']='x'*extra_evidence
+    selected=state['invention']['drafts'][state['invention']['selected_index']]
+    assert card['hypothesis']['invention']['draft_note_id']!=selected['note_id']
+    before=copy.deepcopy(state);model=Inference()
+    reply=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert reply['reason']=='labelled_no_provider_fixture' and state==before
+    assert len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    assert model.prompt['working_card']==state['working_card']
+    assert model.prompt['invention']['selected_draft']==selected
+    original=learning.prompt_agenda(graph.expanded_planning(state['context'])['research_plan'],minimal=True)
+    for key in ('questions','lessons'):
+        assert graph.expanded_rows(model.prompt['research_plan'][key])==original[key]
+    assert graph.expanded_rows(model.prompt['backlog']['recent_development_jobs'])==graph.expanded_rows(
+        state['context']['backlog']['recent_development_jobs'])

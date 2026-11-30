@@ -1,5 +1,365 @@
 # Implementation status and verification
 
+## Exact retained-draft grounding — 30 November
+
+The first production run after the draft-continuation repair retrieved an
+older draft. It then paraphrased immutable hypothesis fields in four
+proposals. The broker correctly refused the requests. When a proposal explicitly
+identifies the task's retrieved draft, the graph now copies its mechanism,
+prediction and falsifier from that original. It records both request hashes when
+the copy changes the submitted request. The broker still checks the original
+note, receipt, input declarations, horizon and evidence membership.
+
+All four exact production proposals passed the original-draft and memory
+checks on read-only replay with the fix. All 97 targeted tests passed, including
+the older-draft continuation through a distinct serial backtest after simulated
+paraphrases. Source approval 179 and authenticated enablement 180 followed exact
+source and rollback verification and an off-host verified backup.
+
+The normal scheduler's first task on the repaired source grounded a new
+range-position hypothesis. The serial worker admitted a distinct development
+calculation at 10:46 Shanghai, reserved one trial and started attempt 1.
+At 10:47 the job was running, the research admission checks were clear and
+all 30 recent snapshot minutes were present. The collector did not restart.
+[Deployment and live verification](local_work/research-grounding-bind-20261130/handoff.json).
+
+## Draft continuation after backtest reuse — 30 November
+
+The planner was dropping older draft references under prompt pressure after a
+duplicate calculation. It spent decisions reading a task summary and the
+already-resolved draft. The new prompt keeps up to three original alternate
+draft IDs and their questions, excludes drafts whose calculations were already
+resolved in the task, and emphasizes the full draft once retrieved. When the
+grounded card carries that same draft, the next decision moves to the experiment
+proposal. Original tool receipts and finance, data and trial gates still apply.
+
+The live checkpoint replay fits at 23,221 bytes and exposes three retained
+drafts with four decisions remaining. Reading each original produced a
+22,035–22,079-byte follow-up prompt. All 97 targeted tests passed, including
+serial admission and backtest completion for both same-task and older drafts
+after a duplicate result. Tests used offline inference and the disposable
+database. Source approval 176 and authenticated enablement 177 followed exact
+source and rollback verification and an off-host verified backup. The collector
+recovered from two automatic query-timeout restarts during verification, and
+the post-rollout snapshot check had all 30 recent minutes.
+The first production task retrieved an older draft as intended. Its four
+subsequent grounding proposals changed exact draft fields, so the broker refused
+them and the task reached its decision limit without queuing a backtest.
+[Deployment and test evidence](local_work/research-draft-continuation-20261130/handoff.json).
+
+## Planning with a related hypothesis card — 30 November
+
+The 29 November planner stopped after three decisions and the retrieval of a
+related hypothesis card. Its 25,080-byte prompt carried the complete card, an independent
+draft and the experiment record, along with lengthy grounding instructions.
+The one-file repair shortens those instructions when both originals are needed
+and the existing compaction still exceeds the limit. The original card and
+draft, read identities, measured results, trial inventory and comparison costs
+remain available to the decision.
+
+Read-only replay of the exact saved checkpoint reached a stub at 22,712 bytes.
+With 512 and 1,024 bytes of added card evidence, it reached the stub at 23,253
+and 23,765 bytes. All 123 targeted checks passed with no engineering provider
+requests. The source was approved at revision 173 and enabled by authenticated
+control at revision 174. The rollout verified the fresh off-host backup, retained
+the previously restored backup, and checked the exact rollback bytes. The
+collector PID, native auditor and 130 applied migrations were preserved, as
+were the original planning tasks, jobs, trials and results.
+
+The regular scheduler completed its first task on the repaired source at 09:46
+Shanghai. It read a hypothesis card, completed the next model decision and
+reused an existing backtest through the experiment tool. The original task
+remains terminal with all 22 checkpoints and both drafts retained. At 09:57 the
+research gates were clear and the worker was waiting for an admissible opportunity.
+Historical validation had six of seven eligible days.
+[Deployment evidence and live verification](local_work/research-post-card-20261130/handoff.json).
+
+## Invention-to-learning continuity — 29 November
+
+The current serial research design already separates independent mechanism
+invention from evidence grounding, faithful discrimination, conservative family
+deduplication and counted tests. Original result digests, targeted retrieval and
+nearby-failure review return losses, costs and limitations to the planner. These
+mechanics do not demonstrate a profitable strategy; no extra innovation layer,
+parameter search or higher allowance was added.
+
+The live review found three context-bound conclusions among the latest fifteen
+tasks. The latest task had retained two original drafts, then ended at decision 1
+because a 27,485-byte grounding prompt exceeded the unchanged 24,000-byte limit.
+Its invention branch stored a full memory index as a long-lived receipt, whereas
+later reads already stored only typed memberships. A single-file graph repair
+uses the same small membership contract in both branches and applies the existing
+hash-bound compact projection to older full-index checkpoints. Fresh memory
+excerpts remain separate; original immutable receipts and drafts are not changed.
+The exact checkpoint now reaches a stub decision at 20,575 bytes without provider
+I/O, a new task, an OOS read or a trial. Its old completed conclusion remains.
+
+The final live check also found the fresh scheduler context rejected before
+invention: its 47,910-byte data plus reply metadata exceeded the unchanged
+48,000-byte tool-result bound. The existing optional-background projection had
+stopped before shrinking old comparison indexes enough. A second scoped change
+keeps typed IDs/checksums for those optional indexes while retaining the entire
+current plan, creative inputs, costs, jobs and failure facts. The actual fresh
+context is 46,268 bytes, its admission manifest 31,447 bytes and invention prompt
+12,131 bytes. Grounding it with the retained original draft/receipt uses 20,308
+bytes. All four original transport/admission/prompt bounds remain unchanged.
+
+All **132 final distinct affected checks** pass, including the real checkpoint
+with 0/1,024/2,048 bytes of added lesson context, old/new receipt shapes, original
+draft and financial-fact preservation, wrong-reference refusal, decision limits,
+connected invention/publication/learning/reuse and unchanged-evidence waiting.
+The bounded integration run used 50% CPU, 384 MiB memory and no swap; collection
+kept PID2175694/restart count4. One obsolete synthetic request omitted five required
+fields and failed on the original installed source too; its fixture now uses the
+existing complete typed request. Runtime validation was not weakened.
+
+Installed source `45d9d69e29753abe1c8d7d2af4dfb11cf3dd4e382319641e1038eebe6fdc9c72`
+is approved at revision170 and authenticated enablement171. Only graph.py and
+context.py were
+deployed, preserving the preceding local import cleanup and concurrent dashboard
+work. All 129 migration hashes, the native auditor and ten permanent-table
+counts/hashes match the pre-install baseline. The existing fresh off-host verified,
+actually restored backup was checksum reverified; no heavy restore was repeated.
+Exact rollback bytes and source snapshots are in
+`/opt/peritus/recovery/innovation-review-20261129/`; tests and final live evidence
+are in [the review handoff](local_work/innovation-review-20261129/handoff.json).
+Research is enabled, trading disabled and authorized capital zero. Data and
+engineering gates, original attempts, budgets and historical warnings remain.
+The initial graph-only source was approved/enabled at revisions167/168; its
+receipts and the subsequent context-unavailable turns remain dated evidence.
+At **17:25 Shanghai**, the ordinary scheduler had generated and retained two
+new conjectures. A no-provider replay of that live checkpoint's next grounding
+prompt fit at 23,869 bytes without changing it. Research was enabled with no
+current blockers, the worker heartbeat was fresh, all checked services/timers
+were active, and the last 30 completed minutes had 30 snapshots. The two retained
+historical warnings were overdue verification and unrecovered gaps. This is
+operational evidence; the new conjectures are not profitable-strategy evidence.
+
+## Final checkout cleanup — 29 November
+
+Removed five unused imports from four local Python files and replaced 153 lines
+of superseded README status narratives with links to the dated evidence here.
+RUNBOOK now directs operators to live program readiness instead of repeating the
+old 4/7-day count and 29 November forecast. Original reports and exact before
+bytes remain in [the cleanup receipt directory](local_work/codebase-cleanup-20261129/).
+
+The existing guarded scratch policy removed 16 old bytecode files (178,859
+bytes). Recent, failed, changed and unverified test workspaces remain protected;
+the seven-day policy is unchanged. All 20 focused checks passed in 6.19 seconds
+without a database reset, provider request or heavy restore. Non-import Python
+ASTs are identical. All 129 migrations and the native auditor identity retain
+their exact hashes, as do the installed runtime files. Audit-bound imports were
+left intact to avoid invalidating capture receipts for housekeeping.
+
+This is checkout-only cleanup, not a production source update. Installed source
+remains `b4396ce4d8d0e79a461362a22133d969fee6dc47c0ecad03a326a8370f842ecc`,
+enabled at revision 165; the import cleanup requires the ordinary reviewed source
+rollout before deployment. Collection and research were not restarted. Trading
+remains disabled at zero capital. No historical reader or runtime entry point
+was established as obsolete, so none was removed.
+
+## Research execution and failure feedback — 29 November
+
+Installed source `b4396ce4d8d0e79a461362a22133d969fee6dc47c0ecad03a326a8370f842ecc`
+is approved at revision 164 and authenticated enablement 165. Seven scoped
+files changed; the native auditor, all 128 previous migrations, engine accounting,
+financial gates and resource/provider limits are unchanged. Exact rollback,
+source snapshots and receipts are retained under
+`/opt/peritus/recovery/risk-review-20261129/` and
+[the review directory](local_work/risk-review-20261129/).
+
+The packet writer now streams identical canonical JSON and keeps the verified
+small interval vector instead of retaining another full catalog. A real native
+packet check passed under a 512 MiB/no-swap limit with an identical manifest.
+Bulk packet verification and publication share the existing native audit/cache
+lock; freezing finishes under that lock before numerical compute releases it.
+Busy admission consumes no attempt. Complete output waits for publication and
+is adopted on the same attempt. A real coordinated packet check completed in
+26.47 seconds, the independent audit reported busy while locked, and a fresh
+ready report followed release. Freshness and query deadlines are unchanged.
+Manual and queued native fourteen-day development use the same source-bound
+historical quality receipt, enabling exact reuse without a new calculation.
+
+Planning now retains required original run identities and correction paths after
+rejection. A new retrieval receipt or reworded question cannot repeat the same
+blocked experiment. Amended cards preserve the original draft and thesis.
+Learning/book views expose original recorded costs, turnover and the drawdown
+latch; missing cost evidence stays unknown. Original losses, SQN, trade counts
+and active days remain visible. A real-context dry run retained its original
+full card inside the existing admission/prompt bounds without a model request.
+All **522 distinct relevant checks** passed, including real PostgreSQL lock,
+output-adoption, recovery, exact packet-byte and authority-boundary checks.
+
+A further real input-preparation attempt exposed false monitor clock/future
+heartbeat failures: the monitor compared later database/service observations
+against its earlier start time. A bounded current-clock probe now records both
+local endpoints, checks skew plus uncertainty within the unchanged five seconds,
+and ages heartbeats after retrieval. Delayed-observation, genuine skew, slow probe,
+stale heartbeat and authority regressions pass. The same incident included a
+genuine five-second daily-projection SQL timeout, retained as unavailable. It is
+not reclassified as a false clock check or exempted from admission. No attempt
+was reset; the interrupted original job continues through its existing retry.
+
+The subsequent load check exposed another genuine daily-projection timeout. The
+same query completed in 127.84 ms without packet contention; its timeout remains
+an admission failure. Additive migration129 replaces only the job-assignment
+guard's whole-row JSON conversion with direct comparison of every original
+immutable field. The first input binding remains write-once and all source,
+interval, file and result checks remain. An 8 MiB synthetic SQL comparison used
+19,169,144 rather than 35,419,672 allocated bytes (46% less); this measures that
+operation, not full-host peak memory. The actual 128→129 test preserved all old
+migration hashes and its counted trial, then completed on attempt 1. Field-mutation,
+publication adoption and exhausted-interruption checks passed. Retry preparation
+also avoids loading a large assignment before complete output exists; a terminal
+interrupted run is marked failed under the recovered fence instead of remaining
+labelled running. No financial result or allowance is invented.
+
+The fresh backup `peritus-20261129T060448Z-621f1d153f474463bb7f06d062482fab.dump`
+(304,305,306 bytes; SHA-256
+`782e414ac24ca4c7513283b0f970060f3c978e37332109838f50c2cfed5512b9`)
+is off-host verified and actually restored under the shared lock into
+peritus_test. All original guards passed and 16 permanent table counts/hashes
+matched. Early comparison attempts exposed integrity-query contention before
+numerical computation; their failures and consumed attempts remain permanent.
+One snapshot minute, 05:44 UTC, was missed under overload and remains missing.
+The isolated restore also triggered an automatic collector restart after a
+QueryCanceled error, with no additional missing minute. Neither source
+installation restarted collection. These incidents are retained, not repaired
+by inventing observations or resetting attempts. Heavy restores/regressions
+must remain separate from live research. Trading is disabled at zero capital.
+The later overloaded preparation checks triggered two more automatic collector
+restarts, retained in their journals, without another missing minute. The final
+installation preserved the then-current collector process. The earlier backup
+is schema128; the forward compatibility check for129 is recorded separately.
+The finite batch also started consecutive packet bursts faster than the normal
+two-minute job timer. Its next attempt was preempted when the independent audit
+could not refresh before the unchanged five-minute freshness limit. The finite
+driver now waits, for at most two minutes, for an audit observation newer than the
+previous publication before starting another burst. The interrupted attempt is
+retained; no new production timer, freshness exception or allowance was added.
+The last comparison's first attempt was also preempted by a real discovery
+provider disconnect, 08:05:12–08:05:53 UTC (connection closed, then refused).
+Snapshots continued, the collector reconnected without a restart, and monitoring
+recovered. This was an actual availability stop, not the repaired clock bug.
+The final retry waited for a new independent audit and published normally.
+
+The predeclared experiment used the same 6–19 November UTC development inputs
+and financial kernel: two original losing signals and six new counted
+configurations, eight including reused originals, within the existing ten limit.
+Four new books published. Price-reversal half allocation and longer cooldown
+exhausted their two interrupted attempts; neither has a financial result. No
+trial/attempt was reset, OOS data read or paid engineering request made.
+
+| Development signal/control | Net simulated SOL | SQN | Maximum drawdown | First latch, hours |
+| --- | ---: | ---: | ---: | ---: |
+| Price reversal, original | -3.839560310 | -3.411 | 40.16% | 19.92 |
+| Price reversal, entry cost 1,000→500 bps | -3.839560310 | -3.411 | 40.16% | 19.92 |
+| Rank blend, original | -4.187032868 | -4.513 | 41.88% | 30.68 |
+| Rank blend, allocation 20%→10% | -4.004970266 | -5.720 | 40.08% | 54.60 |
+| Rank blend, entry cost 1,000→500 bps | -4.187032868 | -4.513 | 41.88% | 30.68 |
+| Rank blend, cooldown 30→60 minutes | -4.271348950 | -4.899 | 42.72% | 30.68 |
+
+The account entry latch is distinct from an individual-trade stop loss. Smaller
+allocation produced 355 rather than 192 completed trades across three rather than
+two UTC days; recorded costs rose from 2.682 to 2.834 SOL. It eliminated the three
+operation-limit exit deferrals but still failed the unchanged financial gates.
+Neither tighter entry-cost threshold affected the observed trades. Future
+research should inspect whether a proposed threshold binds before counting a
+new configuration. Longer cooldown reduced costs slightly but worsened net
+results. No risk default or dynamic stop loss was adopted. Two selected losing
+signals and drawdown censoring do not establish a universal optimal policy.
+The original coverage verdicts remain intact; scoped financial-kernel equivalence
+applies only to these verified contiguous inputs. Findings are in permanent note
+`b163a78b-7171-55e4-886d-c6d081e5ce4f` and
+[the comparison](local_work/risk-review-20261129/comparison.json).
+
+## Dashboard layout and readability — 29 November
+
+The live Overview, Research and Account pages now use a compact information
+hierarchy. Research leads with current activity, completed jobs, protected test
+days, qualifications and a conditional next milestone. Full status, original
+warnings, date exclusions and exact evidence remain expandable. The strategy
+library shows eight rows per page, searches all twenty loaded records and uses
+stacked rows on phones. Collection history, queues and cleanup share one drawer;
+account views hide empty chart/trade tools and label unavailable valuations.
+Missing or stale worker evidence clears the new counters, including server-rendered
+pages before JavaScript runs. Registered totals remain distinct from loaded rows,
+completed jobs and counted configurations.
+
+All **95 relevant pytest checks** passed. Browser verification covered nine
+before/nine after cases using retained actual observations, eighteen synthetic
+account cases plus control interactions, and **nine authenticated live cases**
+at 1440, 768 and 390 pixels. Final live pages had no page overflow or JavaScript
+errors. Search, pagination across polling, exact evidence, literal text insertion,
+stale/recovery, chart gaps and original failed/reverted effects were checked.
+Fixture checks establish display mechanics only.
+
+Only ten HTML/CSS/JavaScript files were installed, with two controlled dashboard
+service restarts. Research source identity, source approval 152 and enablement 153,
+all 128 migrations, the collector process, trial history and authority remain
+unchanged. The existing 29 November remotely verified, restore-tested backup was
+retained and its dump SHA-256 verified again. Exact original and intermediate
+dashboard bytes, the guarded rollback helper, manifests and the final installed
+hashes are retained under `/opt/peritus/recovery/dashboard-design-20261129/`.
+The final live health check passed after a transient startup response during the
+second restart; that failed check remains recorded. Trading remains disabled and
+authorized capital zero. [Handoff and verification](local_work/dashboard-design-20261129/handoff.json).
+
+## Backup recovery, research diagnostics and draft continuity — 29 November
+
+Installed source `4347bf1c325290229dd583e693292dd11ab748b82383d034970019579bdeee99`
+is approved at revision 152 and authenticated enablement 153. All 128 migrations,
+the native auditor, original trials/results and collection process are preserved.
+Trading is disabled and authorized capital is zero. The normal timers run
+independently; no systemd unit was failed at the final deployment check.
+
+The 28 and 29 November 10:20 Shanghai backups failed at 226/NAMESPACE before
+starting pg_dump because their required `/tmp/peritus-test.lock` was absent.
+A tmpfiles create/exclusion rule repairs boot and age-cleanup behavior without
+changing service isolation, lock identity, backup limits or research gates.
+The normal service produced `peritus-20261129T035246Z-7c40204cb743448bb55af48ba6f48ecd.dump`
+(292,629,675 bytes), checksum/off-host verified. Its actual peritus_test restore
+passed every original guard, and 16 permanent research/evidence tables matched
+production by count and SHA-256. An initial restore correctly failed a JSON
+interval comparison under the test DB's Shanghai default. Explicit UTC fixes
+canonical serialization; no original evidence or guard was relaxed. Restore
+load briefly caused an integrity-query timeout; the independent audit recovered.
+
+The dashboard now names the current failed monitor checks separately from
+historical/background warnings, displays every ineligible date and its unioned
+closed discovery-gap seconds in the 28-day horizon, separates receipt fetch/review/
+exhaustion/quota states and exposes original modeled candidate metrics. The real
+quality projection examined 28 days in 0.028 seconds under evaluator privileges.
+20, 23 and 27 November had 25,875.491495, 18,280.049059 and 18,242.200218 seconds
+of discovery loss respectively; all exceed the unchanged 864-second daily cap.
+
+Review found no profitable candidate: the latest three lost 3.839560310,
+3.992515632 and4.187032868 simulated SOL from 10 SOL, with negative SQN and
+drawdown above 40%. The latest replay retained its fired entry drawdown latch,
+192 completed trades, two active UTC days and 169.250026446 SOL turnover.
+Recorded fees/friction total 2.681510676 SOL. Its insufficient sample verdict and
+losing economics are separate original facts, not grounds to loosen a gate.
+
+Exact retrieved drafts now survive optional prompt compaction and repeated
+successful exact-note reads stop locally. Once a full grounded card owns the
+same draft, it supplies the single full prompt body. Empty filtered lookups can
+still be corrected, mutable inventories remain refreshable, and original
+eight-decision/24 KB prompt/64 KB checkpoint and trial limits remain. A stale
+partial-context fixture and an 18-byte dense-prompt edge were repaired without
+raising bounds. Fixture expectations now pin restore observation time and the
+existing paused-state/optional-quality-field behavior. All 234 distinct final
+checks passed. Prior failures and setup errors remain recorded, including the
+restore-owned test schema that was disposed of under the shared lock before
+the clean staged run. The optional pytest cache warning did not affect checks.
+
+Live authenticated HTTP and JavaScript DOM checks used actual status data and
+verified the exact dates/seconds, original modeled losses, safe text insertion
+and unavailable diagnostics after expiry. These are HTTP/DOM checks, not a
+desktop/mobile browser visual acceptance. The [handoff](local_work/smoothness-20261129/handoff.json)
+and `/opt/peritus/recovery/smoothness-20261129/` retain exact source, rollback,
+backup/restore, verification and final live receipts. No paid engineering probe,
+new migration, provider quota, attempt reset or funded activation was added.
+
 Last recorded handoff: **26 November 2026**. This is dated evidence, not a live
 health check. [RUNBOOK.md](RUNBOOK.md) owns current inspection/recovery procedures;
 [framework.md](framework.md) owns product rules and

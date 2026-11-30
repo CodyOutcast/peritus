@@ -294,7 +294,7 @@ def test_readiness_ui_uses_stored_evidence_and_cannot_promote_stale_data(client,
         conn.execute("UPDATE service_status SET details=jsonb_set(details,'{auditor_hash}',to_jsonb(repeat('0',64))) WHERE name='collection_integrity'")
     changed=client.get('/api/status').json()
     assert not changed['data_readiness']['development_data_ready']
-    assert changed['lifecycle'][0]['state']=='waiting_for_data'
+    assert changed['lifecycle'][0]['state']=='research_paused'
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute("UPDATE service_status SET details=%s WHERE name='collection_integrity'",(Jsonb(report),))
     with psycopg.connect(settings.database_dsn) as conn:

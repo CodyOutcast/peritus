@@ -87,8 +87,9 @@ def test_diverse_retrieval_fills_capacity_without_lineage_bans_or_winner_ranking
 
 @pytest.mark.asyncio
 async def test_immediate_input_rejection_does_not_wait_for_a_nonexistent_worker_receipt():
+    from test_experiment_proposals import request as experiment_request
     runtime=graph.Runtime(None,None,None,None)
-    request={'action':'propose_experiment','hypothesis_card_id':str(uuid.uuid4())}
+    request=experiment_request(uuid.uuid4(),uuid.uuid4())
     reply={'action':'propose_experiment','data':{'state':'blocked_evidence','proposal_id':str(uuid.uuid4()),
         'blockers':['required_inputs_not_bound_to_reviewed_capture']}}
     result=await runtime.evaluate({'status':'acted','reply':reply,'request':request,'step':3,'recent':[]})

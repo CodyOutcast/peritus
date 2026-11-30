@@ -53,6 +53,21 @@ def bounded_context(value,maximum=47000):
     result['backlog']={**backlog,'variants':backlog.get('variants',[])[:3],
         'batches':backlog.get('batches',[])[:1],'published_runs':backlog.get('published_runs',[])[:3],
         'projection_narrowed':True}
+    if fits(result):return result
+    # Older comparison indexes are optional background, not current science or
+    # retrieval authority. Retain typed pointers before refusing a growing plan;
+    # operational jobs, questions, costs and all creative inputs stay complete.
+    fields={'variants':('variant_id','config_hash'), 'batches':('batch_id',),
+        'published_runs':('run_id','outcome','source_hash','dataset_hash')}
+    result['backlog']={**result['backlog'],**{
+        name:[{k:v for k,v in row.items() if k in keys} for row in result['backlog'][name]]
+        for name,keys in fields.items()},'background_details_omitted':True}
+    if fits(result):return result
+    fields={'development_evidence':('run_id','report_sha256'),
+        'technical_failures':('run_id','state','error_type')}
+    result['shared_memory']={**result['shared_memory'],**{
+        name:[{k:v for k,v in row.items() if k in keys} for row in result['shared_memory'].get(name,[])]
+        for name,keys in fields.items()}}
     return result
 
 

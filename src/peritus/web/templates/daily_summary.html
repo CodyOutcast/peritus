@@ -1,0 +1,69 @@
+{% set daily = data.published.get('daily_activity') %}
+<section id="daily-summary" class="panel" aria-labelledby="daily-summary-title">
+  <div class="panel-heading">
+    <h2 id="daily-summary-title">Daily summary</h2>
+    <p class="summary-period"><strong>Last 24 hours</strong> <span id="daily-summary-period">{{ daily.period_label if daily else '' }}</span></p>
+  </div>
+  <p id="daily-summary-unavailable" class="muted" role="status"{% if daily %} hidden{% endif %}>Daily summary unavailable.</p>
+  <div id="daily-summary-content"{% if not daily %} hidden{% endif %}>
+    <dl class="daily-metrics">
+      {% for key,label,note in [
+        ('configurations_tested','Configurations tested','Unique, including comparisons'),
+        ('backtests_completed','Backtests completed','Finished strategy replays'),
+        ('trial_slots_reserved','Trial slots reserved','Configurations admitted for testing'),
+        ('research_jobs_failed','Research jobs failed','Latest recorded outcome')
+      ] %}
+      <div class="daily-metric">
+        <dt>{{ label }}</dt><dd><strong data-summary-count="{{ key }}">{{ daily.counts[key] if daily else '—' }}</strong><small>{{ note }}</small></dd>
+      </div>
+      {% endfor %}
+    </dl>
+    {# Routine waits and historical evidence limitations stay in Operations. #}
+    {% set routine_codes = ['activity_backlog','capture_capacity','scout_backlog','monitor_overdue_verifications',
+      'monitor_rpc','rpc_allowance','snapshot_allowance','monitor_chain_verifier','monitor_discovery_reconciliation',
+      'discovery_connection','discovery_reconciliation','chain_verification_error','snapshot_capture',
+      'chain_receipts_exhausted','reconciliation_unproved','monitor_unrecovered_gaps'] %}
+    {% set review_issues = [] %}
+    {% for issue in data.issues if not issue.resolved_at and (issue.severity == 'critical' or issue.code not in routine_codes) %}
+      {% set _ = review_issues.append(issue) %}
+    {% endfor %}
+    <section id="daily-review" class="daily-review" aria-labelledby="daily-review-title" data-routine-codes="{{ routine_codes|join(' ') }}">
+      <div class="daily-review-heading">
+        <h3 id="daily-review-title">Needs your attention</h3>
+        <button type="button" class="section-link" id="daily-review-copy" hidden>Copy for Codex</button>
+      </div>
+      <p id="daily-review-status" class="daily-review-note"{% if review_issues %} hidden{% endif %}>No open issues need operator review.</p>
+      <details id="daily-review-details"{% if not review_issues %} hidden{% endif %}>
+        <summary id="daily-review-toggle">View {{ review_issues|length }} open {{ 'issue' if review_issues|length == 1 else 'issues' }}</summary>
+        <ul id="daily-review-list" class="daily-summary-events">
+          {% for issue in review_issues %}
+            <li><div><strong>{{ issue.summary }}</strong><small>{{ issue.action }}</small></div>
+              <span class="badge" data-tone="{{ 'danger' if issue.severity=='critical' else 'warning' }}">{{ issue.severity }}</span></li>
+          {% endfor %}
+        </ul>
+      </details>
+      <p id="daily-review-feedback" class="daily-review-note" role="status" hidden></p>
+      <textarea id="daily-review-text" aria-label="Issue handoff for Codex" rows="6" readonly hidden></textarea>
+    </section>
+    <div class="daily-summary-sections">
+      {% for key,label,empty in [('research','Recent research activity','No research activity recorded in this window.'),('operations','Operations','No archive or backup completions recorded in this window.')] %}
+      <div>
+        <h3>{{ label }}</h3>
+        {% set entries = daily[key] if daily else [] %}
+        <p class="empty" id="daily-summary-{{ key }}-empty"{% if entries %} hidden{% endif %}>{{ empty }}</p>
+        <ul class="daily-summary-events" id="daily-summary-{{ key }}"{% if not entries %} hidden{% endif %}>
+          {% for event in entries %}
+          <li>
+            <div>
+              {% if event.run_id %}<a class="quiet-link" href="/research/{{ event.run_id }}">{{ event.label }}</a>{% else %}<span>{{ event.label }}</span>{% endif %}
+              {% if event.detail %}<small>{{ event.detail }}</small>{% endif %}
+            </div>
+            <time datetime="{{ event.at }}">{{ event.time_label }}</time>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>

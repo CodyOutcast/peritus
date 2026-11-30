@@ -56,6 +56,9 @@ if [[ $peritus_dump_has_public == no ]]; then
 fi
 runuser -u postgres -- pg_restore --exit-on-error --no-owner --no-privileges --dbname=peritus_test "$peritus_dump"
 runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d peritus_test <<'SQL'
+-- Frozen JSON intervals use UTC. Database/session defaults may differ after
+-- restore; compare the original instants in their canonical timezone.
+SET TIME ZONE 'UTC';
 DO $$
 BEGIN
   IF (SELECT count(*) FROM schema_migration) < 1 THEN

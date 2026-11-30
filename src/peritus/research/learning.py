@@ -44,6 +44,9 @@ def diagnostics(value):
         fraction=metrics.get('maximum_drawdown_fraction') or {}
         loss=finite(fraction.get('loss_units'));peak=finite(fraction.get('peak_units'))
         large_drawdown=loss*5>=peak*2 if loss is not None and peak is not None and peak>0 and loss>=0 else None
+        costs=metrics.get('costs_account') or {}
+        known_costs=[finite(amount) for amount in costs.values()]
+        total_costs=sum(known_costs,Decimal(0)) if known_costs and all(amount is not None for amount in known_costs) else None
         books[role]={
             'variant_id':book.get('variant_id'),'config_hash':book.get('config_hash'),
             'account_currency':metrics.get('account_currency'),
@@ -54,6 +57,8 @@ def diagnostics(value):
             'maximum_drawdown_fraction':fraction,
             'negative_observed_pnl':pnl<0 if pnl is not None else None,
             'negative_observed_sqn':sqn<0 if sqn is not None else None,
+            'recorded_costs_account':costs,
+            'recorded_cost_total_account':str(total_costs) if total_costs is not None else None,
             'drawdown_at_least_40_percent':large_drawdown}
     return {'books':books,'scope':'Original tested books and dataset only; modeled results, no mechanism verdict or qualification.'}
 

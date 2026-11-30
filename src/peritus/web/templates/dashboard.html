@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Peritus · {{ page|capitalize }}</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261118">
-  <script src="/static/workspace.js?v=20261118" defer></script><script src="/static/app.js?v=20261118" defer></script>
-  <script src="/static/daily.js?v=20261118" defer></script><script src="/static/execution_controls.js?v=20261118" defer></script>
+  <link rel="stylesheet" href="/static/app.css?v=20261130-3">
+  <script src="/static/workspace.js?v=20261129" defer></script><script src="/static/app.js?v=20261130-2" defer></script>
+  <script src="/static/daily.js?v=20261129" defer></script><script src="/static/execution_controls.js?v=20261129" defer></script>
 </head>
 <body data-page="{{ page }}">
 <a class="skip-link" href="#workspace">Skip to content</a>
@@ -17,7 +17,7 @@
     {% endfor %}
   </nav>
   <div class="sidebar-bottom"><span class="network-label">Solana · SOL accounting</span>
-    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out →</button></form>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out</button></form>
   </div>
 </aside>
 <main class="workspace" id="workspace" tabindex="-1">
@@ -27,8 +27,8 @@
   <div id="refresh-notice" class="refresh-notice" role="status" hidden>Connection unavailable. Values below are retained observations; management actions are paused.</div>
   <section class="heading"><div>
     <h1>{{ {'overview':'Overview','research':'Research','performance':'Account'}[page] }}</h1>
-    <p class="muted">{{ {'overview':'Collection health and what needs your attention.','research':'Follow progress. Compare strategies. Inspect evidence.','performance':'Recorded balances, performance and wallet activity.'}[page] }}</p>
-    </div><a class="section-link" href="{{ '#collection-daily-details' if page=='overview' else '#research-settings' if page=='research' else '#account-controls' }}">{{ 'Collection history' if page=='overview' else 'Research controls' if page=='research' else 'Manage account' }} <span aria-hidden="true">→</span></a>
+    <p class="muted">{{ {'overview':'Collection, research and account at a glance.','research':'Progress, test results and strategy evidence.','performance':'Recorded SOL balances and wallet activity.'}[page] }}</p>
+    </div><a class="section-link" href="{{ '#collection-daily-details' if page=='overview' else '#research-settings' if page=='research' else '#account-controls' }}">{{ 'Collection history' if page=='overview' else 'Research controls' if page=='research' else 'Manage account' }}</a>
   </section>
   <div class="mode-strip" aria-label="Operating authority"><span id="execution-mode-label" class="badge" data-tone="{{ 'neutral' if data.control.execution_mode=='disabled' else 'info' }}">Execution {{ data.control.execution_mode|replace('_',' ') }}</span>
     <span>Research <strong id="mode-research">{{ 'enabled' if data.research_control.enabled else 'paused' }}</strong></span>
@@ -36,6 +36,7 @@
     <details class="mode-details"><summary>Authority details</summary><p id="execution-capital-label">Authorized capital: {{ data.control.authorized_capital }} lamports. Current release, wallet and risk gates remain required.</p></details>
   </div>
   {% if page=='overview' %}
+    {% include 'daily_summary.html' %}
     {% include 'collection_daily.html' %}
     {% include 'overview_workspace.html' %}
     <details class="panel overview-details"><summary>Service health &amp; collection evidence</summary>{% include 'operations_details.html' %}</details>

@@ -62,10 +62,22 @@ def describe_program(value):
     return result
 
 
-def progress(readiness, control, allowance, facts, jobs, worker, now, *, program_status=None):
+def progress(readiness, control, allowance, facts, jobs, worker, now, *, program_status=None, services=(), issues=()):
     result = dict(facts, state='waiting_for_opportunity', reason='Waiting for a distinct, admissible research question.',
                   new_days=None, required_new_days=7, earliest_next_round=None,
                   excluded_dates={}, trading_authorized=False)
+    monitor=next((s for s in services if s['name']=='collection_monitor'),None)
+    result['failed_checks']=[]
+    result['historical_warnings']=[]
+    codes=monitor.get('details',{}).get('checks_failed') if monitor else None
+    if monitor and not monitor.get('stale',True) and isinstance(codes,list) and all(isinstance(c,str) for c in codes):
+        for code in codes:
+            issue=next((i for i in issues if i['code']==code),{})
+            check=dict(code=code,summary=issue.get('summary',code.replace('_',' ')),action=issue.get('action','Inspect the latest supervised check.'))
+            result['historical_warnings' if code in ('monitor_unrecovered_gaps','monitor_overdue_verifications') else 'failed_checks'].append(check)
+    result['excluded_day_quality']=[dict(day,reasons_display=[EXCLUSIONS.get(r,r.replace('_',' ')) for r in day['reasons']])
+        for day in readiness.get('historical_day_quality',[]) if not day['eligible']]
+    result['day_quality_available']=bool(readiness.get('historical_day_quality')) and not readiness.get('stale',True)
     counts = {state: sum(j.get('job_state') == state for j in jobs)
               for state in ('queued', 'running', 'completed', 'technical_failure')}
     if program_status:counts=program_status['job_counts']
@@ -99,6 +111,9 @@ def progress(readiness, control, allowance, facts, jobs, worker, now, *, program
         result.update(state='research_paused', reason='Research is paused. Collection continues; reviewed enablement is required.')
     elif control.get('blockers'):
         result.update(state='research_blocked', reason='Research is blocked: '+', '.join(control['blockers']).replace('_', ' ')+'.')
+        if 'monitor_not_healthy' in control['blockers']:
+            result['reason']+=(' Failed current checks: '+'; '.join(c['summary']+' ['+c['code']+']' for c in result['failed_checks'])+'.'
+                if result['failed_checks'] else ' Detailed current monitor checks are unavailable; inspect supervision.')
     elif not ready:
         result.update(state='research_status_unavailable', reason='Fresh audited development data is unavailable. No restart date can be confirmed.')
     elif not worker_fresh:
@@ -130,6 +145,10 @@ def progress(readiness, control, allowance, facts, jobs, worker, now, *, program
             reason+=PROGRAM_EXPLANATIONS.get(program_status['state'],'Current program status needs review.')+' '
         reason+='The out-of-sample block is withheld from optimization. A passing frozen candidate then needs three future live quote-shadow days.'
         result.update(state='continuous_exploration',reason=reason,new_days=None,earliest_next_round=None)
+        if worker.get('details',{}).get('reason')=='no_worthwhile_admissible_opportunity':
+            result.update(state='awaiting_experiment_proposal',reason=(
+                'No distinct admissible experiment is queued. Planning may continue within its existing task allowance; '
+                'already processed, unchanged evidence waits without further model calls. '+reason))
     elif exhausted:
         if next_window and next_window['advances_round']:
             result.update(state='next_round_awaiting_admission', reason='A newer development window is available. The enabled scheduler will check source, data, resources and distinct proposals before reserving another round.')

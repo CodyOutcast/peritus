@@ -6,7 +6,10 @@ replay result and accepted-date decision. Research source approval separately
 binds this orchestration code before any future research enablement.
 """
 import asyncio
+from datetime import datetime, timedelta, timezone
 import time
+
+from psycopg.types.json import Jsonb
 
 from peritus.data.solana import Decoder
 from peritus.db import make_pool
@@ -49,6 +52,34 @@ async def records(conn,version):
         ORDER BY s.due_at LIMIT %s''',(version,integrity.BATCH))).fetchall()
 
 
+async def day_quality(conn, report):
+    """Display all 28 days using the existing SQL quality gate; grant no admission."""
+    end=datetime.fromisoformat(report['as_of']).astimezone(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
+    rows=await (await conn.execute('''SELECT day::date::text AS date,
+        research_program_day_valid(day::date,%s) AS eligible,
+        coalesce((SELECT sum(extract(epoch FROM upper(r)-lower(r))) FROM (
+          SELECT unnest(range_agg(tstzrange(greatest(g.started_at,day),least(g.ended_at,day+interval '1 day'),'[)'))) r
+          FROM coverage_gap g WHERE g.recovered_at IS NULL AND g.source='pumpportal' AND g.pool IS NULL
+            AND g.ended_at>=g.started_at AND g.started_at<day+interval '1 day' AND g.ended_at>day) unioned),0) AS discovery_gap_seconds,
+        (SELECT count(*) FROM coverage_gap g WHERE g.recovered_at IS NULL
+          AND g.started_at<day+interval '1 day' AND coalesce(g.ended_at,day+interval '1 day')>day
+          AND (g.source<>'pumpportal' OR g.pool IS NOT NULL OR g.ended_at IS NULL OR g.ended_at<g.started_at)) AS unknown_or_unsupported_gaps
+        FROM generate_series(%s::timestamptz,%s::timestamptz,interval '1 day') day ORDER BY day''',
+        (Jsonb(report),end-timedelta(days=28),end-timedelta(days=1)))).fetchall()
+    days={d['date']:d for d in report['days']}
+    result=[]
+    for row in rows:
+        value=dict(row);value['discovery_gap_seconds']=float(value['discovery_gap_seconds'])
+        reasons=set(days.get(value['date'],{}).get('development_blockers',['missing_rounds']))-{
+            'unrecovered_coverage_gap','reserved_untouched_period'}
+        if value['unknown_or_unsupported_gaps']:reasons.add('unsupported_or_open_gap')
+        if value['discovery_gap_seconds']>864:reasons.add('discovery_loss_exceeds_one_percent')
+        if not value['eligible'] and not reasons:reasons.add('native_snapshot_or_archive_incomplete')
+        value['reasons']=sorted(reasons) if not value['eligible'] else []
+        result.append(value)
+    return result
+
+
 async def inspect(settings):
     version=integrity.auditor_hash(settings.config_file.parent.parent)
     checked=0;deadline=time.monotonic()+integrity.SECONDS
@@ -74,6 +105,7 @@ async def inspect(settings):
                             'observations','selected_observations','invalid_selected','unreviewed_selected','missing_mark'))))
                     checked+=1
                 report=await read(pool,integrity.readiness,version)
+                report['historical_day_quality']=await read(pool,day_quality,report)
                 from peritus.research.history_exception import project
                 report=await read(pool,project,settings.config_file.parent,report)
                 from peritus.research.program import project as program_project

@@ -1,5 +1,6 @@
 """Actual accumulated-result overflow, with no provider or market computation."""
 import copy,json
+import pytest
 from pathlib import Path
 from datetime import datetime,timezone
 from peritus.research.context import bounded_context
@@ -48,6 +49,27 @@ def test_small_context_is_unchanged():
     assert bounded_context(value) is value
 
 
+@pytest.mark.parametrize('growth',[0,1024,2048])
+def test_growing_live_context_keeps_science_and_typed_background_within_tool_envelope(growth):
+    original=json.loads((Path(__file__).parent/'fixtures/research_context_memory_growth.json').read_text())
+    original['research_plan']['lessons'][0]['observed_diagnostics']['scope']+='x'*growth
+    before=copy.deepcopy(original);value=bounded_context(original)
+    assert original==before
+    assert_essential(original,value)
+    assert len(canonical(value))<=47000
+    for name,key in (('variants','variant_id'),('batches','batch_id'),('published_runs','run_id')):
+        assert [r[key] for r in value['backlog'][name]]==[r[key] for r in original['backlog'][name]]
+    for name in ('development_evidence','technical_failures'):
+        assert [r['run_id'] for r in value['shared_memory'][name]]==[
+            r['run_id'] for r in original['shared_memory'][name]]
+    if growth:
+        assert [(r['run_id'],r['report_sha256']) for r in value['shared_memory']['development_evidence']]==[
+            (r['run_id'],r['report_sha256']) for r in original['shared_memory']['development_evidence']]
+        assert [r.get('error_type') for r in value['shared_memory']['technical_failures']]==[
+            r.get('error_type') for r in original['shared_memory']['technical_failures']]
+    assert value['backlog']['background_details_omitted']
+
+
 def program_context():
     return json.loads((Path(__file__).parent/'fixtures/research_program_context.json').read_text())['context']
 
@@ -76,8 +98,6 @@ def test_sealed_program_manifest_fits_with_all_calculations_costs_and_original_r
         if key!='data_projection_ref':assert value==original['backlog']['admissible_next_development'][key]
     assert manifest['maximum_decisions']==8 and manifest['trading_authorized'] is False
 
-
-import pytest
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('step',[0,1])
