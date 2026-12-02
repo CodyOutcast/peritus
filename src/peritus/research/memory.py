@@ -17,7 +17,7 @@ SCOPE='untrusted_hypothesis_card'
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 
 
-async def retrieve(conn,query,limit,*,note_id=None):
+async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None):
     # A planner can recover the exact original named by a scoped lesson even
     # after newer unrelated results have filled the bounded recent menu.
     try:target_run=uuid.UUID(query.strip())
@@ -72,6 +72,12 @@ async def retrieve(conn,query,limit,*,note_id=None):
       FROM research_source_reference WHERE title ILIKE ANY(%s) OR claim ILIKE ANY(%s) OR excerpt ILIKE ANY(%s)
       ORDER BY retrieved_at DESC,id LIMIT %s''',(patterns,patterns,patterns,candidates))).fetchall()
     sources=diverse(sources,limit,source_group)
+    if not ideas and draft_baseline is not None:
+        baseline=await (await conn.execute('''SELECT id AS idea_id,title,feature_family,universe,mechanism_key,
+            left(mechanism,600) AS mechanism,left(falsifier,400) AS falsifier,created_at
+            FROM alpha_idea WHERE id=%s''',(draft_baseline,))).fetchone()
+        if baseline:
+            ideas=[{**baseline,'retrieval_role':'registry_baseline_when_no_query_match'}]
     return {'query':query,'ideas':ideas,'notes':notes,'development_evidence':runs,'technical_failures':failures,'sources':sources,
         'scope':'shared_untrusted_research_memory','notes_and_sources_are_claims':True,
         'technical_failure_is_not_a_predictiveness_verdict':True,'private_periods_disclosed':False,'experiment_admission':False,

@@ -226,6 +226,26 @@ async def test_live_program_grounded_card_and_nested_financial_lessons_fit_lossl
     assert len(original['lessons'])==3
 
 
+@pytest.mark.asyncio
+async def test_grounded_alternate_fits_beside_the_earlier_reused_result():
+    state=json.loads((Path(__file__).parent/'fixtures/research_program_grounded_context.json').read_text())
+    state['step']=6
+    state['working_card']['data']['card']['labelled_growth_fixture']='x'*1350
+    state['resolved_experiments']=[{'hypothesis_card_id':str(uuid.uuid4()),'run_id':str(uuid.uuid4()),
+        'request_calculation_hash':'a'*64,'dataset_hash':'b'*64,'report_sha256':'c'*64,
+        'configuration':{'feature':'momentum','top_n':3,'lookback_minutes':60,'horizon_minutes':15},
+        'disposition':'insufficient_evidence','insufficient_reasons':['incomplete_coverage']}]
+    before=copy.deepcopy(state);model=Inference()
+    answer=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert answer['reason']=='labelled_no_provider_fixture' and state==before
+    assert len(canonical(model.prompt))<=graph_spec.MAX_CONTEXT==24000
+    assert model.prompt['progress']=={'decisions_used':6,'decisions_remaining':2}
+    for key in ('working_card','resolved_experiments'):
+        assert model.prompt[key]==state[key]
+    assert graph.expanded_rows(model.prompt['backlog']['recent_development_jobs'])==graph.expanded_rows(
+        state['context']['backlog']['recent_development_jobs'])
+
+
 @pytest.mark.parametrize('rows',[
     [],[{'a':1}],[{'a':1},{'b':2}],['scalar',{}],
     [{'id':str(i),'book':{'currency':'SOL','net':i,'scope':'Original scoped facts '*10},'missing':None} for i in range(4)]

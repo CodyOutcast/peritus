@@ -12,6 +12,8 @@ Group=peritus_data
 WorkingDirectory=/opt/peritus/app
 EnvironmentFile=/etc/peritus/evaluate.env
 Environment=PYTHONDONTWRITEBYTECODE=1 POLARS_MAX_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+# The monitor's last healthy sample can predate an automatic collector restart.
+ExecCondition=/usr/bin/systemctl is-active --quiet peritus-collector.service
 ExecStart=/opt/peritus/app/.venv/bin/peritus research-job
 # Private job/request roots are 0700; published/transport directories inherit
 # their reviewed setgid group without a forbidden setgid chmod.

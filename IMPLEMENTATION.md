@@ -1,5 +1,146 @@
 # Implementation status and verification
 
+## Publication of sealed development output — 2 December
+
+The downside-resilience versus low-volatility replay sealed its report at
+18:52 Shanghai on attempt two. It recorded exploratory evidence with modeled
+net −4.006698341 SOL, SQN −3.4949, and approximately 40.10% maximum drawdown.
+Its numeric gates failed and its active trade-day sample was insufficient.
+
+Publication rereads the original packet for checksum verification and staging.
+The repair lets native audits refresh throughout those reads while retaining the
+research lock and original file, catalog and report checks. The exact sealed job
+is named in the reviewed recovery file. Its original planner checkpoint closed
+on its own source during the rollout. All 71 focused checks passed, including
+publication recovery without a further attempt. An off-host verified backup
+includes the sealed report. Exact source approval 202 and authenticated
+enablement 203 followed the scoped repair and rollback verification.
+The normal worker published the same report at 19:08 Shanghai with seven
+artifact records and two counted attempts. The published report checksum
+matched the sealed output. Integrity refreshed during publication and all 60
+recent snapshot minutes were present afterward. Authenticated dashboard routes
+passed. Historical validation has seven eligible days and awaits a passing
+development candidate.
+[Deployment and publication evidence](local_work/research-publish-audit-20261202/handoff.json).
+
+## Frozen job recovery and observer deadlines — 2 December
+
+The trend-acceleration replay verified its original input while native audit
+continued during the first attempt. A database lock probe timed out during
+replay. The original retry then held the audit lock while verifying its own
+already frozen packet, and integrity freshness expired. Both attempts and
+the verified input stay recorded.
+
+The worker now releases the native audit lock once it has either selected a
+compatible reused packet or staged its own packet for verification. The
+research singleton still prevents eviction, and final sealing reacquires the
+native audit lock. The independent ownership probe allows the five seconds its
+connection already permits for the query. Loss of lock or unavailable answers
+still stop the worker. The host's verified runtime limits of 24 MB/s and 900
+read operations/s are now persistent.
+
+All 71 focused tests passed, including concurrent audit access with the research
+lock still held, and a delayed probe that must positively verify ownership.
+Reviewed source approval 197 and authenticated enablement 198 followed the
+verified backup and exact rollback checks. The collector process and the native
+auditor remained in place. [Deployment and live verification](local_work/research-resume-audit-20261202/handoff.json).
+
+## Initial draft comparison retrieval — 2 December
+
+One draft's initial memory search returned notes but no comparison ideas.
+The planner repeatedly cited IDs outside its receipt and exhausted eight
+decisions. The broker now supplies the task's registered baseline as a labeled
+fallback only in the first draft memory receipt when the query returns no ideas.
+The exact production lookup returned the registered comparison in a read-only
+replay and kept the other returned evidence. All 122 checks passed. The installed
+source was approved at revision 194 and authenticated enablement recorded at 195.
+[Deployment, lookup evidence and rollback](local_work/research-draft-memory-20261202/handoff.json).
+
+## Dense planner prompts after additional retrieval — 2 December
+
+A later task filled its prompt after retrieving related evidence and receiving
+a typed-reference refusal. The next decision was 25,535 bytes. The fallback
+projection retains the exact card, selected draft, refusal, typed memberships,
+lessons, questions and recent calculations. It reduces optional sample profiles
+to their input lists and a hash. Both exact production replays fit at 23,703
+and 22,974 bytes under the 24,000-byte limit. All 132 focused checks passed.
+Research source approval 191 and authenticated enablement 192 preserved the
+native auditor and 130 migrations.
+[Verification and rollback](local_work/research-prompt-fallback-20261202/handoff.json).
+
+## Grounded alternate after evidence reuse — 2 December
+
+The first task on the packet-audit source reused an existing calculation,
+retrieved a distinct original draft and grounded it. The resulting sixth
+decision prompt reached 24,600 bytes and the graph recorded a limitation.
+The scoped repair shortens repeated instructions at this stage. A replay of
+the original checkpoint reached stub inference at 22,974 bytes with the full
+alternate card, reused result, trial inventory and two remaining decisions.
+All 132 focused checks passed. Exact source approval 188 and authenticated
+enablement 189 preserved the prior native auditor and all 130 migrations.
+[Verification and rollback](local_work/research-grounded-prompt-20261202/handoff.json).
+
+## Native audit during frozen packet reuse — 2 December
+
+The low-volatility and path-persistence jobs lost supervision before their
+inputs were recorded. During long packet preparation, native audit turns
+reported the cache lock busy until the original audit freshness deadline passed.
+All three interrupted development jobs retain their two counted attempts.
+
+After a compatible frozen packet is selected, the worker releases the native
+audit lock through packet verification, staging and replay. It keeps the
+research lock that prevents retention from evicting inputs. Raw capture reads
+and final sealing keep their existing audit-lock boundary. The existing SQL
+and hash checks still bind each packet to its original data and source.
+
+All 70 affected worker, recovery and continuation checks passed, including
+independent audit lock acquisition while a restricted evaluator verifies an
+original packet. The scoped installation preserves 130 migrations, the native
+auditor and the recorded evidence. Exact source approval 185 and authenticated
+enablement 186 followed backup and rollback verification. The first enablement
+request reached the proxy before the dashboard recovered and returned HTTP 502.
+The health check and authenticated retry succeeded. The collector was not
+restarted during this rollout.
+[Deployment and live verification](local_work/research-packet-audit-20261202/handoff.json).
+
+## Research recovery after exhausted invention — 2 December
+
+The 30 November research task exhausted its three inference slots before its
+first valid decision. Both primary replies reached the output limit and the
+fallback failed the structured-output contract. The terminal task occupied the
+current evidence revision, so subsequent scheduler turns held on unchanged
+backlog. The last backtest had completed at 11:03 Shanghai on 30 November.
+
+The graph now counts the failed first decision and can use the remaining seven
+to retrieve and ground retained untested drafts through the original tool
+receipts. It retains the failed operation in the task conclusion. The initial
+prompt asks for one concise hypothesis by default. The original provider routes,
+token and spend ceilings, new-experiment admission and promotion gates still
+apply. A stubbed replay of the exact failed production context and three original
+drafts fit the original 24,000-byte limit. The regression also completed a
+distinct serial backtest on the disposable test database. All 212 checks passed.
+
+Production source approval 182 and authenticated enablement 183 followed a
+checksum-verified off-host backup, exact rollback verification and a deployed
+data-boundary check. Hashes for 14 permanent tables, all 130 migrations and
+the native auditor identity matched across installation. The broker freshness
+check required a second broker restart because the first process start and the
+source write fell in the same second. The collector retained its process and
+restart count. All seven OOS days are sealed and the workflow still needs a
+passing development candidate. Execution is disabled at zero capital.
+
+The first resumed task admitted a SOL liquidity-growth backtest at 16:02.
+During replay, the collector's capture-universe query timed out. The collector
+restarted automatically, while the retry began before the monitor had sampled
+the outage. Both original attempts remain `Interrupted` with no published
+result. The scheduler admitted a different low-volatility backtest. Before it
+started, the worker gained a systemd collector-active check and a host-local
+read limit of 12 MB/s and 600 operations/s. Preflight verified both condition
+branches and the active worker's kernel I/O limits. Thirty of thirty snapshot
+minutes remained present after recovery. The native auditor and scientific
+admission rules remain in force.
+[Deployment, replay and live verification](local_work/research-invention-recovery-20261202/handoff.json).
+
 ## Exact retained-draft grounding — 30 November
 
 The first production run after the draft-continuation repair retrieved an

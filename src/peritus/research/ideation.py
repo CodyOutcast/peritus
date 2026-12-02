@@ -110,8 +110,8 @@ def invention_prompt(generation):
     context['source_observations']=[{k:r[k] for k in ('source_id','url','claim','excerpt','sha256') if k in r}
         for r in brief['source_observations'][:4]] if generation['mode']=='research_seeded' else []
     return {'phase':'independent_mechanism_invention','context':context,
-        'instruction':'Return zero to three concise, materially different causal hypotheses. '
-            'Prefer one or two well-formed drafts; each should target at most 1,600 UTF-8 bytes and every field must fit its schema bound. '
+        'instruction':'Return one concise causal hypothesis by default. Add a second only if it offers a materially different, informative test. '
+            'Each draft should target at most 1,600 UTF-8 bytes and every field must fit its schema bound. '
             'Keep reference, essential_setup, trigger, directional_behavior and temporal_structure under 120 characters each. '
             'Keep each draft below 2,800 UTF-8 bytes using concise clauses. Choose a mechanism '
             'before a primitive, family, lookback or portfolio size. Select one by causal coherence, observability '

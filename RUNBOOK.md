@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **30 November 2026**. Product rules/workflow:
+Updated **2 December 2026**. Product rules and workflow are in
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -9,6 +9,67 @@ review; their old pending statements do not authorize operations.
 ## Deployment baseline
 
 The current research source is
+`245b6c63f65b565d2a65bb9928c282924e6edc18f5c38123d8fabd6cb44cd9d2`,
+approved at revision 202 and authenticated at revision 203 on 2 December.
+The sealed-publication path allows native audits during checksum verification
+and staging. Its research lock still protects the original evidence. The
+reviewed recovery entry binds the exact downside-resilience report to its
+original catalog, source, configuration and native auditor.
+[Verification and rollback](local_work/research-publish-audit-20261202/handoff.json).
+
+The preceding 2 December research source was
+`88d1609fbbfc9f6a636a835396411a3ee1b6e92b4e50b541c9bf00f53b87fe35`,
+approved at revision 197 and authenticated at revision 198 on 2 December.
+The worker also allows native audits during verification of its own frozen
+input on recovery. The independent ownership probe uses the existing
+five-second server deadline. The worker still requires positive lock ownership
+and fresh admission evidence before continuing.
+[Verification and rollback](local_work/research-resume-audit-20261202/handoff.json).
+
+The preceding 2 December research source was
+`3b34abb5be94bb41aad2dcfb8978721709d55ad1feaa2c5f8fe0b9554d63a18f`,
+approved at revision 194 and authenticated at revision 195 on 2 December.
+If a new draft's first memory search finds no idea, the receipt includes the
+task's original registered baseline with an explicit retrieval label. The same
+broker membership and evidence checks still apply before admitting experiments.
+[Verification and rollback](local_work/research-draft-memory-20261202/handoff.json).
+
+The preceding 2 December research source was
+`9cd6a7d8c9dec547555a1775acb556de18b598b265654a7e668955e05c13404b`,
+approved at revision 191 and enabled through the authenticated control at
+revision 192 on 2 December. Under prompt pressure the graph keeps the full draft,
+card, typed receipts, lessons and calculation inventory. It projects optional
+sample profiles to their input lists and the original profile hash.
+[Verification and rollback](local_work/research-prompt-fallback-20261202/handoff.json).
+
+The preceding 2 December research source was
+`764e26b2bdae14155565bd259e553935d7d139e60ab171dccb1aa152cd4109`,
+approved at revision 188 and enabled through the authenticated control at
+revision 189 on 2 December. When a grounded alternate and an earlier reused
+calculation fill a decision prompt, the graph shortens the repeated planning
+instructions while keeping the full card, prior result and trial inventory.
+[Verification and rollback](local_work/research-grounded-prompt-20261202/handoff.json).
+
+The preceding 2 December research source was
+`d34b8f96f4597ab69011ad81511dbc79f5db1e4e1b5d9193fb85241ca0048076`,
+approved at revision 185 and enabled through the authenticated control at
+revision 186 on 2 December. The serial worker releases the native-audit lock
+while it verifies and stages a compatible frozen job packet. Its research lock
+continues to prevent cache eviction, and the native-audit lock is reacquired
+before sealing output. Original packet hashes and research admission checks
+still apply. [Verification and rollback](local_work/research-packet-audit-20261202/handoff.json).
+
+The preceding 2 December research source was
+`0511ce26102c5719a6a92164f0ce2200a6dc6f0e55beba9ba8278ccf8ebf7b6b`,
+approved at revision 182 and enabled through the authenticated control at
+revision 183 on 2 December. When the first invention call exhausts its existing
+provider routes, the graph can continue in the same task with retained untested
+drafts. The failed call consumes the first of eight decisions. Grounding requires
+the exact original draft and current-task memory, followed by normal serial
+admission. The original model operation and all usage remain in the journal.
+[Verification and rollback](local_work/research-invention-recovery-20261202/handoff.json).
+
+The preceding 30 November research source was
 `6d071ca4dc3e54796e1bf7096784d527f641c92c134488d6b8b62d3bf4692cd9`,
 approved at revision 179 and enabled through the authenticated control at
 revision 180 on 30 November. When a proposal explicitly selects an older draft
@@ -544,11 +605,13 @@ acceptance/hydration is in
 
 ## Backup, restore and rollback
 
-Latest scoped source rollback: `/opt/peritus/recovery/smoothness-20261129/rollback.py`.
-`--check` verifies exact original bytes. Actual source rollback requires an
-authenticated research pause and no unfinished graph/jobs; retain all 128
-migrations, source/control events, results, trials and attempts. Renew source
-approval and authenticated enablement after restarting the affected services.
+The latest rollback script is
+`/opt/peritus/recovery/research-publish-audit-20261202/deploy.py`.
+Run it as root through the installed Peritus Python with `--check` to verify
+the exact prior source bytes. The `rollback` action requires an authenticated
+research pause and idle graph and jobs. Retain all 130 migrations, control
+events, results, trials and attempts. Renew source approval and authenticated
+enablement after the affected services restart.
 Keep the durable host lock and its tmpfiles rule when rolling back research source.
 
 Nightly custom PostgreSQL dumps receive catalog/SHA-256 checks and off-host COS
@@ -754,6 +817,13 @@ It reads the original trusted admission on a later turn. A refusal can be correc
 within the same eight-decision budget; an unchanged refusal stops. Missing receipt
 status gets at most eight bounded waits with no extra model call. The worker owns
 all admission, original job priority and attempt/trial gates.
+
+The scheduled worker also checks that systemd reports the collector active before
+starting. This catches an automatic collector restart between monitor samples.
+On the current host, its `50-collector-priority.conf` drop-in limits reads on
+the shared disk to 24 MB/s and 900 operations/s. The collector keeps its own
+normal admission and service limits. The revised drop-in and its guarded
+rollback are retained in `/opt/peritus/recovery/research-resume-audit-20261202/worker-io/`.
 
 Task admission keeps the original full context in its immutable tool receipt and
 fits a working projection under the existing 32,768-byte JSONB limit. Optional

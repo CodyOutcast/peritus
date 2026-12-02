@@ -171,6 +171,14 @@ async def test_complete_output_or_sealed_result_recovers_publication_without_ano
     first=rows(settings);assert first['research_run_job'][0]['state']=='running'
     assert len(first['research_job_result'])==int(sealed)
     monkeypatch.setattr(jobs.run,'compute',forbidden);monkeypatch.setattr(jobs,'catalog',forbidden);monkeypatch.setattr(jobs,'audit_input',forbidden)
+    original_publish=jobs.publish
+    async def checked_publish(*args,**kwargs):
+        from peritus.research.job_fence import CAPTURE_CACHE_LOCK
+        async with await psycopg.AsyncConnection.connect(settings.database_dsn,autocommit=True) as probe:
+            assert (await (await probe.execute('SELECT pg_try_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,))).fetchone())[0]
+            assert not (await (await probe.execute('SELECT pg_try_advisory_lock(%s)',(LOCK,))).fetchone())[0]
+            return await original_publish(*args,**kwargs)
+    monkeypatch.setattr(jobs,'publish',checked_publish)
     result=await jobs.work(settings,identity);after=rows(settings)
     assert result['state']=='completed' and after['research_run_job'][0]['attempt']==1
     assert len(after['research_run'])==len(after['research_job_result'])==1
@@ -299,9 +307,21 @@ async def test_verified_completed_packet_reuses_exact_native_inputs_after_cache_
         connection=await connect(*args,**kwargs)
         await connection.execute(f'SET ROLE {ROLE}');await connection.commit()
         return connection
-    with monkeypatch.context() as permissions:
-        permissions.setattr(psycopg.AsyncConnection,'connect',restricted)
-        assert (await jobs.work(settings,second))['state']=='completed'
+    observed=[]
+    original_reuse=jobs.packet_reuse
+    async with await connect(settings.database_dsn,autocommit=True) as audit:
+        from peritus.research.job_fence import CAPTURE_CACHE_LOCK
+        async def verified_reuse(*args,plan_only,**kwargs):
+            held=(await (await audit.execute('SELECT pg_try_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,))).fetchone())[0]
+            assert held is (not plan_only)
+            if held:await audit.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
+            observed.append(plan_only)
+            return await original_reuse(*args,plan_only=plan_only,**kwargs)
+        monkeypatch.setattr(jobs,'packet_reuse',verified_reuse)
+        with monkeypatch.context() as permissions:
+            permissions.setattr(psycopg.AsyncConnection,'connect',restricted)
+            assert (await jobs.work(settings,second))['state']=='completed'
+    assert observed==[True,False]
     after=rows(settings);new=next(row for row in after['research_job_assignment'] if row['job_id']==second)
     assert new['inputs']['rounds.jsonl.gz']==old['inputs']['rounds.jsonl.gz']
     assert (new['dataset_hash']==old['dataset_hash']) is (not projection_change)
@@ -361,6 +381,10 @@ async def test_packet_verification_yields_to_supervision_and_releases_catalog_be
     task=asyncio.create_task(jobs.work(settings,identity))
     try:
         await asyncio.wait_for(entered.wait(),3)
+        from peritus.research.job_fence import CAPTURE_CACHE_LOCK
+        async with await psycopg.AsyncConnection.connect(settings.database_dsn,autocommit=True) as probe:
+            assert (await (await probe.execute('SELECT pg_try_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,))).fetchone())[0]
+            assert not (await (await probe.execute('SELECT pg_try_advisory_lock(%s)',(LOCK,))).fetchone())[0]
         await asyncio.sleep(.05)
     finally:proceed.set()
     result=await task

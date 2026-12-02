@@ -73,6 +73,24 @@ def test_hypothesis_schema_requires_evidence_falsifier_and_causal_prediction_wit
 
 
 @pytest.mark.asyncio
+async def test_initial_draft_memory_supplies_registry_baseline_when_query_matches_no_idea(settings):
+    task=uuid.uuid4();initial=uuid.uuid5(task,'draft/memory')
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            anchor=await registry.register_idea(conn,registry.load_idea(settings.config_file.parent))
+            request=TOOL_REQUEST.validate_python({'action':'read_research_memory','query':'unmatchedfixtureterms'})
+            empty=await tools.execute(conn,settings,uuid.uuid4(),request,idea_scope=anchor,graph_task_id=task)
+            result=await tools.execute(conn,settings,initial,request,idea_scope=anchor,graph_task_id=task)
+            matched=await tools.execute(conn,settings,initial,request.model_copy(update={'query':'momentum'}),
+                idea_scope=anchor,graph_task_id=task)
+    assert empty['ideas']==[] and result['notes']==empty['notes']
+    assert result['development_evidence']==empty['development_evidence']
+    assert [(row['idea_id'],row['retrieval_role']) for row in result['ideas']]==[
+        (anchor,'registry_baseline_when_no_query_match')]
+    assert matched['ideas'][0]['idea_id']==anchor and 'retrieval_role' not in matched['ideas'][0]
+
+
+@pytest.mark.asyncio
 async def test_exact_card_retrieval_survives_note_and_card_churn_without_borrowing_receipts(settings):
     from test_experiment_proposals import original_card
     from test_private_evaluation import local_settings

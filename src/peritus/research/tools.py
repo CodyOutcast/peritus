@@ -159,7 +159,9 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
         return await prepare(conn,settings,call_id,request,graph_task_id)
     if action=='read_research_memory':
         from peritus.research.memory import retrieve
-        return await retrieve(conn,request.query,request.limit,note_id=request.note_id)|{'memory_call_id':str(call_id)}
+        draft_read=graph_task_id is not None and call_id==uuid.uuid5(graph_task_id,'draft/memory') and request.note_id is None
+        return await retrieve(conn,request.query,request.limit,note_id=request.note_id,
+            draft_baseline=idea_scope if draft_read else None)|{'memory_call_id':str(call_id)}
     if action=='propose_hypothesis':
         from peritus.research.memory import propose
         return await propose(conn,settings,call_id,request,idea_scope,graph_task_id)

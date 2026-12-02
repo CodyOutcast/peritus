@@ -29,7 +29,10 @@ class Fence:
         conn=self.observer if background else self.connection
         phase='lock_probe'
         try:
-            async with asyncio.timeout(2):
+            # The separate observer already has a five-second server deadline.
+            # Give its local reply that same bound during disk contention.
+            # Foreground ownership checks keep their existing short deadline.
+            async with asyncio.timeout(5 if background else 2):
                 row=await (await conn.execute('''SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory'
                     AND pid=%s AND classid=%s::bigint::oid AND objid=%s::bigint::oid AND objsubid=%s AND granted) AS held''',
                     (self.owner_pid,self.namespace or 0,self.key if self.key>=0 else self.key+2**32,2 if self.namespace is not None else 1))).fetchone()
@@ -76,7 +79,7 @@ async def singleton(dsn,*,namespace=None,key=LOCK,statement_timeout=2000):
         if not locked:yield None;return
         # A full catalog write can occupy the owner connection for seconds.
         # Supervise its actual backend from another session instead of queuing
-        # a two-second heartbeat behind that legitimate bounded write.
+        # a short heartbeat behind that legitimate bounded write.
         observer=await psycopg.AsyncConnection.connect(dsn,autocommit=True,row_factory=dict_row,
             connect_timeout=5,options=(conninfo_to_dict(dsn).get('options','')+' -c statement_timeout=5000 -c timezone=UTC').strip())
         fence=Fence(connection,observer=observer,namespace=namespace,key=key);watcher=asyncio.create_task(fence.watch(asyncio.current_task()))

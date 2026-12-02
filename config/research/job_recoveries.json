@@ -18,6 +18,15 @@
       "catalog_hash": "c88633d829cc359f7a94777402a5ddd186956f68976715b64148f7f6bbddeae9",
       "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
       "reason": "Reviewed source-upgrade recovery for the exact queued original job and assigned on-disk catalog. Preserve its frozen pre-alignment quality policy, strategy, native bytes, configuration, every counted trial and the original attempt allowance. Apply the new historical quality receipt only to new frozen sources."
+    },
+    {
+      "job_id": "92636457-a6e7-5fc7-b806-eee153db7aa7",
+      "engineering_hash": "88d1609fbbfc9f6a636a835396411a3ee1b6e92b4e50b541c9bf00f53b87fe35",
+      "source_hash": "da7fc9862ec984f0a0e421991124899fefff2e8df9bfdb4b4db037260abd9516",
+      "config_hash": "f5f16abfdd3fa45074cba793df6335c7576a1f5e804d2ff079d90636d02accaa",
+      "catalog_hash": "777b7fc1cb7f1edc0eafe9c751b0f69212f12d0b580a06ebc767d920fdd424ff",
+      "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+      "reason": "Publish the sealed result from attempt two under the reviewed audit scheduling repair. Verify the original packet, catalog and output hashes and retain the run, trial and both attempts. The result uses the original frozen computation and may not be recomputed."
     }
   ]
 }

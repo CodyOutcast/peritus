@@ -166,3 +166,70 @@ def test_actual_post_publication_manifest_keeps_all_ten_configurations_losslessl
     assert any(r['run_id']=='8f9d4cf4-4d76-59ef-94b9-4b18967504d8' for r in restored)
     assert manifest['context']['idea_generation']==value['idea_generation']
     assert manifest['context_receipt']['context_sha256']==graph.digest(value)
+
+
+class FailedInventionModel(CreativeModel):
+    async def complete(self,identity,messages,**kwargs):
+        prompt=json.loads(messages[0]['content'])
+        if kwargs['decision']==0:
+            assert kwargs['contract']=='strategy_drafts'
+            self.calls.append((identity,prompt,kwargs))
+            return {'status':'failed','code':'model_failed'}
+        if kwargs['decision']==1:
+            self.calls.append((identity,prompt,kwargs))
+            assert prompt['progress']=={'decisions_used':1,'decisions_remaining':7}
+            original=next(row for row in prompt['invention']['unselected_untested'] if 'temporary pressure' in row['question'])
+            request={'action':'read_notes','idea_id':prompt['invention']['draft_idea_id'],
+                'kind':'finding','note_id':original['note_id'],'limit':1}
+        elif kwargs['decision']==2:
+            self.calls.append((identity,prompt,kwargs))
+            request={'action':'read_research_memory','query':prompt['working_draft']['draft']['question'],'limit':5}
+        else:
+            if prompt.get('working_draft'):
+                prompt['invention']['selected_draft']=prompt['working_draft']
+            reply=deepcopy(await super().complete(identity,[{'role':'user','content':canonical(prompt).decode()}],**kwargs))
+            if reply['result']['request']['action']=='propose_experiment':
+                reply['result']['request']['parameters']['feature']='price_reversal'
+            return reply
+        return {'status':'completed','result':{'request':request,
+            'rationale':'Use original retained evidence and the remaining decisions after the failed invention.'}}
+
+
+@pytest.mark.asyncio
+async def test_exhausted_invention_continues_to_distinct_backtest_with_same_task_and_remaining_decisions(settings,monkeypatch):
+    settings=await admitted(settings);monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
+    end=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
+    await add_native(settings,{'begins_at':end-timedelta(days=14)+timedelta(minutes=1)})
+    async with make_pool(settings.database_dsn) as pool:
+        client=ToolStub(pool,settings,legacy_context=False);initial=CreativeModel()
+        for _ in range(3):
+            first=await graph.step(settings,tools=client,inference=initial)
+        assert first['reason']=='propose_experiment'
+        assert (await jobs.work(settings,scheduled=True))['state']=='completed'
+        for _ in range(3):
+            first=await graph.step(settings,tools=client,inference=initial)
+            if first['state']=='completed':break
+        assert first['reason']=='proposal_admitted'
+
+        model=FailedInventionModel()
+        stalled=await graph.step(settings,tools=client,inference=model)
+        assert (stalled['state'],stalled['reason'],stalled['decisions'])==('active','invention_failed_retained_drafts',1)
+        task=stalled['task_id'];assert task!=first['task_id']
+        for _ in range(4):
+            next_turn=await graph.step(settings,tools=client,inference=model)
+            assert next_turn['task_id']==task
+        assert next_turn['reason']=='propose_experiment'
+        assert (await jobs.work(settings,scheduled=True))['state']=='completed'
+        for _ in range(3):
+            final=await graph.step(settings,tools=client,inference=model)
+            if final['state']=='completed':break
+        assert final['reason']=='proposal_admitted' and final['task_id']==task and final['decisions']==5
+        assert [call[0] for call in model.calls]==[uuid.uuid5(uuid.UUID(task),f'model/{i}') for i in range(5)]
+        async with pool.connection() as conn:
+            rows=await (await conn.execute('''SELECT v.config->>'feature' AS feature,j.attempt,j.state
+                FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id ORDER BY j.created_at''')).fetchall()
+            assert [(r['feature'],r['attempt'],r['state']) for r in rows]==[
+                ('steady_return_fraction',1,'completed'),('price_reversal',1,'completed')]
+            assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==2
+            conclusion=await (await conn.execute('SELECT text FROM research_note WHERE id=%s',(final['note_id'],))).fetchone()
+            assert json.loads(conclusion['text'])['failed_invention_operation_id']==str(model.calls[0][0])

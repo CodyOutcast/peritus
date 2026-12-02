@@ -347,7 +347,7 @@ async def input_plan(pool,guard,settings,job,assignment,stopped):
     return None,inventory
 
 
-async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_plan=None):
+async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_plan=None,*,before_verification):
     relative='research/jobs/'+str(job['id']);base=directory(settings,relative)
     original=path(settings,relative+'/input')
     expected=assignment['inputs']
@@ -391,6 +391,7 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
     # full object graph while decoding the equally large original manifest.
     # Both callers share this assignment; a local del alone would retain it.
     assignment.pop('catalog',None)
+    await before_verification()
     manifest,metadata=await verify_packet(pool,guard,settings,job,spec,original,expected,assignment['dataset_hash'])
     # Publication/reuse can share only the verified completed packet; mutable
     # legacy inputs retain the independent-copy fallback until verified here.
@@ -703,6 +704,13 @@ async def work(settings,identity=None,*,scheduled=False):
         if job['state']=='technical_failure' and (job['attempt']>=2 or job['error_code'] not in RETRYABLE):
             return {'job_id':str(job['id']),'state':'technical_failure','reason':'exhausted_or_invalid_evidence'}
         stopped=threading.Event();cache_locked=False
+
+        async def allow_native_audit():
+            nonlocal cache_locked
+            if cache_locked:
+                await input_unlock(guard)
+                cache_locked=False
+
         try:
             # A multi-GB verification can push the simultaneous full-window
             # audit over its unchanged query deadline. Serialize just packet
@@ -717,6 +725,7 @@ async def work(settings,identity=None,*,scheduled=False):
             assignment=None
             if result:
                 assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+                await allow_native_audit()
                 return await publish(pool,guard,settings,job,assignment,result)
             if job['state']=='running':
                 # Adopt complete original output before consuming the retry.
@@ -727,9 +736,13 @@ async def work(settings,identity=None,*,scheduled=False):
                 if assignment and assignment['inputs'] and complete_output:
                     spec=job_spec(job)
                     assignment.pop('catalog',None)
+                    await allow_native_audit()
                     manifest,_=await verify_packet(pool,guard,settings,job,spec,
                         path(settings,'research/jobs/'+str(job['id'])+'/input'),assignment['inputs'],assignment['dataset_hash'])
+                    cache_locked=await input_lock(guard)
+                    if not cache_locked:return await audit_wait(pool,settings,job)
                     await seal(guard,settings,job,spec,manifest,previous)
+                    await allow_native_audit()
                     result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
                     del manifest,assignment
                     assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
@@ -769,7 +782,13 @@ async def work(settings,identity=None,*,scheduled=False):
             base=directory(settings,'research/jobs/'+str(job['id']))
             async with run.pinned_kernel(settings.config_file.parent.parent,path(settings,job['source_path']),job['source_hash'],base) as frozen:
                 audit_compatible(settings.config_file.parent.parent.resolve(),frozen)
-                original,manifest,_=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_plan=reuse_plan)
+                if reuse_plan is not None:
+                    # Reuse reads an assigned immutable job packet. The research
+                    # singleton still prevents eviction while fresh native audits
+                    # can run during packet hashing, staging and verification.
+                    await allow_native_audit()
+                original,manifest,_=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,
+                    reuse_plan=reuse_plan,before_verification=allow_native_audit)
                 await bind_run(guard,settings,job,spec,manifest)
                 job=await load_job(guard.connection,job['id'])
                 output=directory(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
@@ -777,18 +796,16 @@ async def work(settings,identity=None,*,scheduled=False):
                 assignment=await (await guard.execute('SELECT job_id,dataset_hash,inputs FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
                 reused=await reuse_published(pool,guard,settings,job,assignment,output) if not isinstance(spec,RevalidationSpec) else False
                 if not reused:
-                    async def before_isolation():
-                        nonlocal cache_locked
-                        # Experiment freezing also hashes the complete packet.
-                        # Only the actual numeric kernel releases audit I/O.
-                        await input_unlock(guard);cache_locked=False
-                    await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind,
-                        before_isolation=before_isolation)
+                    await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind)
+                if not cache_locked:
                     # A complete output is adopted on the next call without a
                     # new attempt if an audit currently owns publication I/O.
                     cache_locked=await input_lock(guard)
                     if not cache_locked:return await audit_wait(pool,settings,job)
                 await guard.check();await seal(guard,settings,job,spec,manifest,output)
+                # Publication reads only the sealed job packet. Large checksum
+                # passes must not block the audit that keeps admission fresh.
+                await allow_native_audit()
             # Publication revalidates the durable catalog itself. Release the
             # input manifest before loading that catalog and its own manifest.
             del manifest,assignment

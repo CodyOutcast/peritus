@@ -5,6 +5,23 @@ from types import SimpleNamespace
 import uuid
 import pytest
 from peritus.research import run
+from peritus.research.job_fence import Fence,FenceLost
+
+
+@pytest.mark.asyncio
+async def test_delayed_observer_must_still_confirm_the_original_fence():
+    held=True
+    async def execute(*args):
+        await asyncio.sleep(2.05)
+        async def fetchone():return {'held':held}
+        return SimpleNamespace(fetchone=fetchone)
+    owner=SimpleNamespace(info=SimpleNamespace(backend_pid=123))
+    fence=Fence(owner,observer=SimpleNamespace(execute=execute))
+    await fence.check(background=True)
+    assert not fence.lost
+    held=False
+    with pytest.raises(FenceLost):await fence.check(background=True)
+    assert fence.lost and fence.failure_code=='lock_probe_FenceLost'
 
 
 @pytest.mark.asyncio
