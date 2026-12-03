@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 
 from peritus.research import graph_spec as spec
 from peritus.research.files import canonical
-from peritus.research.job_fence import singleton,RETRYABLE
+from peritus.research.job_fence import planning_fence,RETRYABLE
 from peritus.research.tool_client import ToolClient,ToolUnavailable
 from peritus.research.inference_client import InferenceClient
 from peritus.research.tool_contracts import TOOL_REQUEST,ToolDecision
@@ -55,6 +55,8 @@ class State(TypedDict,total=False):
     completed_reads:list
     resolved_experiments:list
     working_draft:dict
+    alternate_review:dict
+    exhausted_calculations:list
 
 
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
@@ -66,6 +68,10 @@ def experiment_request_key(request):
     normalized=TOOL_REQUEST.validate_json(canonical(request),strict=True).model_dump(mode='json')
     return digest({key:normalized.get(key) for key in ('hypothesis_card_id','analysis','parameters',
         'purpose','incremental_prediction','comparison_call_id')})
+
+
+def experiment_calculation_key(request):
+    return digest({'analysis':request['analysis'],'parameters':request['parameters']})
 
 
 def immutable_read(request):
@@ -96,6 +102,31 @@ def memory_membership(data):
             for r in data.get('development_evidence',[])[:10] if isinstance(r,dict)],
         'sources':[{'source_id':r['source_id']} for r in data.get('sources',[])[:10] if isinstance(r,dict) and 'source_id' in r]}
 
+
+
+def draft_alternatives(state):
+    """Offer original drafts with a distinct recorded core for bounded review."""
+    invention=state['invention']
+    selected=invention['selected_index']
+    drafts=invention['drafts']
+    closed={row.get('draft_note_id') for row in state.get('resolved_experiments',[])}
+    if selected is not None:
+        closed.add(drafts[selected]['note_id'])
+    closed.add((state.get('working_draft') or {}).get('note_id'))
+    card=((state.get('working_card') or {}).get('data',{}).get('card',{}).get('hypothesis',{}).get('invention') or {})
+    closed.add(card.get('draft_note_id'))
+    candidates=[{'note_id':row['note_id'],'question':row['draft']['question'],'core_hash':row['core_hash']} for row in drafts]
+    candidates.extend(state['context'].get('idea_generation',{}).get('unformalized_drafts',[]))
+    seen={row['core_hash'] for row in candidates if row['note_id'] in closed}
+    alternatives=[]
+    for row in candidates:
+        if row['note_id'] in closed or row['core_hash'] in seen:
+            continue
+        seen.add(row['core_hash'])
+        alternatives.append({key:row[key] for key in ('note_id','question')})
+        if len(alternatives)==3:
+            break
+    return alternatives
 
 
 def columnar_rows(rows):
@@ -505,6 +536,19 @@ class Runtime:
                 ' Ground the supplied working_draft by exact note_id, without reading it again. The runtime '
                 'takes mechanism, prediction and falsifier from that original note. Preserve its horizon, '
                 'source IDs and input names. Supply your own evidence references, relationship and material difference.')
+        alternate_review=state.get('alternate_review')
+        if alternate_review and alternate_review['decision']==state['step']:
+            prompt['alternate_review']={key:value for key,value in alternate_review.items() if key!='decision'}
+            for key in ('unselected_untested','retained_unformalized'):
+                prompt['invention'].pop(key,None)
+            prompt['specification']['objective']=(
+                'The selected mechanism has a retained limitation. Compare the original alternate draft IDs in '
+                'alternate_review with the calculation inventory and current data. If one has a materially distinct, '
+                'affordable discriminating test, retrieve it with read_notes(kind=finding,note_id,limit=1), ground it and '
+                'propose its faithful test. Different core hashes alone do not establish novelty. '
+                'Record a final limitation if every alternate is already resolved, unsupported or unaffordable.')
+        if state.get('exhausted_calculations'):
+            prompt['exhausted_calculations']=state['exhausted_calculations']
         prompt['input_contract']={'canonical_names':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls'],
             'calculation_inventory':'Check recent_development_jobs before proposing exact configurations; prior measurements do not ban a mechanism or rank performance.',
             'rule':'Use these exact names only when they describe the actual needed input. Other names require source review; '
@@ -541,7 +585,7 @@ class Runtime:
         if len(canonical(prompt))>spec.MAX_CONTEXT:
             prompt['research_plan']=prompt_agenda(prompt.get('research_plan'),minimal=True)
             background=prompt['backlog']
-            prompt['backlog']={key:background[key] for key in ('recent_development_jobs',
+            prompt['backlog']={key:background[key] for key in ('idea_id','recent_development_jobs',
                 'admissible_next_development','opportunities','unproposed_hypothesis_cards') if key in background}|{
                     'omitted_background_sha256':digest(background),'projection_narrowed':True}
             # An exact retained membership receipt already supplies this read.
@@ -621,7 +665,7 @@ class Runtime:
             # A fresh grounded card can still exceed the envelope by a small
             # amount. Narrow repeated instructions, never its original body,
             # evidence, financial lessons, definitions or counted inventory.
-            if grounded_selection and not resolved:
+            if grounded_selection and not resolved and 'alternate_review' not in prompt:
                 prompt['specification']['objective']=(
                     "Propose the full working_card's cheapest faithful test with current-task memory_call_id/note_id. "
                     'Preserve thesis, inputs, horizon and draft; count every reference/stability book. '
@@ -659,7 +703,7 @@ class Runtime:
                 compact(row,2000) for row in expanded_rows(prompt['memory_receipts'])])
         if (len(canonical(prompt))>spec.MAX_CONTEXT and invention and working
             and chosen is not None and not grounded_selection
-            and not resolved):
+            and not resolved and 'alternate_review' not in prompt):
             # A related card and the selected draft are both needed to judge
             # the contrast. Shorten instructions before refusing either.
             prompt['specification']['objective']=(
@@ -678,7 +722,8 @@ class Runtime:
                 'reuse reports and calculations. Correct refusals within remaining decisions; never repeat unchanged '
                 'reads, refusals or exhausted jobs. Use current_development with live recheck even if next data is absent. '
                 'The serial worker owns admission and counts capacity. Read originals before advancement.')
-        if len(canonical(prompt))>spec.MAX_CONTEXT and grounded_selection and resolved and prompt['working_card']==working:
+        if (len(canonical(prompt))>spec.MAX_CONTEXT and grounded_selection and resolved and prompt['working_card']==working
+            and 'alternate_review' not in prompt):
             # The unresolved full card and the earlier calculation receipt must
             # both survive. Their identities and the plan already describe the
             # evidence rules, so remove the repeated general instructions.
@@ -731,8 +776,8 @@ class Runtime:
         if state['status']!='proposed':return {}
         request=TOOL_REQUEST.validate_json(canonical(state['proposal']['request']),strict=True).model_dump(mode='json')
         action=request['action']
-        if action=='propose_experiment' and any(row['request_calculation_hash']==digest({
-            'analysis':request['analysis'],'parameters':request['parameters']}) for row in state.get('resolved_experiments',[])):
+        if action=='propose_experiment' and any(row['request_calculation_hash']==experiment_calculation_key(request)
+            for row in state.get('resolved_experiments',[])):
             return {'status':'record','reason':'unchanged_reused_calculation'}
         if action=='propose_hypothesis' and state.get('invention') and not request['card'].get('invention'):
             return {'status':'record','reason':'original_causal_draft_required'}
@@ -755,7 +800,7 @@ class Runtime:
                     binding={'action':action,'draft_note_id':retrieved['note_id'],
                         'model_request_sha256':proposed_hash,'bound_request_sha256':digest(request)}
         if action=='propose_experiment' and state.get('invention') and request['purpose']=='exploration':
-            working=state.get('working_card',{}).get('data',{})
+            working=(state.get('working_card') or {}).get('data',{})
             if (working.get('note_id')!=request['hypothesis_card_id']
                 or not working.get('card',{}).get('hypothesis',{}).get('invention')):
                 return {'status':'record','reason':'exploration_requires_original_draft_grounding'}
@@ -787,6 +832,13 @@ class Runtime:
     async def act(self,state):
         if state['status']=='invention_validated':return await self.retain_drafts(state)
         if state['status']!='validated':return {}
+        if state['request']['action']=='propose_experiment':
+            key=experiment_calculation_key(state['request'])
+            exhausted=next((row for row in state.get('exhausted_calculations',[]) if row['request_calculation_hash']==key),None)
+            if exhausted:
+                return {'status':'acted','job_id':None,'reply':{'action':'propose_experiment','data':{
+                    'state':'blocked_evidence','blockers':['original_technical_attempts_exhausted'],
+                    'original_job_id':exhausted['original_job_id']}}}
         if immutable_read(state['request']) and state['request'] in state.get('completed_reads',[]):
             return {'reply':{'action':'tool_rejected','data':{'request':state['request'],
                 'request_hash':digest(state['request']),'rejected_action':state['request']['action'],
@@ -897,7 +949,22 @@ class Runtime:
             data=result['data']
             receipts=[*receipts,{'action':'read_research_memory','data':memory_membership(data)}][-2:]
         status='waiting_job' if state.get('job_id') else 'continue'
+        reason=result['action']
         if result['action'] in ('record_note','propose_advancement'):status='record'
+        request=state.get('request')
+        alternate_review=None
+        if (result['action']=='record_note' and request and request.get('kind')=='limitation'
+            and state.get('invention') and not state.get('alternate_review')
+            and spec.MAX_DECISIONS-(state['step']+1)>=4):
+            context=state['context']
+            remaining=context.get('planning_round_allowance',context.get('round_allowance',{})).get('remaining')
+            if type(remaining) is int and remaining>0:
+                alternatives=draft_alternatives(state)
+                if alternatives:
+                    alternate_review={'decision':state['step']+1,'limitation_note_id':result['data']['note_id'],
+                        'limitation_excerpt':request['text'][:600],'drafts':alternatives}
+                    status='continue'
+                    reason='review_original_alternate_drafts'
         if result['action']=='propose_experiment':status='waiting_admission'
         reused=result['action']=='propose_experiment' and result['data'].get('state')=='evidence_reused'
         resolved=state.get('resolved_experiments',[])
@@ -908,7 +975,7 @@ class Runtime:
             resolved=[*resolved,{
                 'hypothesis_card_id':request['hypothesis_card_id'],
                 **({'draft_note_id':draft_id} if draft_id and working.get('note_id')==request['hypothesis_card_id'] else {}),
-                'request_calculation_hash':digest({'analysis':request['analysis'],'parameters':request['parameters']}),
+                'request_calculation_hash':experiment_calculation_key(request),
                 **{k:evidence.get(k) for k in ('run_id','calculation_hash','dataset_hash','report_sha256',
                     'configuration','disposition','insufficient_reasons')}}][-spec.MAX_DECISIONS:]
             remaining=state['context'].get('planning_round_allowance',state['context'].get('round_allowance',{})).get('remaining')
@@ -919,25 +986,47 @@ class Runtime:
             recent=[*recent,{'action':'reuse_experiment_evidence','data':resolved[-1],
                 'trading_authorized':False,'qualification_eligible':False}][-2:]
         blocked=result['action']=='propose_experiment' and result['data'].get('state')=='blocked_evidence'
+        exhausted=state.get('exhausted_calculations',[])
+        exhausted_review=False
         if blocked:
             status='continue'
             follow_up=result['data'].get('research_plan',{}).get('follow_up_review',{})
+            original_job=result['data'].get('original_job_id')
+            technical='original_technical_attempts_exhausted' in result['data']['blockers']
+            correction=('The exact calculation has exhausted its original technical attempts on these data. '
+                'Retrieving more evidence cannot reopen it. Consider a materially distinct faithful test '
+                'or record a limitation. Technical interruption is not alpha rejection.'
+                if technical else 'Retrieve the named original with read_research_memory(query=run_id), then '
+                'read_memory_evidence. If the immutable card lacks the relevant development_run_ids, '
+                'propose a new card preserving the original draft and thesis with those retrieved references. '
+                'Use incremental_prediction to explain the unresolved contrast, not merely untested parameters. '
+                'A new memory receipt alone does not change this rejection; record a limitation if no faithful correction fits.')
+            if technical and original_job:
+                key=experiment_calculation_key(request)
+                if all(row['request_calculation_hash']!=key for row in exhausted):
+                    exhausted=[*exhausted,{'request_calculation_hash':key,
+                        'parameters':request['parameters'],'analysis':request['analysis'],'original_job_id':original_job}]
+                context=state['context']
+                remaining=context.get('planning_round_allowance',context.get('round_allowance',{})).get('remaining')
+                if (state.get('invention') and not state.get('alternate_review') and type(remaining) is int
+                    and remaining>0 and spec.MAX_DECISIONS-(state['step']+1)>=4):
+                    alternatives=draft_alternatives(state)
+                    if alternatives:
+                        alternate_review={'decision':state['step']+1,'original_job_id':original_job,
+                            'limitation_excerpt':correction,'drafts':alternatives}
+                        exhausted_review=True
+                        reason='review_original_alternate_drafts'
             feedback={'action':'tool_rejected','data':{'request':compact(state['request'],2000),
                 'request_hash':digest(state['request']),'rejected_action':'propose_experiment',
                 'experiment_request_key':experiment_request_key(state['request']),
                 'code':'blocked_evidence','blockers':result['data']['blockers'],
                 'required_originals':[{key:row[key] for key in ('run_id','report_sha256','configuration') if key in row}
                     for row in follow_up.get('relevant_originals',[])[:3]],
-                'correction':'Retrieve the named original with read_research_memory(query=run_id), then '
-                    'read_memory_evidence. If the immutable card lacks the relevant development_run_ids, '
-                    'propose a new card preserving the original draft and thesis with those retrieved references. '
-                    'Use incremental_prediction to explain the unresolved contrast, not merely untested parameters. '
-                    'A new memory receipt alone does not change this rejection; record a limitation if no faithful correction fits.',
+                'correction':correction,
                 'evidence_accepted':False},
                 'trading_authorized':False,'qualification_eligible':False}
             recent=[*recent,feedback][-2:]
         reads=state.get('completed_reads',[])
-        request=state.get('request')
         # An empty filtered lookup can be corrected; it did not retrieve a note.
         exact_note=result['action']=='read_notes' and bool(result.get('data',{}).get('notes'))
         if request and immutable_read(request) and (result['action'] in IMMUTABLE_READS or exact_note) and request not in reads:
@@ -962,12 +1051,16 @@ class Runtime:
             reads=[*reads,{'action':'read_hypothesis_card','note_id':data['note_id'],
                 'memory_call_id':data['memory_call_id']}][-spec.MAX_DECISIONS:]
         return {'recent':recent,'memory_receipts':receipts,
+            **({'alternate_review':alternate_review} if alternate_review else {}),
+            **({'exhausted_calculations':exhausted} if exhausted else {}),
             **({'working_draft':draft} if draft else {}),
             'resolved_experiments':resolved,
             **({'pending_proposal_id':str(uuid.UUID(result['data']['proposal_id']))} if result['action']=='propose_experiment' and not blocked and not reused else {}),
-            **({'working_card':compact(created or result,14000)} if created or result['action']=='read_hypothesis_card' else {}),
+            **({'working_card':compact(created or result,14000)} if created or result['action']=='read_hypothesis_card' else
+                {'working_card':None} if exhausted_review else {}),
             'completed_reads':reads,'created_card':None,
-            'step':state['step']+1,'deferrals':0,'status':status,'reason':'existing_evidence_reused' if reused else result['action']}
+            'step':state['step']+1,'deferrals':0,'status':status,
+            'reason':'existing_evidence_reused' if reused else reason}
 
     async def wait_admission(self,state):
         """Read the existing bounded trusted projection after yielding the lock."""
@@ -987,6 +1080,8 @@ class Runtime:
             receipt={'action':'serial_admission','data':value,'trading_authorized':False,'qualification_eligible':False}
             return {'recent':[*state.get('recent',[]),receipt][-2:],'pending_proposal_id':None,
                 'status':'record','reason':'proposal_admitted','deferrals':0}
+        if value and value['state'] in ('pending','waiting_data') and row['value'].get('original_jobs'):
+            return {'status':'waiting_admission','reason':'queued_behind_original_job'}
         attempts=state.get('deferrals',0)+1
         unavailable=attempts>=spec.MAX_DEFERRALS or bool(value and value['state']=='original_job_unavailable')
         return {'status':'record' if unavailable else 'waiting_admission','deferrals':attempts,
@@ -1082,7 +1177,7 @@ async def health(guard,settings,source_hash,expected_auditor):
 async def step(settings,*,tools=None,inference=None,saver_factory=None):
     """One checkpointed turn, before any new task; no hot-loop paid requests."""
     source_hash=spec.identity(settings.config_file.parent.parent);expected_auditor=auditor_hash(settings.config_file.parent.parent)
-    async with singleton(settings.database_dsn) as guard:
+    async with planning_fence(settings.database_dsn) as (guard,overlap):
         if guard is None:return {'state':'waiting','reason':'research_or_retention_active','trading_authorized':False}
         from peritus.research.admission import readiness
         value,reasons=await readiness(guard.connection,source_hash,expected_auditor)
@@ -1101,7 +1196,7 @@ async def step(settings,*,tools=None,inference=None,saver_factory=None):
         else:
             discovery=(await (await guard.execute('SELECT research_discovery_status(%s,%s) AS value',
                 (source_hash,expected_auditor))).fetchone())['value']
-            if discovery['original_jobs'] or discovery['pending']:
+            if discovery['pending'] or discovery['original_jobs']>(1 if overlap else 0):
                 return {'state':'waiting','reason':'original_jobs_require_serial_worker' if discovery['original_jobs']
                     else 'pending_experiments_require_serial_worker','trading_authorized':False}
             revision=(await (await guard.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision']

@@ -668,6 +668,69 @@ async def test_graph_grounded_opportunity_yields_serial_owner_to_real_scheduled_
 
 
 @pytest.mark.asyncio
+async def test_prepares_one_following_experiment_during_the_original_serial_compute(settings,monkeypatch):
+    from peritus.research import jobs
+    from peritus.research.job_fence import singleton
+    from test_experiment_proposals import original_card,request
+    from test_private_evaluation import add_native
+
+    settings=await admitted(settings)
+    monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
+    begins=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=14)
+    await add_native(settings,{'begins_at':begins+timedelta(minutes=1)})
+    reached_compute=asyncio.Event()
+    resume_compute=asyncio.Event()
+    isolated=jobs.run.isolated
+
+    async def pause_first_compute(*args,**kwargs):
+        if kwargs.get('kind')=='portfolio_replay' and not reached_compute.is_set():
+            reached_compute.set()
+            await asyncio.wait_for(resume_compute.wait(),30)
+        return await isolated(*args,**kwargs)
+
+    monkeypatch.setattr(jobs.run,'isolated',pause_first_compute)
+    async with make_pool(settings.database_dsn) as pool:
+        first_card,_=await original_card(pool,settings)
+        next_card,_=await original_card(pool,settings,title='A distinct reversal conjecture on a causal price decline',
+            prediction='A sampled price decline followed by recovery predicts different next-horizon returns.')
+        client=ToolStub(pool,settings)
+        model=ModelStub([{'action':'read_research_memory','query':'momentum'}])
+        first=await graph.step(settings,tools=client,inference=model)
+        model.requests.append(request(first_card,uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')))
+        assert (await graph.step(settings,tools=client,inference=model))['state']=='waiting'
+        async with singleton(settings.database_dsn):
+            assert (await graph.step(settings,tools=client,inference=model))['reason']=='research_or_retention_active'
+        worker=asyncio.create_task(jobs.work(settings,scheduled=True))
+        try:
+            await asyncio.wait_for(reached_compute.wait(),30)
+            assert (await graph.step(settings,tools=client,inference=model))['reason']=='proposal_admitted'
+            assert (await graph.step(settings,tools=client,inference=model))['state']=='completed'
+            next_model=ModelStub([{'action':'read_research_memory','query':'momentum'}])
+            following=await graph.step(settings,tools=client,inference=next_model)
+            assert following['task_id']!=first['task_id']
+            next_model.requests.append(request(next_card,uuid.uuid5(uuid.UUID(following['task_id']),'tool/0'),
+                parameters={'feature':'price_reversal','lookback_minutes':15,'horizon_minutes':15,'top_n':3}))
+            assert (await graph.step(settings,tools=client,inference=next_model))['state']=='waiting'
+            for _ in range(graph_spec.MAX_DEFERRALS+1):
+                pending=await graph.step(settings,tools=client,inference=next_model)
+                assert pending['reason']=='queued_behind_original_job'
+            assert len(next_model.calls)==2
+            assert (await jobs.work(settings,scheduled=True))['reason']=='research_or_retention_active'
+            async with pool.connection() as conn:
+                assert (await (await conn.execute('SELECT count(*) AS n FROM research_run_job')).fetchone())['n']==1
+        finally:
+            resume_compute.set()
+            original=await worker
+        assert original['state']=='completed'
+        assert (await jobs.work(settings,scheduled=True))['state']=='completed'
+        assert (await graph.step(settings,tools=client,inference=next_model))['reason']=='proposal_admitted'
+        assert (await graph.step(settings,tools=client,inference=next_model))['state']=='completed'
+        async with pool.connection() as conn:
+            ledger=await (await conn.execute('SELECT state,attempt FROM research_run_job ORDER BY created_at')).fetchall()
+            assert ledger==[{'state':'completed','attempt':1}]*2
+
+
+@pytest.mark.asyncio
 async def test_blocked_exhausted_proposal_returns_to_same_graph_and_corrects_with_original_remaining_budget(settings,monkeypatch):
     from peritus.research import jobs
     from test_experiment_proposals import original_card,request
@@ -699,6 +762,8 @@ async def test_blocked_exhausted_proposal_returns_to_same_graph_and_corrects_wit
         prompt=json.loads(model.calls[-1][1][0]['content'])
         feedback=prompt['recent'][-1]
         assert feedback['action']=='tool_rejected' and 'original_technical_attempts_exhausted' in feedback['data']['blockers']
+        assert 'cannot reopen' in feedback['data']['correction']
+        assert prompt['exhausted_calculations'][0]['original_job_id']==str(old['id'])
         assert not feedback['data']['evidence_accepted']
         assert (await jobs.work(settings,scheduled=True))['state']=='completed'
         assert (await graph.step(settings,tools=client,inference=model))['reason']=='proposal_admitted'

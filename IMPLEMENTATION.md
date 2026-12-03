@@ -1,5 +1,74 @@
 # Implementation status and verification
 
+## Development test throughput — 3 December
+
+From 13:05 Shanghai on 2 December through 13:05 on 3 December, one development
+job completed and four exhausted their technical attempts. The five jobs
+accounted for 110.46 minutes from admission to terminal state, an upper bound
+of 8% of the day. There were six completions on 29 November. The most recent
+planner had spent all eight decisions after proposing an exhausted calculation.
+The completed 50-minute job spent about 22 minutes before the first replay
+binding and 16 minutes between sealing and publication.
+
+The planner can now prepare one following proposal during frozen-input
+verification or isolated replay while the worker holds its exclusive lease.
+Supervision reads the same readiness blockers directly. The invention brief
+identifies exact unavailable ordinary replay settings on the current scope.
+The original blocked checkpoint now reaches a distinct-draft review with five
+decisions left. The regression staged a second proposal during the first
+replay, waited without using more model decisions and published both fixtures
+with one attempt apiece.
+
+All 188 distinct checks passed across the suite and targeted reruns. The rollout
+verified a new off-host backup, exact rollback bytes, the unchanged native
+auditor hash and 17 preserved research/evidence table fingerprints. It retained
+the first 130 migration identities and applied additive migration131.
+Source approval 208 and authenticated enablement 209 restored both timers.
+[Throughput audit, test evidence and rollback](local_work/research-throughput-20261203/handoff.json).
+
+The first live planner under revision 209 exhausted its decisions after reusing
+an original reversal result and finding that the alternate needed a published
+development citation. A manually grounded trend-acceleration proposal passed the
+normal serial admission. Its first attempt lost a lock probe under memory pressure.
+The original retry sealed at 14:02 and published at 14:07 Shanghai with all seven
+artifact records and a matching report-file checksum. It modeled −3.961766675 SOL
+and recorded insufficient completed trades and trade days. A new planner task
+ran during the worker's frozen-packet verification and replay.
+
+Scientific review blocked two proposed high-range replays of a low-range thesis
+before either reserved a trial. A separate proposal changes the sign of just the
+range term in a reviewed blend and cites the original development comparisons.
+The live queue and report receipts are retained in the throughput handoff.
+
+## Research continuity and storage audit — 3 December
+
+The 24-hour review ending 12:12 Shanghai covered nine planner tasks, five
+development jobs and all 1,440 snapshot minutes. Four jobs used both technical
+attempts without a published result. The downside-resilience comparison
+published with modeled net −4.0067 SOL, SQN −3.4949, 40.10% maximum drawdown
+and too few active trade days. Seven sealed historical days await a passing
+development candidate. None overlapped a recorded development job or disclosure.
+
+The scheduler generated 2,279 unconditional worker triggers. The units now use
+independent timers. The final planner task had recorded a limitation with five
+decisions left. Replaying its original checkpoint reached a review of three
+exact alternate draft IDs at 22,817 bytes. A bounded review can lead to a
+faithful serial experiment or a final limitation within the original allowance.
+The dashboard now accepts stored decimal drawdown fractions as well as integers.
+
+The COS ACL allowed only the owner. Anonymous listing and metadata requests for
+five sampled objects returned 403. Signed metadata confirmed AES-256 encryption,
+and the multipart listing had zero pending uploads. Bucket access logging was
+off, limiting the audit to current access and retained evidence.
+
+The exact reviewed source passed 127 focused checks. The fresh off-host-verified
+backup restored into `peritus_test` with 18 permanent and migration tables
+matching. Monitoring and integrity briefly returned unavailable during the
+restore and recovered before research enablement. The collector retained its
+process and restart count. Research approval 205 and authenticated enablement
+206 preserved the original 130 migrations and funded controls.
+[Audit, deployment and rollback](local_work/continuity-audit-20261203/handoff.json).
+
 ## Publication of sealed development output — 2 December
 
 The downside-resilience versus low-volatility replay sealed its report at

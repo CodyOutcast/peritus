@@ -119,18 +119,25 @@ resource/provider limits and financial qualification still govern their own
 boundaries. Future dates receive no discovery waiver. Migration108 exposes this
 scope in graph health/context and is included in the scoped research deployment.
 
-One research advisory-lock backend fences graph turns, compute and retention.
-An independent read session checks that backend's lock and current admission;
-the heartbeat never waits behind a large owner-connection catalog write.
-Job statements have a finite 30-second limit; other owner SQL retains its short
-limit. Publication still belongs to the original live lock owner.
-The scheduler hands off before the queued worker starts. Native integrity owns a
-separate audit/cache fence; eviction acquires both in fixed nonblocking order.
-Backend loss cancels work, and publication still requires its live admitted owner.
-Shared provider serialization prevents overlapping research calls. Position
-protection remains independent of research pause.
+Exclusive worker ownership fences admission, compute and publication. Migration131
+also recognizes the independent planner lease for the live graph owner. Outside
+an advertised worker phase, the planner must obtain the worker lease before
+starting a turn. The live worker backend advertises a phase only during
+immutable-packet verification or isolated replay of a scheduled development
+job bound to the reviewed source. The planner may stage one following proposal
+without starting another job. Research retention takes both leases nonblockingly.
+Native integrity owns its audit/cache fence. Capture-file eviction still requires
+the worker and audit/cache fences.
 
-Recover unfinished original tasks/jobs before proposing another experiment.
+An independent read session checks each owner and current admission without
+waiting behind owner-connection writes. Job statements retain their 30-second
+limit. Backend loss cancels work, and publication requires the live admitted
+worker. Shared provider serialization prevents overlapping research calls.
+Position protection operates independently of research pause.
+
+The worker recovers unfinished original jobs before admitting a following proposal.
+A proposal confirmed pending behind an original job consumes no deferral. Resume
+unfinished graph tasks before allocating another planning task.
 Manual non-graph jobs require explicit manual recovery. Stable operation, tool,
 request and result identities survive lost replies, cancellation and restore;
 recovery cannot create a new trial, provider allowance or consumed date. Each

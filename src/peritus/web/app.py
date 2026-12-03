@@ -23,7 +23,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from peritus.db import make_pool
 from peritus.engine.money import current_report
 from peritus.web.evidence import performance,lifecycle
-from peritus.web.workspace import account, strategies, strategy_rows
+from peritus.web.workspace import account, percent, strategies, strategy_rows
 from peritus.web.research_progress import progress as research_progress
 from peritus.settings import Settings, get_settings
 from peritus.research.policy import load_policy
@@ -34,6 +34,7 @@ from peritus.web.auth import (
 
 ROOT = Path(__file__).parent
 templates = Jinja2Templates(directory=ROOT / "templates")
+templates.env.filters["drawdown_percent"] = percent
 
 
 async def small_form(request: Request) -> dict[str, str]:

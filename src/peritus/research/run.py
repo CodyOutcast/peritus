@@ -26,7 +26,7 @@ from peritus.research.files import canonical,checksum,write_json
 from peritus.research.sandbox import command
 from peritus.research.spec import ScreenSpec,ReplaySpec,StudySpec
 from peritus.research.registry import prepare,seed_history,original_spec
-from peritus.research.job_fence import singleton
+from peritus.research.job_fence import singleton,compute_lookahead
 from peritus.operations.resources import check_resources
 
 NAMESPACE=uuid.UUID('90c60578-df81-4b10-a3c3-b836bf1c61ea')
@@ -81,7 +81,7 @@ async def wait_task(task,pool,guard,message,details,settings):
                 details|{'job_id':str(guard.job_id),'trading_authorized':False})
 
 
-async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,kind='factor_screen',*,before_isolation=None):
+async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,kind='factor_screen',*,before_isolation=None,lookahead=False):
     from peritus.research import experiment
     if kind in experiment.KINDS:
         await experiment.freeze(settings,guard,input_dir,kind)
@@ -89,7 +89,8 @@ async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,k
             'replay_study':'peritus.engine.study','chronological_evaluation':'peritus.engine.evaluation',
             'fixed_revalidation':'peritus.engine.evaluation'}[kind]
     if before_isolation is not None:await before_isolation()
-    await isolated(project,input_dir,output_dir,pool,guard,settings,module,timeout=timeout,kind=kind)
+    async with compute_lookahead(guard,lookahead):
+        await isolated(project,input_dir,output_dir,pool,guard,settings,module,timeout=timeout,kind=kind)
 
 
 async def isolated(project,input_dir,output_dir,pool,guard,settings,module,*,timeout=600,kind='packet_verification'):

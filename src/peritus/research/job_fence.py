@@ -7,6 +7,8 @@ from psycopg.rows import dict_row
 from psycopg.conninfo import conninfo_to_dict
 
 LOCK=71933506
+PLANNER_LOCK=71933507
+LOOKAHEAD_COMPUTE_LOCK=71933555
 # Native integrity may run during long research, but never while its original
 # capture files are evicted. Retention holds both locks; readers hold either.
 CAPTURE_CACHE_LOCK=71933554
@@ -64,6 +66,45 @@ class Fence:
         except asyncio.CancelledError:pass
         except Exception:
             self.lost=True;owner.cancel()
+
+
+@asynccontextmanager
+async def planning_fence(dsn):
+    """Start planning beside the sole worker only during isolated compute."""
+    async with singleton(dsn,key=PLANNER_LOCK) as guard:
+        if guard is None:
+            yield None,False
+            return
+        conn=guard.connection
+        original=(await (await conn.execute('SELECT pg_try_advisory_lock(%s) AS held',(LOCK,))).fetchone())['held']
+        if not original:
+            marker=await (await conn.execute('''SELECT EXISTS(
+                SELECT FROM pg_locks l JOIN pg_locks m ON m.pid=l.pid AND m.database=l.database
+                WHERE l.database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                  AND l.locktype='advisory' AND m.locktype='advisory'
+                  AND l.classid=0 AND m.classid=0 AND l.objsubid=1 AND m.objsubid=1
+                  AND l.objid=%s AND m.objid=%s AND l.granted AND m.granted) AS held''',
+                (LOCK,LOOKAHEAD_COMPUTE_LOCK))).fetchone()
+            if not marker['held']:
+                yield None,False
+                return
+        # The planning connection owns both locks when the worker is idle.
+        # Closing it releases the original lock as well as the planning lock.
+        yield guard,not original
+
+
+@asynccontextmanager
+async def compute_lookahead(guard,enabled):
+    if not enabled:
+        yield
+        return
+    await guard.execute('SELECT pg_advisory_lock(%s)',(LOOKAHEAD_COMPUTE_LOCK,))
+    try:
+        yield
+    finally:
+        if not guard.lost and not guard.connection.closed:
+            async with asyncio.timeout(2):
+                await guard.connection.execute('SELECT pg_advisory_unlock(%s)',(LOOKAHEAD_COMPUTE_LOCK,))
 
 
 @asynccontextmanager

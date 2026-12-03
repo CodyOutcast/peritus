@@ -24,7 +24,7 @@ from peritus.research.dataset import freeze,stamp
 from peritus.research.catalog import catalog
 from peritus.research.evaluate import audit_compatible,durable,file_map,verify_files,fsync_dir
 from peritus.research.files import canonical,checksum,write_json
-from peritus.research.job_fence import singleton,RETRYABLE,CAPTURE_CACHE_LOCK
+from peritus.research.job_fence import singleton,compute_lookahead,RETRYABLE,CAPTURE_CACHE_LOCK
 from peritus.research.policy import load_policy
 from peritus.research.spec import ReplaySpec,StudySpec
 from peritus.research.tools import json_value
@@ -347,7 +347,7 @@ async def input_plan(pool,guard,settings,job,assignment,stopped):
     return None,inventory
 
 
-async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_plan=None,*,before_verification):
+async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_plan=None,*,before_verification,lookahead=False):
     relative='research/jobs/'+str(job['id']);base=directory(settings,relative)
     original=path(settings,relative+'/input')
     expected=assignment['inputs']
@@ -392,7 +392,8 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
     # Both callers share this assignment; a local del alone would retain it.
     assignment.pop('catalog',None)
     await before_verification()
-    manifest,metadata=await verify_packet(pool,guard,settings,job,spec,original,expected,assignment['dataset_hash'])
+    async with compute_lookahead(guard,lookahead):
+        manifest,metadata=await verify_packet(pool,guard,settings,job,spec,original,expected,assignment['dataset_hash'])
     # Publication/reuse can share only the verified completed packet; mutable
     # legacy inputs retain the independent-copy fallback until verified here.
     (original/'rounds.jsonl.gz').chmod(0o440)
@@ -534,7 +535,7 @@ async def reuse_published(pool,guard,settings,job,assignment,output):
     return True
 
 
-async def publish(pool,guard,settings,job,assignment,result):
+async def publish(pool,guard,settings,job,assignment,result,*,lookahead=False):
     if job['state']!='completed':await health(guard,settings)
     validate_assignment(job,assignment)
     assignment.pop('catalog')
@@ -546,7 +547,8 @@ async def publish(pool,guard,settings,job,assignment,result):
     report=read_json(output/'report.json')
     if report!=result['report'] or digest(report)!=result['report_hash']:raise ValueError('Sealed report changed')
     spec=job_spec(job)
-    manifest,_=await verify_packet(pool,guard,settings,job,spec,original,assignment['inputs'],assignment['dataset_hash'])
+    async with compute_lookahead(guard,lookahead):
+        manifest,_=await verify_packet(pool,guard,settings,job,spec,original,assignment['inputs'],assignment['dataset_hash'])
     validate_output(report,spec,manifest,job['source_hash'])
     destination=path(settings,'research/runs/'+str(result['run_id']))
     # The service uses a private umask. Published development evidence needs
@@ -777,6 +779,8 @@ async def work(settings,identity=None,*,scheduled=False):
             job=await load_job(guard.connection,job['id'])
             assignment=await original_assignment(pool,guard,settings,job)
             spec=job_spec(job)
+            lookahead=({'lookahead':True} if scheduled and job['period']=='development'
+                and job['engineering_hash']==current_source else {})
             if specification_hash(spec)!=job['config_hash'] or job['policy_hash']!=load_policy(settings.config_file.parent).digest:
                 raise ValueError('Queued source/configuration/policy differs from the frozen batch')
             base=directory(settings,'research/jobs/'+str(job['id']))
@@ -788,7 +792,7 @@ async def work(settings,identity=None,*,scheduled=False):
                     # can run during packet hashing, staging and verification.
                     await allow_native_audit()
                 original,manifest,_=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,
-                    reuse_plan=reuse_plan,before_verification=allow_native_audit)
+                    reuse_plan=reuse_plan,before_verification=allow_native_audit,**lookahead)
                 await bind_run(guard,settings,job,spec,manifest)
                 job=await load_job(guard.connection,job['id'])
                 output=directory(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
@@ -796,7 +800,10 @@ async def work(settings,identity=None,*,scheduled=False):
                 assignment=await (await guard.execute('SELECT job_id,dataset_hash,inputs FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
                 reused=await reuse_published(pool,guard,settings,job,assignment,output) if not isinstance(spec,RevalidationSpec) else False
                 if not reused:
-                    await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind)
+                    # The serial worker still owns its original lease. Give
+                    # native audit and planning a turn during isolated work.
+                    await allow_native_audit()
+                    await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind,**lookahead)
                 if not cache_locked:
                     # A complete output is adopted on the next call without a
                     # new attempt if an audit currently owns publication I/O.
@@ -811,7 +818,7 @@ async def work(settings,identity=None,*,scheduled=False):
             del manifest,assignment
             assignment=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
-            receipt=await publish(pool,guard,settings,job,assignment,result)
+            receipt=await publish(pool,guard,settings,job,assignment,result,**lookahead)
             await resolve(pool,'research_job_failure')
             await status(pool,'research_tools','completed','Original queued research result published; no qualification or trading.',receipt)
             await status(pool,'research_job','completed','Original queued research result published; no qualification or trading.',receipt)

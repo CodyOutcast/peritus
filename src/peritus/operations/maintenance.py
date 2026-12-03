@@ -13,7 +13,7 @@ from peritus.operations.records import activity,status,issue,resolve
 from peritus.research.files import checksum
 from peritus.research.policy import load_policy
 from peritus.research.registry import seed_history
-from peritus.research.job_fence import CAPTURE_CACHE_LOCK
+from peritus.research.job_fence import CAPTURE_CACHE_LOCK,LOCK,PLANNER_LOCK
 
 
 def remove_cached(root,relative,expected,expected_size,now,allowed_roots):
@@ -198,8 +198,12 @@ async def maintain(settings):
     async with make_pool(settings.database_dsn) as pool:
         await pool.wait(timeout=5)
         async with pool.connection() as guard:
-            lock=await (await guard.execute('SELECT pg_try_advisory_lock(71933506) AS locked')).fetchone();await guard.commit()
+            lock=await (await guard.execute('SELECT pg_try_advisory_lock(%s) AS locked',(LOCK,))).fetchone();await guard.commit()
             if not lock['locked']:return {'skipped':'research_active'}
+            planner=await (await guard.execute('SELECT pg_try_advisory_lock(%s) AS locked',(PLANNER_LOCK,))).fetchone();await guard.commit()
+            if not planner['locked']:
+                await guard.execute('SELECT pg_advisory_unlock(%s)',(LOCK,));await guard.commit()
+                return {'skipped':'research_active'}
             try:
                 async with pool.connection() as conn:
                     expired=await expire_activity(conn,settings,now)
@@ -238,3 +242,7 @@ async def maintain(settings):
                 await issue(pool,'maintenance_failure','Research maintenance needs attention',
                     'Permanent ideas and evidence are retained. Inspect bounded retention/review task. Error type: '+type(exc).__name__)
                 raise
+            finally:
+                await guard.rollback()
+                await guard.execute('SELECT pg_advisory_unlock(%s),pg_advisory_unlock(%s)',(PLANNER_LOCK,LOCK))
+                await guard.commit()

@@ -275,6 +275,7 @@ REVOKE ALL ON research_control_event FROM peritus_lab,peritus_research,peritus_a
 REVOKE ALL ON FUNCTION research_enable_blockers(text,text),research_operator_state(text,text),research_approve_source(uuid,text,text,bigint),research_set_enabled(uuid,text,text,text,bigint,text,text)
  FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 GRANT EXECUTE ON FUNCTION research_operator_state(text,text),research_set_enabled(uuid,text,text,text,bigint,text,text) TO peritus_lab;
+GRANT EXECUTE ON FUNCTION research_enable_blockers(text,text) TO peritus_agent,peritus_evaluator;
 
 -- Only compact, already-published evidence and nonfinancial arming metadata.
 -- The web identity cannot access the projection table or its source builders.

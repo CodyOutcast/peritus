@@ -27,7 +27,7 @@ async def readiness(conn,source,auditor):
     value=(await (await conn.execute('SELECT research_graph_health() AS value')).fetchone())['value']
     value['expected_auditor_hash']=auditor
     reasons=graph_spec.ready(value,source)
-    stored=(await (await conn.execute('SELECT research_discovery_status(%s,%s) AS value',(source,auditor))).fetchone())['value']['readiness_blockers']
+    stored=(await (await conn.execute('SELECT research_enable_blockers(%s,%s) AS value',(source,auditor))).fetchone())['value']
     reasons=list(dict.fromkeys([*reasons,*stored]))
     if not (await (await conn.execute('SELECT research_round_guards_intact() AS value')).fetchone())['value']:
         reasons.append('research_discovery_guards_unavailable')

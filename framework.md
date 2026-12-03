@@ -617,11 +617,12 @@ broker receives keys; engineering tests use local fixtures without paid requests
 ### Scheduling and recovery
 
 One active agent task, one model request and one compute subprocess. Persist
-logical operation/run identities before effects; lost replies reuse originals.
-A dedicated PostgreSQL advisory-lock owner fences admission/publication, with an
-independent watchdog. Losing the backend cancels work. Native integrity has a
-separate audit/cache fence; eviction acquires both in fixed nonblocking order.
-Research cannot starve fresh integrity or position protection.
+logical operation and run identities before effects. Lost replies reuse originals.
+The worker retains exclusive admission and publication ownership. The planner may
+prepare one following proposal while the current worker verifies a frozen packet
+or runs its isolated development replay. Each turn needs fresh health and a live
+owner. Native integrity keeps its audit/cache fence. Research retention acquires
+both worker and planner ownership nonblockingly before removing cached evidence.
 
 Quiet turns persist a waiting reason without a model call. Technical compute has
 one bounded retry; deterministic invalid evidence is terminal. Exhausted jobs
@@ -631,14 +632,33 @@ exception in CONTRACTS, never a new trial. Checkpoints are bounded JSON context,
 not another permanent evidence store. Full broker, memory and recovery contracts
 are in [CONTRACTS.md](CONTRACTS.md#research-runtime).
 
+The planner and serial worker run on independent timers. The worker checks the
+original queue and program lifecycle on its own cadence, including during quiet
+planning periods. While an original job holds the worker, a pending proposal
+waits without consuming model decisions or retry waits. The worker finishes that
+original first, then checks the next proposal through the regular admission gates.
+
+The invention brief may identify up to eight exact ordinary replay settings that
+are already measured, reserved or technically exhausted on the current
+development scope. This feasibility information carries no performance ranks.
+An exact technical refusal stays in the task's calculation history. If time and
+capacity permit, the task can consider a materially distinct original draft
+without spending more decisions trying to reopen an exhausted calculation.
+
 A terminal graph task durably defers its own unproposed hypothesis cards. Those
 cards and all drafts remain untested permanent memory; they do not themselves
 authorize another paid invention cycle. Failed tasks grant no replacement
 allowance. Externally supplied original cards, real results and newly audited
 development scope still advance the backlog. Within the original decision budget,
 an unsupported selected mechanism may lead to an exact retrieved alternative draft
-or a scoped limitation. Revisiting deferred material needs a justified opportunity
-under current admission; it never rewrites its original thesis or verdict.
+or a scoped limitation. When the planner records an early limitation with at least
+four decisions and positive planning capacity left, it gets one review of up to
+three original alternate drafts. The review carries the original limitation note
+and excludes already considered draft identities and matching recorded cores.
+The planner may conclude that none supports a faithful, distinct test. An alternate
+requires exact retrieval, grounding, and serial admission. Revisiting deferred
+material preserves its original thesis and verdict and requires a justified
+opportunity under current admission.
 
 ## 8. Validation, qualification and releases
 

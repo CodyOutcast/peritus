@@ -92,6 +92,8 @@ def invention_prompt(generation):
         feasibility=brief['experiment_feasibility']
         context['experiment_feasibility']={key:feasibility.get(key)
             for key in ('plan_hash','round_id','remaining_configurations','scope')}
+        if feasibility.get('unavailable_replay_slots'):
+            context['experiment_feasibility']['unavailable_replay_slots']=feasibility['unavailable_replay_slots']
         context['experiment_feasibility']['questions']=[{key:row.get(key)
             for key in ('feature','question','state','minimum_counted_configurations')}
             for row in feasibility.get('questions',[])]
@@ -127,6 +129,9 @@ def invention_prompt(generation):
             'inputs explicit under their own names; a canonical name does not authorize a new derived feature. '
             'experiment_feasibility lists the exhaustive currently reviewed calculation types and complete minimum '
             'configuration costs. It is an engineering constraint, not evidence for a mechanism or a strategy template. '
+            'unavailable_replay_slots lists exact ordinary replay settings already measured, queued or technically exhausted. '
+            'Prefer a distinct measurable mechanism when its proposed test would rely on one of those replays. '
+            'Parameter changes alone do not justify another test. '
             'An ordinary one-book experiment ranks exactly one reviewed score. Extra filters, interactions, joint scores, '
             'conditional regressions or matched contrasts are unsupported unless that exact reviewed protocol is supplied. '
             'rank_blend is one reviewed score combining two or three distinct simple-feature cross-sectional ranks, '

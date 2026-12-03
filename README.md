@@ -4,12 +4,12 @@ Peritus is a private Solana research lab for long-only, post-graduation canonica
 PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Last recorded system status, 30 November 2026:** research is enabled at
-revision 180. Retrieved drafts supply the exact text for hypothesis grounding.
-All 97 targeted checks passed, and the normal scheduler admitted a new
-range-position development backtest at 10:46 Shanghai. Trading is disabled at
-zero capital.
-[Current evidence and rollback](local_work/research-grounding-bind-20261130/handoff.json).
+**Last recorded system status, 3 December 2026:** research is enabled at
+revision 209. The planner can prepare one following proposal during the
+worker's verified packet reads or isolated development replay.
+Seven protected historical test days await a passing development candidate.
+Trading is disabled at zero capital.
+[Current evidence and rollback](local_work/research-throughput-20261203/handoff.json).
 
 The earlier bounded risk review produced no qualifying control. Smaller sizing
 delayed losses, tighter entry costs changed neither tested signal and longer

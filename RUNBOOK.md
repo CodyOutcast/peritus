@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **2 December 2026**. Product rules and workflow are in
+Updated **3 December 2026**. Product rules and workflow are in
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -9,6 +9,26 @@ review; their old pending statements do not authorize operations.
 ## Deployment baseline
 
 The current research source is
+`d71327a8831899c2dabb8f00481837785b38e1747c55c5b84037dc487bc3a80c`,
+approved at revision 208 and enabled at 209 on 3 December. A planner can stage
+one following proposal while the current development job verifies frozen data
+or runs isolated replay. The worker remains serial and supervises against the
+original readiness blockers. The invention brief carries exact unavailable
+replay settings, and exhausted attempts remain closed. Migration131 adds
+planner lease recognition while preserving original ownership.
+[Throughput audit and rollback](local_work/research-throughput-20261203/handoff.json).
+
+The preceding research source was
+`2b5c01f65a0e3e9676886b275c3be4d1fd4e8b8b8a9bab765a293b5416330cfc`,
+approved at revision 205 and enabled at revision 206 on 3 December. The planner
+can consider up to three original alternatives after an early limitation inside
+the same eight-decision task. The worker uses its independent timer. The
+Research page formats recorded drawdown through the same decimal reader as the
+account dashboard. The rollout verified 127 focused checks and an isolated
+restore with 18 matching schema and research tables.
+[Verification and rollback](local_work/continuity-audit-20261203/handoff.json).
+
+The preceding research source was
 `245b6c63f65b565d2a65bb9928c282924e6edc18f5c38123d8fabd6cb44cd9d2`,
 approved at revision 202 and authenticated at revision 203 on 2 December.
 The sealed-publication path allows native audits during checksum verification
@@ -515,6 +535,12 @@ free-disk floor**. Only verified remote copies can be evicted with both reader
 fences. Open, corrupt, unarchived, unfinished or recently hydrated evidence stays
 pinned. Permanent records and COS evidence have no TTL.
 
+Archive verification checks the remote object's bytes. To investigate public
+exposure, inspect bucket ACLs and policy, then try anonymous listing and metadata
+requests for known archived objects from each evidence class. An anonymous
+denial describes current access. An audit of past access needs retained access
+logs or other historical evidence.
+
 The deployed research cache target is 40 GiB; checkout default is 20 GiB. Targets
 do not cap PostgreSQL/WAL, backups or all filesystem allocations. For each research
 window, inventory original local/restorable artifacts and budget frozen copies,
@@ -604,6 +630,19 @@ acceptance/hydration is in
 [CONTRACTS.md](CONTRACTS.md#manual-operation-after-approved-rollout).
 
 ## Backup, restore and rollback
+
+The throughput rollout retains exact rollback bytes and the verified fresh
+backup in `/opt/peritus/recovery/research-throughput-20261203/`. Its
+`rollout.py --check` checks both source copies and the migration checksum.
+Roll back only while research is paused and idle. Keep migration131 in place
+for compatibility and renew audited source approval before enabling.
+
+The 3 December continuity and dashboard rollout retains the exact source and
+systemd unit at `/opt/peritus/recovery/continuity-audit-20261203/`.
+Run its `rollout.py --check` with the installed Python to verify those bytes.
+An actual rollback requires an authenticated pause and idle research, followed
+by renewed source approval and authenticated enablement. The saved manifest
+identifies the checksum-verified backup restored into `peritus_test`.
 
 The latest rollback script is
 `/opt/peritus/recovery/research-publish-audit-20261202/deploy.py`.
@@ -817,6 +856,20 @@ It reads the original trusted admission on a later turn. A refusal can be correc
 within the same eight-decision budget; an unchanged refusal stops. Missing receipt
 status gets at most eight bounded waits with no extra model call. The worker owns
 all admission, original job priority and attempt/trial gates.
+
+The scheduler and worker have independent systemd timers. A waiting scheduler
+turn no longer starts the worker. The worker's nominal one-minute interval
+continues to check original jobs, pending proposals and program lifecycle. An
+early model limitation with room to retrieve, ground and propose can yield to
+one review of distinct original alternate drafts inside the same task. The
+limitation, decision count and original draft receipts stay in the journal.
+
+The planner can stage one proposal during the current scheduled development
+job's frozen-packet verification or isolated replay. The worker retains its
+exclusive lease. A visible `queued_behind_original_job` is an expected pending
+state and consumes no decision or deferral. Compare time from queue admission
+to terminal state, last publication, pending proposals, and recorded supervisor
+interruptions. Timer success alone measures service availability.
 
 The scheduled worker also checks that systemd reports the collector active before
 starting. This catches an automatic collector restart between monitor samples.

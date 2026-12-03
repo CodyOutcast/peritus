@@ -259,6 +259,73 @@ async def test_empty_attempt_is_recorded_once_without_trials_or_an_unchanged_bac
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('advance',[True,False])
+async def test_early_limitation_reviews_original_alternate_once_inside_the_same_task(settings,monkeypatch,advance):
+    from peritus.research import jobs
+    from test_private_evaluation import add_native
+
+    settings=await admitted(settings)
+    monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
+    end=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
+    await add_native(settings,{'begins_at':end-timedelta(days=14)+timedelta(minutes=1)})
+
+    class AlternateModel(CreativeModel):
+        def __init__(self):
+            super().__init__()
+            self.decisions=[]
+
+        async def complete(self,identity,messages,**kwargs):
+            decision=kwargs['decision']
+            self.decisions.append(decision)
+            prompt=json.loads(messages[0]['content'])
+            if decision in (1,2):
+                request={'action':'record_note','idea_id':prompt['backlog']['idea_id'],'kind':'limitation',
+                    'text':f'Labelled fixture limitation at decision {decision}: no faithful test for this original mechanism.'}
+                if decision==2:
+                    alternate=prompt['alternate_review']
+                    assert len(alternate['drafts'])==1
+                    assert 'limitation at decision 1' in alternate['limitation_excerpt']
+                    assert alternate['drafts'][0]['note_id']!=prompt['invention']['selected_draft']['note_id']
+                    self.alternate_id=alternate['drafts'][0]['note_id']
+                    if advance:
+                        request={'action':'read_notes','idea_id':prompt['backlog']['idea_id'],'kind':'finding',
+                            'note_id':self.alternate_id,'limit':1}
+                return {'status':'completed','result':{'request':request,
+                    'rationale':'Use only a materially distinct original draft and the remaining decisions.'}}
+            if decision==3:
+                assert 'alternate_review' not in prompt
+                assert prompt['working_draft']['note_id']==self.alternate_id
+                prompt['invention']['selected_draft']=prompt['working_draft']
+                messages=[{'role':'user','content':canonical(prompt).decode()}]
+            return await super().complete(identity,messages,**kwargs)
+
+    model=AlternateModel()
+    async with make_pool(settings.database_dsn) as pool:
+        client=ToolStub(pool,settings,legacy_context=False)
+        first=await graph.step(settings,tools=client,inference=model)
+        review=await graph.step(settings,tools=client,inference=model)
+        assert review['task_id']==first['task_id'] and review['reason']=='review_original_alternate_drafts'
+        assert review['decisions']==2
+        next_turn=await graph.step(settings,tools=client,inference=model)
+        if advance:
+            assert next_turn['reason']=='read_notes'
+            assert (await graph.step(settings,tools=client,inference=model))['reason']=='propose_hypothesis'
+            assert (await graph.step(settings,tools=client,inference=model))['reason']=='propose_experiment'
+            assert (await jobs.work(settings,scheduled=True))['state']=='completed'
+            assert model.decisions==[0,1,2,3,4]
+        final=await graph.step(settings,tools=client,inference=model)
+        if advance and final['state']!='completed':
+            final=await graph.step(settings,tools=client,inference=model)
+        assert final['state']=='completed' and final['task_id']==first['task_id']
+        if not advance:
+            assert final['decisions']==3 and model.decisions==[0,1,2]
+            assert (await graph.step(settings,tools=client,inference=model))['reason']=='unchanged_backlog_already_processed'
+        async with pool.connection() as conn:
+            assert (await (await conn.execute('SELECT count(*) AS n FROM research_graph_task')).fetchone())['n']==1
+            assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==int(advance)
+
+
+@pytest.mark.asyncio
 async def test_unknown_delivery_reuses_original_draft_ids_and_first_model_slot(settings):
     settings=await admitted(settings);model=CreativeModel()
     class LostOnce(ToolStub):

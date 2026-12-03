@@ -57,7 +57,7 @@ async def test_terminal_card_does_not_rearm_paid_work_or_disappear_from_memory(s
                 final=await graph.step(settings,tools=broker,inference=model)
                 if final['state']=='completed':break
             assert final['state']=='completed'
-            assert final['decisions']==(8 if kind=='budget_exhausted' else 3)
+            assert final['decisions']=={'source_review':3,'limitation':4,'budget_exhausted':8}[kind]
         calls=len(model.calls)
         for _ in range(3):
             quiet=await graph.step(settings,tools=ToolStub(pool,settings,legacy_context=False),inference=model)

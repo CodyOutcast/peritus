@@ -133,6 +133,7 @@ async def research_context(conn,settings):
         opportunities.append({name:value[name] for name in ('proposal_id','purpose','state','hypothesis_card_id','config_hash')}|
             {name:value['configuration'][name] for name in ('feature','lookback_minutes','horizon_minutes')})
     next_data=None
+    window=None
     if not graph_spec.ready(health,source_hash):
         latest=await (await conn.execute('SELECT starts_at,development_end FROM research_round ORDER BY starts_at DESC LIMIT 1')).fetchone()
         try:window=development_window(health,latest)
@@ -163,6 +164,28 @@ async def research_context(conn,settings):
         'questions':[{key:row[key] for key in ('feature','question','state','minimum_counted_configurations')}
             for row in research_plan['questions']],
         'scope':'Reviewed calculation availability and cost only; no recipe, predictive evidence or admission authority.'}
+    if window:
+        from psycopg.types.json import Jsonb
+        from peritus.research.spec import ReplaySpec
+        base=ReplaySpec.model_validate_json((settings.config_file.parent/'research/momentum_replay.json').read_text())
+        rows=await (await conn.execute('''SELECT v.config->>'feature' AS feature,
+                (v.config->>'lookback_minutes')::int AS lookback_minutes,
+                (v.config->>'horizon_minutes')::int AS horizon_minutes,(v.config->>'top_n')::int AS top_n
+            FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id
+            JOIN research_batch b ON b.id=j.batch_id
+            WHERE j.period='development' AND b.starts_at=%s AND b.development_end=%s
+              AND (j.state IN ('completed','queued','running') OR (j.state='technical_failure' AND j.attempt>=2))
+              AND v.config->>'feature'=ANY(%s)
+              AND research_calculation_hash_v1(v.config)=
+                  research_calculation_hash_v1(%s::jsonb||jsonb_build_object('feature',v.config->'feature',
+                    'lookback_minutes',v.config->'lookback_minutes','horizon_minutes',v.config->'horizon_minutes',
+                    'top_n',v.config->'top_n','warmup_minutes',greatest(%s,(v.config->>'lookback_minutes')::int)))
+            GROUP BY 1,2,3,4 ORDER BY bool_or(j.state='technical_failure') DESC,max(j.created_at) DESC,1,2,3,4 LIMIT 8''',
+            (window['begins_at'],window['ends_at'],
+            [f for f in primitive_review['primitives'] if f not in ('rank_blend','depth_deficit_avoidance')],
+            Jsonb(base.model_dump()),base.warmup_minutes))).fetchall()
+        if rows:
+            generation['brief']['experiment_feasibility']['unavailable_replay_slots']=rows
     generation['brief']['constraints'].append('Planning capacity (requires trusted admission): '+str(planning_allowance.get('remaining'))+
         '; mandatory comparison books must fit together. Unsupported or unaffordable drafts may be retained but not computed.')
     if planning_allowance.get('program_id'):
