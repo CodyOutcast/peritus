@@ -99,13 +99,22 @@ async def publish_projection(c,p,data):
 
 @pytest.mark.asyncio
 async def test_v2_seals_latest_split_and_protects_every_future_day(settings):
+    from test_capture_boundary import ROLE, install_grants
+
     source,auditor,data=full_health(settings.database_dsn)
     # Two bad dates, including one in the older development selection.
     for n in (3,17):
         data['days'][-n]['archive_verified']=False
-    with psycopg.connect(settings.database_dsn) as c:c.execute("UPDATE service_status SET details=%s WHERE name='collection_integrity'",(Jsonb(data),))
+    with psycopg.connect(settings.database_dsn) as c:
+        c.execute("UPDATE service_status SET details=%s WHERE name='collection_integrity'",(Jsonb(data),))
+        assert c.execute("""SELECT has_function_privilege('peritus_evaluator',
+            'research_eligible_windows_valid(jsonb,timestamptz,timestamptz,integer)', 'EXECUTE')""").fetchone()[0]
+        c.execute(f'GRANT USAGE ON SCHEMA public TO {ROLE}')
+        install_grants(c,'peritus_evaluator')
     async with make_pool(settings.database_dsn) as pool:
-        async with pool.connection() as c:p=await program.ensure(c,settings,source,auditor)
+        async with pool.connection() as c, c.transaction():
+            await c.execute(f'SET LOCAL ROLE {ROLE}')
+            p=await program.ensure(c,settings,source,auditor)
         assert p['policy']['version']=='historical_oos_program_v2'
         assert len(p['policy']['development_windows'])==2
         async with pool.connection() as c:

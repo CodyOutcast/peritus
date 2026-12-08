@@ -67,7 +67,7 @@ def forbidden(*args,**kwargs):raise AssertionError('Recovery must reuse original
 
 
 @pytest.mark.asyncio
-async def test_native_audit_defers_packet_io_without_an_attempt_and_runs_during_compute(job_settings,monkeypatch):
+async def test_native_audit_defers_input_preflight_and_can_run_during_packet_build_and_compute(job_settings,monkeypatch):
     settings=job_settings;identity,_,_=await queued(settings)
     from peritus.research.job_fence import CAPTURE_CACHE_LOCK
     async with await psycopg.AsyncConnection.connect(settings.database_dsn,autocommit=True) as probe:
@@ -76,16 +76,27 @@ async def test_native_audit_defers_packet_io_without_an_attempt_and_runs_during_
         assert result['state']=='waiting' and result['reason']=='native_capture_audit_active'
         assert rows(settings)['research_run_job'][0]['attempt']==0
         await probe.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
-        original=jobs.run.isolated;observed=[]
+        build=jobs.audit_input
+        observed=[]
+
+        def audit_input(*args):
+            with psycopg.connect(settings.database_dsn,autocommit=True) as native:
+                assert not native.execute('SELECT pg_try_advisory_lock(%s)',(LOCK,)).fetchone()[0]
+                assert native.execute('SELECT pg_try_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,)).fetchone()[0]
+                observed.append('build')
+                return build(*args)
+
+        original=jobs.run.isolated
         async def isolated(*args,**kwargs):
             if kwargs.get('kind')=='portfolio_replay':
                 held=(await (await probe.execute('SELECT pg_try_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,))).fetchone())[0]
-                assert held;observed.append(True)
+                assert held;observed.append('compute')
                 await probe.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
             return await original(*args,**kwargs)
+        monkeypatch.setattr(jobs,'audit_input',audit_input)
         monkeypatch.setattr(jobs.run,'isolated',isolated)
         assert (await jobs.work(settings,identity))['state']=='completed'
-        assert observed==[True] and rows(settings)['research_run_job'][0]['attempt']==1
+        assert observed==['build','compute'] and rows(settings)['research_run_job'][0]['attempt']==1
 
 
 @pytest.mark.asyncio

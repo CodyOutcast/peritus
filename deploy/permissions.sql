@@ -360,6 +360,7 @@ GRANT SELECT ON research_program_end TO peritus_lab,peritus_research,peritus_age
 GRANT INSERT ON research_program_end TO peritus_evaluator;
 
 -- Versioned eligible-day plans retain original program rows and trials.
+GRANT EXECUTE ON FUNCTION public.research_eligible_windows_valid(jsonb,timestamptz,timestamptz,integer) TO peritus_evaluator;
 REVOKE ALL ON research_program_eligible_plan,research_program_oos_selection FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 GRANT SELECT ON research_program_eligible_plan,research_program_oos_selection TO peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_check;
 GRANT INSERT ON research_program_oos_selection TO peritus_evaluator;

@@ -1,5 +1,65 @@
 # Implementation status and verification
 
+## Expanded storage and development recovery — 8 December
+
+The operator expanded the VM volume from 100 GiB to 150 GiB. The root partition
+and ext4 filesystem grew online with the original partition start and identity
+preserved. Post-resize free space was about 62 GiB. The partition layout and
+original cleanup configuration are recorded in
+`/opt/peritus/recovery/storage-20261208/` with the verified backup manifest.
+
+The last 28 complete UTC days held 71.25 GiB of market files, averaging 2.54 GiB
+per day. The archive service now targets 76 GiB locally through its operations
+policy. This storage policy is separate from the approved research source. The
+30-day target, eight-day emergency minimum and 10 GiB disk reserve still apply.
+All 25 focused operations, retention and partial-restore checks passed.
+
+The bulk recovery command reads one frozen development catalog, verifies each
+restored object against the registered byte count and checksum, and records
+verified batches durably. It holds the research singleton, leaves the collector
+and archive delivery active, and waits out native audits between batches. One
+native audit timed out during the initial transfer and resumed after the restore
+yielded storage I/O. No snapshot minutes were lost during the observed interval.
+
+The restore verified 90,882 original objects and needed about 28 GiB. The first
+packet build began at 11:53 Shanghai and lost admission supervision on attempt
+one. The review reproduced the separate audit lock exclusion during a first-time
+build. The worker now releases that lock after assigning and validating the
+catalog, with the research singleton still preventing eviction. All 77 focused
+checks passed. The fresh backup restored successfully into `peritus_test`.
+Approval 211 and authenticated enablement 212 resumed the original job using
+its retained catalog, configuration, trial and remaining attempt. At 12:10 the
+packet was still growing on attempt two, with fresh native audits and no research
+admission blockers. The original native auditor identity was preserved.
+
+The collector restarted automatically during the pre-deployment backup after a
+receipt-retry query exceeded its database deadline. Snapshot accounting still
+showed 60 of 60 minutes. Migration 133 added a concurrent partial index for
+eligible retry candidates. The measured empty-queue lookup went from examining
+9,618 filtered rows to a one-buffer index-only scan. Twenty verification tests
+passed with the index. The receipt attempt cap and retry backoff are unchanged.
+
+## Research program rollover and storage — 8 December
+
+The previous development program expired at 08:00 Shanghai on 5 December.
+New program creation then failed because the serial evaluator lacked execute
+permission on the eligible-window validator used by the program CHECK constraint.
+Migration132 grants only that permission. The provisioning recipe now has the
+same grant. The scoped-worker test reproduced the failure and all 65 focused
+checks passed after the fix. The 8 December off-host-verified dump matched its
+registered SHA-256 and passed the archive catalog check. Exact prior permission
+bytes and the backup manifest are in `/opt/peritus/recovery/eligible-program-grant-20261208/`.
+
+The worker opened replacement program `1fff7105-ad73-58e3-91c4-c228ae1537ee`
+at 10:58 Shanghai. Its 14 development days passed the native audit, and it had
+five eligible untouched days toward the seven-day historical evaluation. At
+10:59 the worker queued the physical-depth-growth replay
+`1f5fd0c8-40e7-5d1d-aa59-fed59cc8ffe7`. The exact frozen catalog needs 90,062
+evicted files (27.56 GiB), all registered as remotely verified. No existing
+packet covers the same development window. Free space was 14.50 GiB. Full
+hydration requires 37.56 GiB free just to preserve the 10 GiB reserve, with
+replay scratch additional. The replay remains queued at zero attempts.
+
 ## Development test throughput — 3 December
 
 From 13:05 Shanghai on 2 December through 13:05 on 3 December, one development

@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **3 December 2026**. Product rules and workflow are in
+Updated **8 December 2026**. Product rules and workflow are in
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -8,7 +8,20 @@ review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
 
-The current research source is
+Research is enabled at revision 212 on source
+`281a313735f90e0348f820a62e1006b66dc21658e4fd0d4cd5c6fda705806934`.
+First-time packet builds let native audits refresh while the serial research
+lock continues to fence eviction. The exact prior source bytes and verified
+backup are retained in `/opt/peritus/recovery/storage-20261208/`. Migration 133
+adds a partial index for the collector's existing retry query.
+
+On 8 December, migration132 restored the serial evaluator's ability to open
+eligible-day programs. The grant covers only the date-window validator used by
+the `research_program` CHECK constraint and is included in `deploy/permissions.sql`.
+Production retained the original ACL, permissions file and verified backup
+manifest in `/opt/peritus/recovery/eligible-program-grant-20261208/`.
+
+The preceding research source was
 `d71327a8831899c2dabb8f00481837785b38e1747c55c5b84037dc487bc3a80c`,
 approved at revision 208 and enabled at 209 on 3 December. A planner can stage
 one following proposal while the current development job verifies frozen data
@@ -541,8 +554,9 @@ requests for known archived objects from each evidence class. An anonymous
 denial describes current access. An audit of past access needs retained access
 logs or other historical evidence.
 
-The deployed research cache target is 40 GiB; checkout default is 20 GiB. Targets
-do not cap PostgreSQL/WAL, backups or all filesystem allocations. For each research
+The archive service uses a 76 GiB market cache target from `deploy/cleanup.toml`
+on the expanded disk. Targets do not cap PostgreSQL/WAL, backups or all filesystem
+allocations. For each research
 window, inventory original local/restorable artifacts and budget frozen copies,
 compression/output/scratch plus ongoing capture reserve. The recorded fifteen-day
 original set was about 35.5 GB. Old 49-GiB-host projections are historical, not
@@ -558,7 +572,7 @@ with their existing identities. `peritus-scratch-cleanup.timer` runs daily at
 11:40 Asia/Shanghai as ubuntu under the shared test lock. No model/search
 requests, source approval, research enablement or funded activation are involved.
 
-- Market target: 30 days subject to the existing 40 GiB deployed cache target,
+- Market target: 30 days subject to the 76 GiB deployed cache target,
   eight-day protected minimum, reader locks and disk reserve. A target is not a
   capacity guarantee. Verified COS originals and permanent records have no TTL.
 - Local dumps: keep at least seven recent successful copies, seven available
@@ -598,6 +612,14 @@ It budgets the complete requested missing set before any transfer, preserves the
 fence, and pins restored copies for 24 hours. It never starts research. A queued
 job still needs its original input/copy/output preflights; missing inputs wait.
 The existing exact packet-hydration commands below remain available.
+
+For a queued development job with a frozen local catalog, `hydrate-development.py`
+under the installed `deploy/` directory inventories that one catalog and previews
+the missing files by default. Run with the installed Python, the original job UUID
+and `--apply` to recover. The helper checks registered identities, reserves space
+for the complete restore and initial replay scratch, yields to the native audit,
+and records verified files in resumable batches. The ordinary worker still audits
+the frozen inputs and applies its own resource checks before attempting replay.
 
 Queued development work first freezes its catalog and checks local originals
 before consuming an execution attempt. If raw cache was evicted, it may reuse a

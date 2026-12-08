@@ -786,11 +786,10 @@ async def work(settings,identity=None,*,scheduled=False):
             base=directory(settings,'research/jobs/'+str(job['id']))
             async with run.pinned_kernel(settings.config_file.parent.parent,path(settings,job['source_path']),job['source_hash'],base) as frozen:
                 audit_compatible(settings.config_file.parent.parent.resolve(),frozen)
-                if reuse_plan is not None:
-                    # Reuse reads an assigned immutable job packet. The research
-                    # singleton still prevents eviction while fresh native audits
-                    # can run during packet hashing, staging and verification.
-                    await allow_native_audit()
+                # The frozen catalog and the research singleton protect original
+                # bytes against eviction. Let native audits refresh admission
+                # during a first-time build as well as during packet reuse.
+                await allow_native_audit()
                 original,manifest,_=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,
                     reuse_plan=reuse_plan,before_verification=allow_native_audit,**lookahead)
                 await bind_run(guard,settings,job,spec,manifest)

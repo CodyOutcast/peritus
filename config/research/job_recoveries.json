@@ -27,6 +27,15 @@
       "catalog_hash": "777b7fc1cb7f1edc0eafe9c751b0f69212f12d0b580a06ebc767d920fdd424ff",
       "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
       "reason": "Publish the sealed result from attempt two under the reviewed audit scheduling repair. Verify the original packet, catalog and output hashes and retain the run, trial and both attempts. The result uses the original frozen computation and may not be recomputed."
+    },
+    {
+      "job_id": "1f5fd0c8-40e7-5d1d-aa59-fed59cc8ffe7",
+      "engineering_hash": "d71327a8831899c2dabb8f00481837785b38e1747c55c5b84037dc487bc3a80c",
+      "source_hash": "b052315faaa2e71ef040d527ae2201375e5ed2d8db91583c07c6d81febd5271f",
+      "config_hash": "2fd5a208990b600321af9e83862152e19e1e110063294fdb6eef4d4fb6955a02",
+      "catalog_hash": "4a29d6b15ceedb391752f0bf93da427c5b513316eba37d0f565925ac350023b4",
+      "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+      "reason": "Apply the reviewed scheduling fix to the original first-time packet build so the native audit can refresh during decoding. Retain the original frozen strategy, catalog, source, trial and attempt allowance."
     }
   ]
 }

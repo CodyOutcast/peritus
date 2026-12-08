@@ -265,7 +265,7 @@ async def test_market_preview_targets_thirty_days_and_preserves_pressure_floor(s
     config = cleanup.policy()
     old = NOW-timedelta(days=29)
     policy = deepcopy(settings.policy)
-    policy['storage']['local_cache_target_bytes'] = 1024
+    policy['storage']['local_cache_target_bytes'] = 1
     settings = settings.model_copy(update={'policy': policy})
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute('''INSERT INTO artifact(id,kind,relative_path,sha256,byte_size,row_count,
@@ -274,12 +274,40 @@ async def test_market_preview_targets_thirty_days_and_preserves_pressure_floor(s
             (uuid.uuid4(),'a'*64,old,old,NOW))
     report, state = await cleanup.archive(settings, False, config)
     assert report['target_days'] == 30 and not report['candidates']
-    policy['storage']['local_cache_target_bytes'] = 1
+    assert report['cache_target_bytes'] == config.pop('market_cache_target_bytes')
     report, state = await cleanup.archive(settings, False, config)
     assert report['pressure'] and report['effective_days'] == 8 and len(report['candidates']) == 1
     assert settings.policy['storage']['local_cache_days'] == 28
     with psycopg.connect(settings.database_dsn) as conn:
         assert conn.execute('SELECT local_pruned_at FROM artifact').fetchone()[0] is None
+
+
+def test_development_restore_records_verified_files_when_a_download_fails(tmp_path, monkeypatch):
+    hydration_spec = importlib.util.spec_from_file_location('peritus_development_hydration',
+                                                              Path('deploy/hydrate-development.py'))
+    hydration = importlib.util.module_from_spec(hydration_spec)
+    hydration_spec.loader.exec_module(hydration)
+    settings = SimpleNamespace(data_dir=tmp_path, policy={'collection': {'local_disk_floor_bytes': 1024}})
+    rows = [{'id': name, 'relative_path': name, 'byte_size': 7} for name in ('first', 'failed', 'last')]
+    requests = []
+    downloads = []
+    (tmp_path/'first').write_bytes(b'fixture')
+
+    def restore_file(_settings, row, *_args, **_kwargs):
+        downloads.append(row['id'])
+        if row['id'] == 'failed':
+            raise TimeoutError('fixture archive request')
+        return row['id'] == 'last'
+
+    monkeypatch.setattr(hydration.shutil, 'disk_usage', lambda _path: SimpleNamespace(free=20*1024**3))
+    monkeypatch.setattr(hydration, 'wait_for_native_audit', lambda: None)
+    monkeypatch.setattr(hydration, 'client', lambda _settings: object())
+    monkeypatch.setattr(hydration, 'restore_file', restore_file)
+    monkeypatch.setattr(hydration, 'request', lambda _child, *receipt: requests.append(receipt))
+    with pytest.raises(RuntimeError, match='TimeoutError'):
+        hydration.restore(settings, None, rows, 14, workers=2)
+    assert set(downloads) == {'first', 'failed', 'last'}
+    assert requests == [('restored', ['first', 'last'], 7)]
 
 
 def test_scratch_status_handoff_needs_no_development_database_access(settings):

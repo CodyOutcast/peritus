@@ -1,5 +1,7 @@
 # Operations-only policy. Research admission/risk/financial policy is unchanged.
 market_target_days = 30
+# Measured 28-day archive is 71.25 GiB on the expanded 150 GiB volume.
+market_cache_target_bytes = 81604378624 # 76 GiB
 backup_minimum_copies = 7
 backup_minimum_days = 7
 backup_batch_files = 8

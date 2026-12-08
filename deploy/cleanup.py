@@ -34,6 +34,10 @@ def policy():
         raise ValueError('Cleanup batch exceeds reviewed bound')
     if type(values.get('backup_batch_files')) is not int or not 1 <= values['backup_batch_files'] <= 8:
         raise ValueError('Backup cleanup exceeds reviewed bound')
+    if 'market_cache_target_bytes' in values:
+        cache_target = values['market_cache_target_bytes']
+        if type(cache_target) is not int or cache_target <= 0:
+            raise ValueError('Invalid market cache byte target')
     return values
 
 
@@ -367,9 +371,12 @@ async def archive(settings, apply, config):
     from peritus.operations.records import status, issue, resolve
     p = dict(settings.policy)
     p['storage'] = {**p['storage'], 'local_cache_days': config['market_target_days']}
+    if 'market_cache_target_bytes' in config:
+        p['storage']['local_cache_target_bytes'] = config['market_cache_target_bytes']
     settings = settings.model_copy(update={'policy': p})
     report = report_base(settings, 'market', apply)
     report['target_days'] = config['market_target_days']
+    report['cache_target_bytes'] = p['storage']['local_cache_target_bytes']
     report['minimum_days'] = p['storage']['minimum_market_cache_days']
     async with make_pool(settings.database_dsn) as pool:
         await pool.wait(timeout=5)
