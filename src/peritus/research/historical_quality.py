@@ -5,7 +5,6 @@ carry a separately checked receipt; old packets keep their original verdicts.
 """
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import hashlib
 import json
 
 from peritus.research.files import canonical
@@ -90,7 +89,8 @@ def receipt(manifest,stage,intervals,*,version=VERSION):
 def attach(manifest,stage,intervals,*,version=VERSION):
     manifest['acceptance']['historical_quality']=receipt(manifest,stage,intervals,version=version)
     manifest.pop('dataset_hash',None)
-    manifest['dataset_hash']=hashlib.sha256(canonical(manifest)).hexdigest()
+    from peritus.research.packet import packet_digest
+    manifest['dataset_hash']=packet_digest(manifest)
     return manifest
 
 

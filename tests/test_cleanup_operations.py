@@ -266,12 +266,18 @@ async def test_market_preview_targets_thirty_days_and_preserves_pressure_floor(s
     old = NOW-timedelta(days=29)
     policy = deepcopy(settings.policy)
     policy['storage']['local_cache_target_bytes'] = 1
+    # Isolate this retention-policy fixture from the real host's disk usage.
+    policy['collection']['local_disk_floor_bytes'] = 1024**2
     settings = settings.model_copy(update={'policy': policy})
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute('''INSERT INTO artifact(id,kind,relative_path,sha256,byte_size,row_count,
             first_received,last_received,remote_key,verified_remote_at)
             VALUES(%s,'raw_chain','raw/fixture.gz',%s,7,1,%s,%s,'peritus/raw/fixture.gz',%s)''',
             (uuid.uuid4(),'a'*64,old,old,NOW))
+        conn.execute('''INSERT INTO artifact(id,kind,relative_path,sha256,byte_size,row_count,
+            first_received,last_received,remote_key,verified_remote_at)
+            VALUES(%s,'raw_chain','raw/wrong.gz',%s,7,1,%s,%s,'peritus/raw/other.gz',%s)''',
+            (uuid.uuid4(),'b'*64,old,old,NOW))
     report, state = await cleanup.archive(settings, False, config)
     assert report['target_days'] == 30 and not report['candidates']
     assert report['cache_target_bytes'] == config.pop('market_cache_target_bytes')
@@ -279,7 +285,7 @@ async def test_market_preview_targets_thirty_days_and_preserves_pressure_floor(s
     assert report['pressure'] and report['effective_days'] == 8 and len(report['candidates']) == 1
     assert settings.policy['storage']['local_cache_days'] == 28
     with psycopg.connect(settings.database_dsn) as conn:
-        assert conn.execute('SELECT local_pruned_at FROM artifact').fetchone()[0] is None
+        assert conn.execute('SELECT count(*) FROM artifact WHERE local_pruned_at IS NOT NULL').fetchone()[0] == 0
 
 
 def test_development_restore_records_verified_files_when_a_download_fails(tmp_path, monkeypatch):

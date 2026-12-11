@@ -133,7 +133,9 @@ class CreativeModel:
                         'rationale':'Reuse is not another trial; this fixture chooses a scoped limitation within the same allowance.'}
                 elif working:
                     from test_experiment_proposals import request
-                    data=working['data'];result={'request':request(data['note_id'],data['memory_call_id']),
+                    data=working['data'];experiment=request(data['note_id'],data['memory_call_id'])
+                    if prompt.get('research_plan',{}).get('version')=='bounded_research_agenda_v2':experiment['analysis']='edge_screen'
+                    result={'request':experiment,
                         'rationale':'Test the grounded original conjecture without claiming novel lineage or financial acceptance.'}
                 else:
                     chosen=prompt['invention']['selected_draft'];original=chosen['draft']

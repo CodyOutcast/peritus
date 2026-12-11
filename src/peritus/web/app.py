@@ -94,7 +94,9 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         progress_facts=await (await conn.execute('''SELECT
             (SELECT count(*) FROM strategy_variant) AS registered_configurations,
             (SELECT max(finished_at) FROM research_run WHERE state='completed'
-             AND kind IN ('portfolio_replay','replay_study')) AS last_completed_at''')).fetchone()
+             AND kind IN ('portfolio_replay','replay_study')) AS last_completed_at,
+            (SELECT max(finished_at) FROM research_run WHERE state='completed' AND kind='factor_screen'
+             AND config->>'cost_model'='independent_native_round_trips_v1') AS last_edge_screen_at''')).fetchone()
         round_jobs=(await (await conn.execute('''SELECT research_strategy_jobs(ARRAY(
             SELECT t.variant_id FROM strategy_trial t JOIN research_batch b ON b.id=t.batch_id
             WHERE b.starts_at=%s AND b.development_end=%s AND b.program_id IS NOT DISTINCT FROM %s)) AS value''',

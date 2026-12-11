@@ -1,0 +1,22 @@
+{
+ "version":"alpha_discovery_v2_pilot_v1",
+ "authority":"Operator approval 2026-12-10; development diagnostics only",
+ "question":"Do the previously dominated 15-minute unconditional residual price rankings contain executable, cost-aware forward information at other coarse horizons or with a simple causal market-breadth condition?",
+ "falsifier":"No complete positive net result with sufficient day/mint breadth and matched diagnostic reference advantage; do not run stability study when no screen supports it.",
+ "scope":"Current sealed approved 14 development days; no protected historical evaluation reads.",
+ "feature":"residual_momentum",
+ "lookback_minutes":60,
+ "warmup_minutes":65,
+ "top_n":3,
+ "screen_configs":[
+   {"id":"reference_15m","horizon_minutes":15,"market_condition":"unconditional"},
+   {"id":"short_5m","horizon_minutes":5,"market_condition":"unconditional"},
+   {"id":"long_60m","horizon_minutes":60,"market_condition":"unconditional"},
+   {"id":"conditional_15m","horizon_minutes":15,"market_condition":"positive_cohort_median"}
+ ],
+ "opportunity_policy":{"version":"executable_opportunity_v1","individual_condition":"unconditional","age_band":"all"},
+ "fixed_diagnostic_references":["same opportunity cohort simple momentum","same opportunity cohort fixed seeded uniform","SOL cash baseline identity (zero return)"],
+ "counting":{"screen_configurations":4,"maximum_study_configurations":5,"maximum_total_configurations":9,"hard_cap":10},
+ "advance":{"require_original_complete_positive_support":true,"selection_rule":"If multiple supportive screens, rank complete net per formed decision on common scope; tie by original plan order. Only one unchanged matching five-book study may advance. Do not add new settings or rerun failures."},
+ "trading_authorized":false,"qualification_eligible":false
+}

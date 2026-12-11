@@ -303,9 +303,12 @@ def main():
 
 
 def backup(settings):
-    from peritus.operations.cos import put_file_verified, put_verified
+    from peritus.operations.cos import put_new_backup_verified, put_verified
     import psycopg
     import shutil
+    import time
+    logger=logging.getLogger("peritus.backup")
+    phase=time.monotonic()
     with psycopg.connect(settings.database_dsn) as conn:
         database_size = conn.execute("SELECT pg_database_size(current_database())").fetchone()[0]
     if shutil.disk_usage(settings.data_dir).free < max(10*1024**3, database_size*2):
@@ -324,30 +327,44 @@ def backup(settings):
         out.flush()
         os.fsync(out.fileno())
     os.replace(path.with_suffix(".tmp"), path)
+    logger.info("backup_phase dump_seconds=%.3f bytes=%d",time.monotonic()-phase,path.stat().st_size)
+    phase=time.monotonic()
     subprocess.run(["/usr/bin/pg_restore", "--list", str(path)], stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, check=True, timeout=20)
-    with path.open("rb") as source:
-        checksum = hashlib.file_digest(source, "sha256").hexdigest()
-    manifest = {"file": name, "sha256": checksum, "size": path.stat().st_size,
-                "remote_verified": False, "restore_tested": False}
-    if not settings.missing_cos:
-        key = "peritus/backups/dumps/"+name
-        put_file_verified(settings, key, path, checksum)
-        manifest.update(remote_key=key, remote_verified=True,
-                        remote_manifest_key="peritus/backups/manifests/"+path.with_suffix(".json").name)
+    logger.info("backup_phase list_seconds=%.3f",time.monotonic()-phase)
+    phase=time.monotonic()
+    if settings.missing_cos:
+        with path.open("rb") as source:
+            checksum=hashlib.file_digest(source,"sha256").hexdigest()
+        manifest={"file":name,"sha256":checksum,"size":path.stat().st_size,
+                  "remote_verified":False,"restore_tested":False}
+    else:
+        key="peritus/backups/dumps/"+name
+        checksum,size=put_new_backup_verified(settings,key,path)
+        manifest={"file":name,"sha256":checksum,"size":size,
+                  "remote_verified":True,"restore_tested":False,"remote_key":key,
+                  "remote_manifest_key":"peritus/backups/manifests/"+path.with_suffix(".json").name}
+    logger.info("backup_phase hash_delivery_seconds=%.3f verified=%s",time.monotonic()-phase,manifest["remote_verified"])
+    phase=time.monotonic()
     manifest_bytes=(json.dumps(manifest)+"\n").encode()
+    # A local verified receipt is publishable only after both remote objects
+    # have completed their exact readback; failed delivery retains the dump.
+    if manifest["remote_verified"]:
+        put_verified(settings,manifest["remote_manifest_key"],manifest_bytes,hashlib.sha256(manifest_bytes).hexdigest())
     with path.with_suffix(".json").open("xb") as out:
         out.write(manifest_bytes)
         out.flush()
         os.fsync(out.fileno())
-    if manifest["remote_verified"]:
-        put_verified(settings,manifest["remote_manifest_key"],manifest_bytes,hashlib.sha256(manifest_bytes).hexdigest())
+    descriptor=os.open(directory,os.O_DIRECTORY)
+    try:os.fsync(descriptor)
+    finally:os.close(descriptor)
     with psycopg.connect(settings.database_dsn) as conn:
         conn.execute("""INSERT INTO service_status(name,state,summary) VALUES('backup',%s,%s)
             ON CONFLICT(name) DO UPDATE SET state=excluded.state,summary=excluded.summary,updated_at=now()""",
             ("archived" if manifest["remote_verified"] else "local_only",
              "Database dump completed; restore validation is recorded in its manifest. " +
              ("COS checksum verified." if manifest["remote_verified"] else "COS is not configured; this is not an off-host recovery copy.")))
+    logger.info("backup_phase manifest_status_seconds=%.3f",time.monotonic()-phase)
     print(json.dumps(manifest))
 
 

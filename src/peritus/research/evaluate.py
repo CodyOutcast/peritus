@@ -58,7 +58,28 @@ def durable(directory):
             with folder.open('rb') as stream:os.fsync(stream.fileno())
 
 
-def file_map(directory,names):
+def cold_checksum(path):
+    """Checksum a large sequential packet without evicting live DB pages.
+
+    The cache hint is advisory and never changes evidence or validation. Native
+    audit and the collector can keep their working sets under the fixed cap.
+    """
+    digest=hashlib.sha256();offset=0
+    with path.open('rb',buffering=0) as stream:
+        advise=getattr(os,'posix_fadvise',None)
+        if advise:
+            try:advise(stream.fileno(),0,0,os.POSIX_FADV_SEQUENTIAL)
+            except OSError:pass
+        while chunk:=stream.read(4*1024**2):
+            digest.update(chunk)
+            if advise:
+                try:advise(stream.fileno(),offset,len(chunk),os.POSIX_FADV_DONTNEED)
+                except OSError:pass
+            offset+=len(chunk)
+    return digest.hexdigest()
+
+
+def file_map(directory,names,*,cold_bulk=False):
     result={}
     for name in names:
         path=directory/name
@@ -66,7 +87,7 @@ def file_map(directory,names):
         size=path.stat().st_size
         limit=8*1024**3 if name=='rounds.jsonl.gz' else 16*1024**2 if name=='report.json' else 64*1024**2
         if size>limit:raise ValueError('Evaluation artifact exceeds its bounded size')
-        result[name]={'sha256':checksum(path),'byte_size':size}
+        result[name]={'sha256':cold_checksum(path) if cold_bulk and name=='rounds.jsonl.gz' else checksum(path),'byte_size':size}
     return result
 
 

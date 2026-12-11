@@ -137,6 +137,7 @@ async def test_three_cycles_publish_learn_reuse_and_wait_without_another_trial(s
             facts=await learning.recent(conn)
             assert len(facts)==1 and facts[0]['run_id']==published['run_id']
             assert facts[0]['hypothesis']['note_id'] and facts[0]['disposition']=='insufficient_evidence'
+            assert facts[0]['kind']=='factor_screen' and not facts[0]['edge_diagnostic']['screen_supports_portfolio_study']
             assert facts[0]['sample']['detail_state']=='recorded'
             initial_count=(await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']
             before=await research_context(conn,settings)
@@ -202,3 +203,19 @@ def test_learning_facts_are_read_only_scoped_and_not_model_writable(database,ide
         if identity=='peritus_lab':
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 with conn.transaction():conn.execute('SELECT * FROM research_run_job')
+def test_counted_mechanism_breadth_orders_feasible_questions_without_financial_claims():
+    from peritus.research import learning
+    features=['momentum','residual_momentum','rank_blend','depth_deficit_avoidance',
+        'physical_depth_growth','observed_activity_imbalance','observed_activity_intensity']
+    coverage={'residual_momentum':(13,4,4),'rank_blend':(16,0,0),
+        'physical_depth_growth':(2,0,0),'observed_activity_imbalance':(1,1,1)}
+    result=learning.agenda({'data':{'development_data_ready':True}},
+        {'remaining':1},[],features,coverage)
+    order=[q['feature'] for q in result['questions']]
+    assert order[:3]==['physical_depth_growth','observed_activity_intensity','observed_activity_imbalance']
+    assert order.index('momentum')<order.index('rank_blend')<order.index('depth_deficit_avoidance')
+    assert result['questions'][-1]['state']=='awaiting_capacity'
+    assert result['breadth_coverage']['rows'][0]==['physical_depth_growth',2,0,0]
+    assert result['remaining_configurations']==1
+    assert result['scope']=='planning_only_no_trial_or_data_authority'
+

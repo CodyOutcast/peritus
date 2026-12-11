@@ -112,6 +112,16 @@
       if (item.costs && Object.keys(item.costs).length) {
         const costs = node('details'); costs.append(node('summary', 'Original recorded costs'), node('pre', JSON.stringify(item.costs, null, 2))); inspect.append(costs);
       }
+      if (item.edge_diagnostic) {
+        const edge=item.edge_diagnostic, candidate=edge.roles?.candidate;
+        const diagnostics=detail('Independent cost-aware edge diagnostic',[
+          ['Portfolio study support',edge.screen_supports_portfolio_study ? 'Supported for matching study only' : 'Not supported'],
+          ['Observed net return (dependent opportunity labels)',candidate?.observed_net_return==null ? null : `${(100*candidate.observed_net_return).toFixed(2)}%`],
+          ['Complete net return',candidate?.complete_net_return==null ? null : `${(100*candidate.complete_net_return).toFixed(2)}%`],
+          ['Observed outcomes',candidate?.counts?.observed || 0],['Unavailable exits',candidate?.counts?.exit_unavailable || 0],
+          ['No-entry decisions',edge.abstained_decisions],['Observed UTC days',candidate?.observed_utc_days]],item.id+'-edge');
+        inspect.append(diagnostics);
+      }
       const actions = node('div', undefined, 'row-actions');
       if (item.run_id) actions.append(link('/research/'+encodeURIComponent(item.run_id), 'Inspect original run →'));
       if (item.qualification_id) actions.append(link('/published/qualification/'+encodeURIComponent(item.qualification_id)+'/report.json', 'Qualification →'));
@@ -123,9 +133,9 @@
       inspect.append(actions);name.append(inspect, node('small',description));row.append(name);
       const evidenceLabel = item.evidence_state==='published' && item.evidence_reason?.includes('insufficient evidence') ? 'Insufficient evidence'
         : item.status==='research_only' && item.evidence_state==='published' ? 'Exploratory'
-        : item.evidence_state==='technical_failure' ? 'Technical failure' : words(item.status);
+        : item.evidence_state==='technical_failure' ? 'Technical failure' : item.evidence_state==='edge_diagnostic' ? 'Edge diagnostic' : words(item.status);
       const status=node('td'),badge=node('span',evidenceLabel,'badge');badge.dataset.tone=stateTone(item.status);status.append(badge);
-      const missing=item.evidence_state==='factor_diagnostic' ? 'Not applicable' : item.evidence_state==='untested' ? 'Not tested'
+      const missing=['factor_diagnostic','edge_diagnostic'].includes(item.evidence_state) ? 'Not applicable' : item.evidence_state==='untested' ? 'Not tested'
         : item.evidence_state==='technical_failure' ? 'Failed before publication' : 'Unavailable';
       row.append(status, node('td', item.net_pnl === null || item.net_pnl === undefined ? '—' : `${statistic(item.net_pnl,4)}${item.currency && item.currency!=='SOL' ? ' '+item.currency : ''}`, 'numeric '+valueTone(item.net_pnl)),
         node('td', item.sqn==null ? '—' : statistic(item.sqn,2),'numeric'),
@@ -341,7 +351,7 @@
           table.append(head,body);scroll.append(table);quality.append(scroll);
         }
       }
-      text('#pipeline-activity',`Last completed backtest: ${progress.last_completed_at ? time(progress.last_completed_at) : 'None recorded'}. Current ${progress.historical_program ? 'program' : 'round'}: ${jobs.completed} completed jobs · ${jobs.technical_failure} technical failures · ${jobs.running} running · ${jobs.queued} queued. Job counts differ from configuration slots when comparisons share one job.`);
+      text('#pipeline-activity',`Last completed backtest: ${progress.last_completed_at ? time(progress.last_completed_at) : 'None recorded'}. Last edge screen: ${progress.last_edge_screen_at ? time(progress.last_edge_screen_at) : 'None recorded'}. Current ${progress.historical_program ? 'program' : 'round'}: ${jobs.completed} completed jobs · ${jobs.technical_failure} technical failures · ${jobs.running} running · ${jobs.queued} queued. Job counts differ from configuration slots when comparisons share one job.`);
       const eligibleOos = p?.eligible_days_protocol;
       const skipped = Object.entries(p?.excluded_validation_dates_display || {}).map(([day,reasons])=>`Skipped ${day}: ${reasons.join('; ')}.`).join(' ');
       text('#pipeline-oos',p ? (eligibleOos

@@ -9,13 +9,17 @@ async def activity(conn,importance,service,message,details=None,issue_code=None)
 
 async def status(pool, name: str, state: str, summary: str, details: dict | None = None):
     async with pool.connection() as conn:
-        previous=await (await conn.execute('SELECT state,summary FROM service_status WHERE name=%s',(name,))).fetchone()
-        await conn.execute("""INSERT INTO service_status(name,state,summary,details)
-            VALUES(%s,%s,%s,%s) ON CONFLICT(name) DO UPDATE SET state=excluded.state,
-            summary=excluded.summary,details=excluded.details,updated_at=now()""",
-            (name, state, summary, Jsonb(details or {})))
-        if not previous or previous['state']!=state or previous['summary']!=summary:
-            await activity(conn,'activity',name,summary,{'state':state})
+        await status_on(conn,name,state,summary,details)
+
+
+async def status_on(conn,name,state,summary,details=None):
+    previous=await (await conn.execute('SELECT state,summary FROM service_status WHERE name=%s',(name,))).fetchone()
+    await conn.execute("""INSERT INTO service_status(name,state,summary,details)
+        VALUES(%s,%s,%s,%s) ON CONFLICT(name) DO UPDATE SET state=excluded.state,
+        summary=excluded.summary,details=excluded.details,updated_at=now()""",
+        (name, state, summary, Jsonb(details or {})))
+    if not previous or previous['state']!=state or previous['summary']!=summary:
+        await activity(conn,'activity',name,summary,{'state':state})
 
 
 async def issue(pool, code: str, summary: str, action: str, severity: str = "warning"):

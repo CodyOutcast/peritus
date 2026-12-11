@@ -150,7 +150,11 @@ def strategies(variants, published, execution, active_release=None):
         if role!='candidate':display_title+=' · '+role.replace('_',' ')
         if item['eligibility']=='technical_failure':evidence_state='technical_failure';reason='Computation failed before a new result was published.'
         elif item['eligibility'] in ('queued','running'):evidence_state=item['eligibility'];reason='Original computation is '+item['eligibility']+'.'
-        elif item.get('kind')=='factor_screen':evidence_state='factor_diagnostic';reason='Gross factor diagnostic; trading statistics do not apply.'
+        elif item.get('kind')=='factor_screen':
+            edge=(digest or {}).get('edge_diagnostic')
+            evidence_state='edge_diagnostic' if edge else 'factor_diagnostic'
+            reason=('Independent fixed-reservation SOL diagnostic; '+('supports a matching study' if edge['screen_supports_portfolio_study'] else 'does not support a portfolio study')+'; no portfolio statistics.'
+                if edge else 'Gross factor diagnostic; trading statistics do not apply.')
         elif digest and metrics.get('trade_statistics',{}).get('n')==0:
             evidence_state='no_trades';reason='Zero completed trades; evidence is insufficient.'
             decisions=((digest.get('sample') or {}).get('decision_counts') or {})
@@ -177,6 +181,7 @@ def strategies(variants, published, execution, active_release=None):
             'net_pnl': metrics.get('modeled_net_pnl_account'), 'currency': metrics.get('account_currency'),
             'sqn': stats.get('sqn'), 'trades': stats.get('n'),
             'drawdown_bps': metrics.get('maximum_drawdown_bps'),
+            'edge_diagnostic':(digest or {}).get('edge_diagnostic'),
             'costs': metrics.get('costs_account', {}),
             'source_hash':digest.get('source_hash') if digest else development.get('source_hash') if development else None,
             'qualification_id': str(qualification['id']) if qualification else None,

@@ -19,7 +19,7 @@ from psycopg.types.json import Jsonb
 
 from peritus.data.solana import Decoder
 from peritus.db import make_pool
-from peritus.operations.records import issue,resolve,status
+from peritus.operations.records import issue,resolve,status,status_on
 from peritus.research.dataset import freeze
 from peritus.research.catalog import catalog
 from peritus.research.files import canonical,checksum,write_json
@@ -65,6 +65,12 @@ async def pinned_kernel(project,bundle,source_hash,directory):
             if not restored.cancelled():restored.exception()
 
 
+async def status_guard(guard,name,state,summary,details):
+    """Use the original supervised lease, not a second pool checkout."""
+    async with asyncio.timeout(5),guard.connection.transaction():
+        await status_on(guard.connection,name,state,summary,details)
+
+
 async def wait_task(task,pool,guard,message,details,settings):
     while True:
         done,_=await asyncio.wait({task},timeout=10)
@@ -75,9 +81,9 @@ async def wait_task(task,pool,guard,message,details,settings):
         await guard.commit()
         if not health or health['state']!='observing' or (datetime.now(timezone.utc)-health['updated_at']).total_seconds()>150:
             raise RuntimeError('Research preempted for live capture health')
-        await status(pool,'research_tools','running',message,details)
+        await status_guard(guard,'research_tools','running',message,details)
         if getattr(guard,'job_id',None) is not None:
-            await status(pool,'research_job','running',message,
+            await status_guard(guard,'research_job','running',message,
                 details|{'job_id':str(guard.job_id),'trading_authorized':False})
 
 
@@ -148,6 +154,18 @@ def validate_report(report,spec,manifest,source_hash,kind):
         report['trading_authorized'] is not False or report['execution_pnl'] is not None or
         report['outcome'] not in ('insufficient_evidence','exploratory_only')):
         raise ValueError('Compute report identity/scope rejected')
+    from peritus.research.spec import EdgeScreenSpec
+    if isinstance(spec,EdgeScreenSpec):
+        from peritus.engine.edge import supports,ROLES
+        from peritus.research.gates import development_coverage
+        from peritus.research.policy import load_policy
+        value=report['summary']['edge_diagnostic'];coverage=development_coverage(manifest['acceptance'],load_policy())
+        if (report.get('spec')!=spec.model_dump() or report.get('qualification_eligible') is not False or
+            report.get('scope')!='development_independent_edge_diagnostic' or
+            value.get('version')!=spec.edge_costs.version or set(value['roles'])!=set(ROLES) or
+            value.get('qualification_eligible') is not False or value['original_coverage_complete'] is not coverage or
+            value['screen_supports_portfolio_study'] is not (coverage and supports(value['roles'],spec.feature))):
+            raise ValueError('Edge diagnostic report scope or support rejected')
     if kind=='portfolio_replay':
         from decimal import Decimal
         from peritus.engine.analytics import validate_attribution
@@ -178,7 +196,11 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
     model,default={'factor_screen':(ScreenSpec,'momentum_screen.json'),
                    'portfolio_replay':(ReplaySpec,'momentum_replay.json'),
                    'replay_study':(StudySpec,'momentum_study.json')}[kind]
-    spec=model.model_validate_json((spec_file or project/'config/research'/default).read_text())
+    config_path=spec_file or project/'config/research'/default
+    if kind=='factor_screen':
+        from peritus.research.spec import parse_screen
+        spec=parse_screen(json.loads(config_path.read_text()))
+    else:spec=model.model_validate_json(config_path.read_text())
     if expected_study_version is not None and spec.study_version!=expected_study_version:
         raise ValueError('Stability requires the complete v2 protocol')
     reference_registrations={}

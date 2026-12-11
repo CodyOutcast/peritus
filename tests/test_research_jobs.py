@@ -67,6 +67,30 @@ def forbidden(*args,**kwargs):raise AssertionError('Recovery must reuse original
 
 
 @pytest.mark.asyncio
+async def test_fresh_atomic_publication_checks_full_staged_hash_and_recovery_rechecks_destination(job_settings,monkeypatch):
+    settings=job_settings
+    identity,_,_=await queued(settings)
+    original=jobs.verify_files;checked=[]
+    def observe(directory,expected):
+        checked.append(Path(directory))
+        return original(directory,expected)
+    monkeypatch.setattr(jobs,'verify_files',observe)
+    receipt=await jobs.work(settings,identity)
+    assert receipt['state']=='completed'
+    destination=settings.data_dir/'research/runs'/receipt['run_id']
+    assert any(p.name=='input' and '.job-publish-' in str(p) for p in checked)
+    assert destination/'input' not in checked
+    checked.clear()
+    from peritus.research.job_fence import singleton
+    async with make_pool(settings.database_dsn) as pool,singleton(settings.database_dsn) as guard:
+        job=await jobs.load_job(guard.connection,identity)
+        assignment=await jobs.publication_assignment(guard,settings,job)
+        result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(identity,))).fetchone()
+        assert (await jobs.publish(pool,guard,settings,job,assignment,result))['state']=='completed'
+    assert destination/'input' in checked
+
+
+@pytest.mark.asyncio
 async def test_native_audit_defers_input_preflight_and_can_run_during_packet_build_and_compute(job_settings,monkeypatch):
     settings=job_settings;identity,_,_=await queued(settings)
     from peritus.research.job_fence import CAPTURE_CACHE_LOCK

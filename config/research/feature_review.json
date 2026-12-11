@@ -1,6 +1,6 @@
 {
-  "version": "reviewed_causal_path_depth_primitives_v2",
-  "reviewed_on": "2026-11-20",
+  "version": "reviewed_causal_edge_primitives_v3",
+  "reviewed_on": "2026-12-10",
   "scope": "Finite development calculations, not measured predictiveness or financial acceptance",
   "primitives": {
     "momentum": "log(current causal price / causal lookback price)",
@@ -14,17 +14,20 @@
     "price_path_efficiency": "Signed endpoint log return divided by the sum of absolute minute log returns; a flat path scores zero.",
     "range_position": "Twice the log position of the current price between complete-lookback minimum and maximum minus one; a flat range scores zero.",
     "physical_depth_growth": "Log ratio of current to lookback physical SOL quote-vault reserves; complete positive depth history required, with no LP withdrawal or order-flow attribution.",
-    "rank_blend": "Two or three distinct reviewed simple calculations on one complete causal cohort/lookback; average their centered cross-sectional ranks with fixed integer weights -2,-1,1,2 normalized by absolute weight sum. Canonical order and common weight scale cannot create fresh configurations. No matched contrast, fitted interaction, generated formula or extra filter."
+    "rank_blend": "Two or three distinct reviewed simple calculations on one complete causal cohort/lookback; average their centered cross-sectional ranks with fixed integer weights -2,-1,1,2 normalized by absolute weight sum. Canonical order and common weight scale cannot create fresh configurations. No matched contrast, fitted interaction, generated formula or extra filter.",
+    "observed_activity_imbalance": "(Observed five-minute vendor buy count minus sell count) / total count, nonzero denominator; exact canonical pool, observation available before decision and at most 900 seconds old. Counts are vendor rolling estimates, not independent traders or actual order flow.",
+    "observed_activity_intensity": "log1p(observed five-minute USD volume) minus log1p(observed one-hour USD volume / 12), positive one-hour denominator, same causal canonical pool and <=900 second freshness. Overlapping windows are not disjoint volume bars."
   },
   "required_inputs": {
     "causal_prices": "Existing point-in-time selected/valid/controls-reviewed pool prices, physically backed quote depth, complete warmup and lookback minute history, available before the decision",
     "age_depth_controls": "Existing graduation clocks and physical account-denominated quote depth are shared eligibility inputs; residual_momentum additionally uses them as regression controls",
-    "complete_path_controls": "All new path calculations reuse the original per-decision selection, supported controls, availability and complete minute-history checks. Physical depth is raw SOL quote-vault balance, with no synthetic flow."
+    "complete_path_controls": "All new path calculations reuse the original per-decision selection, supported controls, availability and complete minute-history checks. Physical depth is raw SOL quote-vault balance, with no synthetic flow.",
+    "observed_vendor_activity": "Already retained exact-pool vendor rolling volume/buy/sell observations, distinct original arrival clocks, causal <=900 second freshness. Missing stays unknown; no new provider calls."
   },
   "conservative_lineage": "reviewed_price_momentum_v1",
   "lineage_reason": "Historical registry key retained. All reviewed price and depth calculations share the original stricter family allowance and global ten-configuration round cap.",
   "signal_trace": "Existing immutable development formation stream adds causal_cohort_signal_v1 once per formation with full eligible mint/score pairs; old traces without it establish no measured novelty. Similarity must use published development only, without labels or untouched private periods.",
-  "authority": "Manual non-baseline primitives require an explicit reviewed hypothesis source. Autonomous experiments require an original grounded card and trusted serial admission through the source-owned registry anchor. No generated code, agent-selected lineage, new inputs/provider calls, trading authority or altered SOL/SQN gates.",
+  "authority": "Manual non-baseline primitives require an explicit reviewed hypothesis source. Autonomous experiments require an original grounded card and trusted serial admission through the source-owned registry anchor. No generated code, agent-selected lineage, unreviewed inputs or new provider calls, trading authority or altered SOL/SQN gates.",
   "depth_protocol": {
     "version": "age_depth_deficit_pairs_v1",
     "authority": "Frozen source-owned thresholds in DepthProtocol; no model threshold editing, outcome fitting or unmatched substitution",

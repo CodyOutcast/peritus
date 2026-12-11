@@ -57,7 +57,7 @@ async def market_cache(pool,settings,now=None):
                 shutil.disk_usage(settings.data_dir).free<settings.policy['collection']['local_disk_floor_bytes']*1.5)
             days=p['minimum_market_cache_days'] if pressure else p['local_cache_days']
             rows=await (await guard.execute('''SELECT * FROM artifact WHERE verified_remote_at IS NOT NULL
-                AND remote_key IS NOT NULL AND local_pruned_at IS NULL AND last_received<%s
+                AND remote_key='peritus/'||relative_path AND local_pruned_at IS NULL AND last_received<%s
                 ORDER BY last_received LIMIT %s''',(now-timedelta(days=days),p['prune_batch_files']))).fetchall();await guard.commit()
             removed=0;size=0
             for row in rows:
@@ -99,7 +99,8 @@ async def research_cache(conn,settings,now):
     p=settings.policy['storage'];removed=0
     rows=await (await conn.execute('''SELECT a.* FROM research_artifact a JOIN research_run r ON r.id=a.run_id
         WHERE r.state='completed' AND r.finished_at<%s AND a.verified_remote_at IS NOT NULL
-        AND a.remote_key IS NOT NULL AND a.local_pruned_at IS NULL
+        AND (a.remote_key='peritus/research/objects/'||a.sha256 OR a.remote_key='peritus/'||a.relative_path)
+        AND a.local_pruned_at IS NULL
         AND a.name IN ('rounds.jsonl.gz','decisions.jsonl.gz') ORDER BY r.finished_at LIMIT %s''',
         (now-timedelta(days=p['local_cache_days']),p['prune_batch_files']))).fetchall()
     for row in rows:

@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator, field_valida
 SimpleFeature=Literal['residual_momentum','momentum','price_reversal','steady_return_fraction',
     'low_volatility','downside_resilience','trend_acceleration',
     'price_path_efficiency','range_position','physical_depth_growth']
-ReviewedFeature=Literal[SimpleFeature,'depth_deficit_avoidance','rank_blend']
+ActivityFeature=Literal['observed_activity_imbalance','observed_activity_intensity']
+ReviewedFeature=Literal[SimpleFeature,ActivityFeature,'depth_deficit_avoidance','rank_blend']
 
 
 class BlendComponent(BaseModel):
@@ -49,6 +50,15 @@ class DepthProtocol(BaseModel):
     matching: Literal['stable_score_then_nearest_unused_deficit']='stable_score_then_nearest_unused_deficit'
 
 
+class OpportunityPolicy(BaseModel):
+    """Versioned formation-time eligibility and abstention, not a return forecast."""
+    model_config=ConfigDict(extra='forbid',frozen=True,strict=True)
+    version: Literal['executable_opportunity_v1']='executable_opportunity_v1'
+    market_condition: Literal['unconditional','positive_cohort_median']='unconditional'
+    individual_condition: Literal['unconditional','positive_signal']='unconditional'
+    age_band: Literal['all','through_two_hours','after_two_hours']='all'
+
+
 class MomentumSpec(BaseModel):
     model_config=ConfigDict(extra='forbid',frozen=True)
     name: str=Field(pattern=r'^[a-z][a-z0-9_]{1,63}$')
@@ -58,6 +68,7 @@ class MomentumSpec(BaseModel):
     feature: ReviewedFeature
     components:tuple[BlendComponent,...]|None=Field(default=None,min_length=2,max_length=3,exclude_if=lambda value:value is None)
     depth_protocol: DepthProtocol | None=Field(default=None,exclude_if=lambda value:value is None)
+    opportunity_policy: OpportunityPolicy | None=Field(default=None,exclude_if=lambda value:value is None)
     lookback_minutes: int=Field(ge=1,le=240)
     horizon_minutes: int=Field(ge=5,le=60)
     warmup_minutes: int=Field(ge=1,le=240)
@@ -78,6 +89,10 @@ class MomentumSpec(BaseModel):
 
     @model_validator(mode='after')
     def causal_history(self):
+        if self.opportunity_policy is not None and (self.signal_currency!='SOL' or self.feature=='depth_deficit_avoidance'):
+            raise ValueError('Opportunity policy requires native SOL and an ordinary reviewed signal')
+        if self.feature in ('observed_activity_imbalance','observed_activity_intensity') and self.opportunity_policy is None:
+            raise ValueError('Observed activity requires the reviewed executable opportunity protocol')
         if self.feature=='rank_blend':
             if self.components is None:raise ValueError('Reviewed blend components required')
             object.__setattr__(self,'components',canonical_components(self.components))
@@ -100,6 +115,32 @@ class MomentumSpec(BaseModel):
 
 class ScreenSpec(MomentumSpec):
     minimum_complete_decisions: int=Field(ge=1,le=100000)
+
+
+class EdgeCostPolicy(BaseModel):
+    """Fixed diagnostic reservation and native SOL execution assumptions, not a portfolio."""
+    model_config=ConfigDict(extra='forbid',frozen=True,strict=True)
+    version: Literal['independent_native_round_trips_v1']='independent_native_round_trips_v1'
+    reservation_lamports: Literal[100_000_000]=100_000_000
+    network_fee_lamports: Literal[50_000]=50_000
+    account_rent_lamports: Literal[3_000_000]=3_000_000
+    uncertain_friction_bps: Literal[50]=50
+    maximum_pool_participation_bps: Literal[100]=100
+    maximum_entry_cost_bps: Literal[1000]=1000
+    maximum_operation_lamports: Literal[1_000_000_000]=1_000_000_000
+    exit_delay_seconds: Literal[15]=15
+
+
+class EdgeScreenSpec(ScreenSpec):
+    kind: Literal['factor_screen']='factor_screen'
+    cost_model: Literal['independent_native_round_trips_v1']='independent_native_round_trips_v1'
+    account_currency: Literal['SOL']='SOL'
+    edge_costs: EdgeCostPolicy=Field(default_factory=EdgeCostPolicy)
+    opportunity_policy: OpportunityPolicy=Field(default_factory=OpportunityPolicy)
+
+
+def parse_screen(value):
+    return (EdgeScreenSpec if 'edge_costs' in value else ScreenSpec).model_validate(value)
 
 
 class ReplaySpec(MomentumSpec):

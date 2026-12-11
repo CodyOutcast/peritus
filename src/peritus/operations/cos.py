@@ -1,4 +1,8 @@
 import hashlib
+import logging
+import os
+import re
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 import uuid
@@ -63,6 +67,37 @@ def put_file_verified(settings: Settings, key: str, path: Path, expected_sha256:
     store = client(settings)
     write_file_object(store,settings,key,path,expected_sha256)
     verify_remote(store, settings, key, expected_sha256,expected_size=path.stat().st_size)
+
+
+def put_new_backup_verified(settings: Settings, key: str, path: Path):
+    """Create the identity of a uniquely named, newly written dump in one pass.
+
+    Unlike existing evidence, this dump has no previously registered digest.
+    Keep the same encrypted upload and full remote length/SHA-256 readback;
+    refuse a replacement or mutation of the local original before publication.
+    """
+    if (not re.fullmatch(r'peritus-\d{8}T\d{6}Z-[0-9a-f]{32}\.dump',path.name)
+        or key!='peritus/backups/dumps/'+path.name or path.is_symlink() or not path.is_file()):
+        raise ValueError('Invalid new backup identity')
+    def identity(st):return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+    logger=logging.getLogger('peritus.backup');phase=time.monotonic()
+    with path.open('rb') as source:
+        original=os.fstat(source.fileno())
+        checksum=hashlib.file_digest(source,'sha256').hexdigest()
+        if identity(os.fstat(source.fileno()))!=identity(original):
+            raise ValueError('New backup changed while hashing')
+    if path.is_symlink() or identity(path.stat())!=identity(original):
+        raise ValueError('New backup changed before upload')
+    logger.info('backup_phase hash_seconds=%.3f',time.monotonic()-phase)
+    phase=time.monotonic();store=client(settings)
+    write_file_object(store,settings,key,path,checksum)
+    logger.info('backup_phase upload_seconds=%.3f',time.monotonic()-phase)
+    phase=time.monotonic()
+    verify_remote(store,settings,key,checksum,expected_size=original.st_size)
+    logger.info('backup_phase readback_seconds=%.3f',time.monotonic()-phase)
+    if path.is_symlink() or identity(path.stat())!=identity(original):
+        raise ValueError('New backup changed during delivery')
+    return checksum,original.st_size
 
 
 def write_file_object(store,settings,key,path,expected_sha256):

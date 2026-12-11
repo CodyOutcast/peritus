@@ -27,7 +27,7 @@ async def read(pool,function,*args):
         return await function(conn,*args)
 
 
-async def records(conn,version):
+async def records_legacy(conn,version):
     """Select cached originals before the batch limit, without auditing eviction.
 
     Archive-only rounds remain unaudited until exact hydration. A missing or
@@ -50,6 +50,43 @@ async def records(conn,version):
             AND p.kind IN ('pool_snapshots','capture_admission','quote_marks','pool_scout','pool_activity')))
             AND p.local_pruned_at IS NOT NULL)
         ORDER BY s.due_at LIMIT %s''',(version,integrity.BATCH))).fetchall()
+
+
+async def records(conn,version):
+    """Filter exact native identities before visiting the original raw rows.
+
+    The bounded SQL projection returns original hashes with dirty/unguarded
+    entries computed exactly. Local-prune and retry rules are unchanged.
+    The native replay, audit insertion guard and readiness remain original.
+    """
+    available=(await (await conn.execute("""SELECT
+        to_regprocedure('public.native_round_identity_window_v1(timestamptz,timestamptz)')
+        IS NOT NULL AS available""")).fetchone())['available']
+    if not available:
+        return await records_legacy(conn,version)
+    return await (await conn.execute('''WITH candidates AS MATERIALIZED (
+        SELECT i.round_id AS id,i.due_at,i.input_hash
+        FROM native_round_identity_window_v1(
+          date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'-interval '28 days',
+          date_trunc('minute',now())-interval '2 minutes') i
+        LEFT JOIN LATERAL(SELECT id,input_hash,outcome,checked_at FROM collection_audit a
+          WHERE a.round_id=i.round_id AND a.auditor_hash=%s ORDER BY a.id DESC LIMIT 1) a ON true
+        WHERE a.id IS NULL OR a.input_hash IS DISTINCT FROM i.input_hash
+          OR (a.outcome='integrity_failure' AND a.checked_at<now()-interval '1 hour')
+      ), eligible AS MATERIALIZED (
+        SELECT c.id,c.due_at,c.input_hash FROM candidates c JOIN artifact r ON r.id=c.id
+        WHERE NOT EXISTS(SELECT FROM artifact p WHERE (p.id=c.id OR (p.first_received=r.first_received
+          AND p.kind IN ('pool_snapshots','capture_admission','quote_marks','pool_scout','pool_activity')))
+          AND p.local_pruned_at IS NOT NULL)
+        ORDER BY c.due_at LIMIT %s
+      )
+      SELECT s.id,s.due_at,s.decided_at,s.policy_version,s.selected_pools,
+        row_to_json(r) AS raw,e.input_hash,
+        coalesce((SELECT json_agg(a ORDER BY a.kind,a.id) FROM artifact a WHERE
+          a.first_received=r.first_received AND a.kind IN
+          ('pool_snapshots','capture_admission','quote_marks','pool_scout','pool_activity')),'[]') AS derived
+      FROM eligible e JOIN snapshot_round s ON s.id=e.id JOIN artifact r ON r.id=e.id
+      ORDER BY e.due_at''',(version,integrity.BATCH))).fetchall()
 
 
 async def day_quality(conn, report):

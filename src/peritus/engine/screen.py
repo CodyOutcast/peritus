@@ -4,7 +4,6 @@ from collections import Counter,deque
 from dataclasses import dataclass
 from datetime import datetime,timedelta,timezone
 import gzip
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -12,8 +11,8 @@ import sys
 
 import numpy as np
 
-from peritus.research.files import canonical,checksum,write_json
-from peritus.research.spec import ScreenSpec
+from peritus.research.files import canonical,write_json
+from peritus.research.spec import EdgeScreenSpec, parse_screen
 
 
 def clock(value):
@@ -103,6 +102,36 @@ def residuals(rows):
     return y-design@beta
 
 
+def executable_at_formation(row,point,when,maximum_age):
+    """Use only the current authenticated state; never promise a later fill."""
+    from peritus.data.execution import quote_inputs
+    from peritus.engine.amm import QuoteError
+    if not 0 <= (when-clock(point['available_at'])).total_seconds() <= maximum_age:
+        return False
+    if type(point.get('slot')) is not int or point['slot']<=0:return False
+    try:
+        reserves,schedule=quote_inputs(row,point)
+        schedule.resolve(reserves)
+    except QuoteError:return False
+    return schedule.buy_enabled and schedule.sell_enabled
+
+
+def observed_activity_score(point,when,feature):
+    """Vendor rolling observation, not a disjoint bar, wallet count or order flow."""
+    value=point.get('activity') or {}
+    if (value.get('source')!='dexscreener' or value.get('state')!='observed' or
+        value.get('mint')!=point['mint'] or value.get('pool')!=point['pool'] or not value.get('available_at')):return None
+    if not 0<=(when-clock(value['available_at'])).total_seconds()<=900:return None
+    if feature=='observed_activity_imbalance':
+        buys,sells=value.get('buys_m5'),value.get('sells_m5')
+        if type(buys) is not int or type(sells) is not int or min(buys,sells)<0 or buys+sells==0:return None
+        return (buys-sells)/(buys+sells)
+    try:short,long=float(value['volume_m5_usd']),float(value['volume_h1_usd'])
+    except (KeyError,TypeError,ValueError,OverflowError):return None
+    if not math.isfinite(short) or not math.isfinite(long) or short<0 or long<=0:return None
+    return math.log1p(short)-math.log1p(long/12)
+
+
 def form_decision(history,when,spec):
     from peritus.engine.path_features import PATH_FEATURES,path_score
     features={c.feature for c in spec.components} if spec.feature=='rank_blend' else {spec.feature}
@@ -137,6 +166,10 @@ def form_decision(history,when,spec):
         age=(when-clock(point['graduated_at'])).total_seconds()/60
         if age<spec.minimum_age_minutes:
             excluded['age']+=1;continue
+        if spec.opportunity_policy is not None and (
+            (spec.opportunity_policy.age_band=='through_two_hours' and age>120) or
+            (spec.opportunity_policy.age_band=='after_two_hours' and age<=120)):
+            excluded['opportunity_age_band']+=1;continue
         complete=(mint in continuous) if prepared else all((p:=row['_points'].get(mint)) is not None and p['selected'] and reference(row,p,spec.signal_currency) is not None for row in window)
         if not complete:
             excluded['incomplete_continuous_history']+=1;continue
@@ -144,8 +177,16 @@ def form_decision(history,when,spec):
         depth=float(point['quote_reserve'])/1e9*(float(current['marks']['sol_usdc']) if spec.signal_currency=='USDC' else 1)
         if price is None or old is None or depth<=0 or not math.isfinite(depth):
             excluded['invalid_price_or_depth']+=1;continue
+        if spec.opportunity_policy is not None and not executable_at_formation(current,point,when,spec.observation_max_age_seconds):
+            excluded['unsupported_formation_execution']+=1;continue
+        activity_score=None
+        if spec.feature in ('observed_activity_imbalance','observed_activity_intensity'):
+            activity_score=observed_activity_score(point,when,spec.feature)
+            if activity_score is None:
+                excluded['missing_causal_vendor_activity']+=1;continue
         cohort.append({'mint':mint,'pool':point['pool'],'log_momentum':math.log(price/old),
             'age_minutes':age,'physical_depth_account':depth,'controls_reviewed':point['controls_reviewed']})
+        if activity_score is not None:cohort[-1]['activity_score']=activity_score
         if features&PATH_FEATURES:
             prices=[signal_reference(row,mint,spec.signal_currency) for row in sample]
             depths=[float(row['_points'][mint]['quote_reserve'])/1e9 for row in sample] if 'physical_depth_growth' in features else []
@@ -185,6 +226,7 @@ def form_decision(history,when,spec):
     elif spec.feature=='momentum':scores=[row['log_momentum'] for row in cohort]
     elif spec.feature=='price_reversal':scores=[-row['log_momentum'] for row in cohort]
     elif spec.feature=='steady_return_fraction':scores=[row['steady_return_fraction'] for row in cohort]
+    elif spec.feature in ('observed_activity_imbalance','observed_activity_intensity'):scores=[row['activity_score'] for row in cohort]
     elif spec.feature in PATH_FEATURES:scores=[row['path_score'] for row in cohort]
     elif spec.feature=='rank_blend':
         scores=np.zeros(len(cohort),dtype=float)
@@ -205,8 +247,23 @@ def form_decision(history,when,spec):
         if not math.isfinite(row['score']):raise ValueError('Non-finite factor score')
     count=min(spec.top_n,len(cohort))
     candidates=[r for r in cohort if r.get('depth_group','stable')=='stable']
+    if spec.opportunity_policy is not None:
+        policy=spec.opportunity_policy
+        median=float(np.median([r['log_momentum'] for r in cohort]))
+        market_open=policy.market_condition=='unconditional' or median>0
+        candidates=[r for r in candidates if market_open and (
+            policy.individual_condition=='unconditional' or r['score']>0)]
+        eligible={r['mint'] for r in candidates}
+        for row in cohort:row['opportunity_eligible']=row['mint'] in eligible
+        count=min(count,len(candidates))
+        result['opportunity']={'version':policy.version,'cohort_median_log_return':median,
+            'market_condition_passed':market_open,'candidate_count':len(candidates),
+            'selected_count':count,'abstained':count==0}
+        result['sample_diagnostics'].update(opportunity_names=len(candidates),selected_opportunities=count,
+            abstained_decisions=int(count==0))
     selected={row['mint'] for row in sorted(candidates,key=lambda row:(-row['score'],row['mint']))[:count]}
-    simple={row['mint'] for row in sorted(cohort,key=lambda row:(-row['log_momentum'],row['mint']))[:count]}
+    reference_cohort=candidates if spec.opportunity_policy is not None else cohort
+    simple={row['mint'] for row in sorted(reference_cohort,key=lambda row:(-row['log_momentum'],row['mint']))[:count]}
     for row in cohort:
         row.update(selected=row['mint'] in selected,simple_momentum_selected=row['mint'] in simple,
                    label_status='pending',gross_reference_return=None)
@@ -228,10 +285,10 @@ def finish_decision(decision):
     if complete:
         selected=[row['gross_reference_return'] for row in cohort if row['selected']]
         simple=[row['gross_reference_return'] for row in cohort if row['simple_momentum_selected']]
-        decision['selected_gross_reference_mean']=sum(selected)/len(selected)
+        decision['selected_gross_reference_mean']=sum(selected)/len(selected) if selected else None
         decision['benchmark_gross_reference_mean']=sum(row['gross_reference_return'] for row in cohort)/len(cohort)
-        decision['simple_momentum_gross_reference_mean']=sum(simple)/len(simple)
-        decision['selection_excess']=decision['selected_gross_reference_mean']-decision['benchmark_gross_reference_mean']
+        decision['simple_momentum_gross_reference_mean']=sum(simple)/len(simple) if simple else None
+        if selected:decision['selection_excess']=decision['selected_gross_reference_mean']-decision['benchmark_gross_reference_mean']
     mature=all(row['label_status']!='right_censored' for row in cohort)
     selected=[row for row in cohort if row['selected']]
     decision['selected_zero_recovery_scenario_mean']=(sum(row['gross_reference_return'] if row['label_status']=='observed' else -1 for row in selected)/len(selected)) if mature and selected else None
@@ -254,8 +311,11 @@ def evaluate(rounds,spec,emit):
     history=deque();pending=[];counts=Counter();outcomes=Counter();stats=[];next_decision=None;last_time=None;segment=None
     from peritus.engine.sampling import SampleFunnel
     depth_counts=Counter();depth_gross=[];sampling=SampleFunnel()
+    from peritus.engine import edge
+    diagnostic=edge.Diagnostic(spec) if isinstance(spec,EdgeScreenSpec) else None
+    formation_order=deque();ready_decisions={}
     retain=timedelta(minutes=max(spec.warmup_minutes,spec.lookback_minutes)+5)
-    def publish(decision):
+    def record(decision):
         counts[decision['status']]+=1
         if decision.get('reason'):counts['reason_'+decision['reason']]+=1
         sampling.observe(decision)
@@ -269,7 +329,15 @@ def evaluate(rounds,spec,emit):
             depth_counts['formed_pairs']+=len(paired['pairs']);depth_counts['observed_pairs']+=paired['observed_pairs']
             if decision['complete_outcomes']:
                 depth_counts['complete_decisions']+=1;depth_gross.append(paired['gross_stable_minus_deficit_mean'])
+        if diagnostic is not None:diagnostic.observe(decision)
         emit(decision)
+    def publish(decision):
+        if diagnostic is None:return record(decision)
+        # An unavailable entry can finish before an earlier long-horizon
+        # opportunity. Preserve formation order without discarding either.
+        ready_decisions[decision['decision_at']]=decision
+        while formation_order and formation_order[0] in ready_decisions:
+            record(ready_decisions.pop(formation_order.popleft()))
     for raw in rounds:
         row=index_round(raw,signal_currency=spec.signal_currency);now=row['_time']
         if last_time is not None and now<=last_time:raise ValueError('Research input is not chronological')
@@ -288,7 +356,10 @@ def evaluate(rounds,spec,emit):
                 next_decision+=timedelta(minutes=spec.decision_minutes)
                 continue
             decision=form_decision(history,next_decision,spec)
-            if decision['status']=='formed':pending.append(decision)
+            if diagnostic is not None:formation_order.append(decision['decision_at'])
+            if decision['status']=='formed':
+                if diagnostic is not None:edge.assign(decision)
+                pending.append(decision)
             else:publish(decision)
             next_decision+=timedelta(minutes=spec.decision_minutes)
         keep=[]
@@ -297,20 +368,27 @@ def evaluate(rounds,spec,emit):
                 target=clock(decision['entry_target_at'])
                 if now<target:keep.append(decision);continue
                 if (now-target).total_seconds()>spec.endpoint_tolerance_seconds:
-                    for point in decision['cohort']:point['label_status']='entry_timeout'
+                    for point in decision['cohort']:
+                        point['label_status']='entry_timeout'
+                        if 'edge' in point:point['edge'].update(state='entry_unavailable',reason='entry_timeout')
                     publish(finish_decision(decision));continue
                 decision['entry_at']=row['available_at']
-                decision['exit_target_at']=(now+timedelta(minutes=spec.horizon_minutes)).isoformat()
+                decision['exit_target_at']=(now+timedelta(minutes=spec.horizon_minutes,
+                    seconds=spec.edge_costs.exit_delay_seconds if diagnostic is not None else 0)).isoformat()
                 for point in decision['cohort']:
                     price=reference(row,row['_points'].get(point['mint']),spec.signal_currency)
                     point['entry_reference_account']=price
                     if price is None:point['label_status']='entry_unavailable'
+                    if 'edge' in point:edge.enter(row,point,spec)
                 keep.append(decision);continue
             target=clock(decision['exit_target_at'])
             if now<target:keep.append(decision);continue
             decision['exit_at']=row['available_at']
             late=(now-target).total_seconds()>spec.endpoint_tolerance_seconds
             for point in decision['cohort']:
+                if point.get('edge',{}).get('state')=='entered':
+                    if late:point['edge'].update(state='exit_unavailable',reason='outcome_timeout')
+                    else:edge.exit(row,point,spec)
                 if point['label_status']=='entry_unavailable':continue
                 exit_point=row['_points'].get(point['mint'])
                 price=reference(row,exit_point,spec.signal_currency)
@@ -326,10 +404,15 @@ def evaluate(rounds,spec,emit):
     for decision in pending:
         for point in decision['cohort']:
             if point['label_status']=='pending':point['label_status']='right_censored'
+            if point.get('edge',{}).get('state') in ('pending','entered'):
+                point['edge']['state']='right_censored'
         publish(finish_decision(decision))
+    if diagnostic is not None and (formation_order or ready_decisions):
+        raise ValueError('Unpublished independent opportunity decisions')
     summary={'account_currency':spec.signal_currency,'decision_counts':dict(counts),'outcome_counts':dict(outcomes),'complete_decisions':len(stats),
              'missing_matured_outcomes':sum(n for name,n in outcomes.items() if name not in ('observed','right_censored'))}
     summary['sample_funnel']=sampling.summary()
+    if diagnostic is not None:summary['edge_diagnostic']=diagnostic.summary()
     for key in ('rank_ic','selected_gross_reference_mean','benchmark_gross_reference_mean','simple_momentum_gross_reference_mean','selection_excess'):
         values=[row[key] for row in stats if row[key] is not None]
         # Missing losers cannot disappear into a profitable complete-case mean.
@@ -344,18 +427,18 @@ def evaluate(rounds,spec,emit):
 
 def run(input_dir,output_dir):
     input_dir=Path(input_dir);output_dir=Path(output_dir)
-    spec=ScreenSpec.model_validate_json((input_dir/'spec.json').read_text())
+    spec=parse_screen(json.loads((input_dir/'spec.json').read_text()))
     manifest=json.loads((input_dir/'manifest.json').read_text())
-    if checksum(input_dir/'rounds.jsonl.gz')!=manifest['rounds_sha256']:raise ValueError('Frozen input checksum mismatch')
-    if hashlib.sha256(canonical({k:v for k,v in manifest.items() if k!='dataset_hash'})).hexdigest()!=manifest['dataset_hash']:
+    from peritus.research.packet import packet_digest
+    if packet_digest({k:v for k,v in manifest.items() if k!='dataset_hash'})!=manifest['dataset_hash']:
         raise ValueError('Dataset manifest identity mismatch')
     if manifest.get('scope')=='supplied_exposed_development':
         from peritus.research.files import development_scope
         if not development_scope(manifest):raise ValueError('Supplied screen needs original unqualified development provenance')
     from peritus.engine.frames import read_frames
     with (output_dir/'decisions.jsonl.gz').open('xb') as target:
-        with gzip.GzipFile(filename='',fileobj=target,mode='wb',mtime=0) as result:
-            summary=evaluate(read_frames(input_dir/'rounds.jsonl.gz'),spec,
+        with gzip.GzipFile(filename='',fileobj=target,mode='wb',mtime=0,compresslevel=3 if isinstance(spec,EdgeScreenSpec) else 9) as result:
+            summary=evaluate(read_frames(input_dir/'rounds.jsonl.gz',expected_sha256=manifest['rounds_sha256']),spec,
                              lambda row:result.write(canonical(row)+b'\n'))
     enough=(manifest['acceptance']['capture_seven_day_gate'] and summary['complete_decisions']>=spec.minimum_complete_decisions
             and summary['missing_matured_outcomes']==0)
@@ -371,6 +454,16 @@ def run(input_dir,output_dir):
             'Zero-recovery scenario substitutes a complete loss for unknown outcomes; it is a stress, not observed profit.',
             'Overlapping horizons and repeated tokens are dependent. No Sharpe, p-values or promotion verdict is calculated.',
             'This development dataset is exposed and cannot later serve as untouched holdout evidence.']}
+    if isinstance(spec,EdgeScreenSpec):
+        from peritus.research.gates import development_coverage
+        from peritus.research.policy import load_policy
+        complete=development_coverage(manifest['acceptance'],load_policy())
+        summary['edge_diagnostic']['original_coverage_complete']=complete
+        summary['edge_diagnostic']['screen_supports_portfolio_study'] &= complete
+        report['scope']='development_independent_edge_diagnostic'
+        report['qualification_eligible']=False
+        report['outcome']='exploratory_only' if complete and summary['edge_diagnostic']['roles']['candidate']['counts'].get('observed',0)>=100 else 'insufficient_evidence'
+        report['limitations'][0]='Gross sampled endpoints plus independent fixed-size native SOL modeled round trips; no observed fills or portfolio NAV.'
     write_json(output_dir/'acceptance.json',manifest['acceptance'])
     write_json(output_dir/'report.json',report)
     return report

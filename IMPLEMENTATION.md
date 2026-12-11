@@ -1,5 +1,353 @@
 # Implementation status and verification
 
+## Final focused resource-efficiency review — 11 December 19:48 Shanghai
+
+Actual quiet capture query 52.228ms, 6,286 buffer hits/32 reads; cross-table
+OR and low tracking all-visible fraction did not justify speculative index
+or change to native capture. Measured prior backup read contention remained
+the bottleneck. Fresh backup identity is now hashed once, exact encrypted
+remote dump/manifest readback unchanged, local verified manifest only
+published after both pass; original existing-artifact hash checks unchanged.
+Backup userland I/O class idle, unchanged existing time/space/memory limits.
+Scoped phase metrics. First suite 62 passed; final affected suite 30 passed
+including one added manifest failure case, all peritus_test/disposable.
+
+Actual fresh verified 607,147,567-byte backup, 117.326s service including cleanup
+(vs prior 125.900s), 1.635GB sampled physical reads vs prior2.317GB (~29%
+lower); same collector PID3389660/restart counter20 throughout. Native
+auditor and 138 migration ledger unchanged; 12 permanent fingerprints
+unchanged. Exact reviewed source
+`277833b69ad9d81697c75ecab14bc0e0d72c78ef9a49f552f5a2a36895b7d3f1`,
+approval247/authenticated enable248; exact rollback and remote-verified backup
+under `/opt/peritus/recovery/resource-efficiency-20261211/`.
+Final representative follow-up 18:15–19:49: 95/95 settled minutes (275/275
+since 15:15), including all3 due during the backup; 93 exact latest passes and
+two trailing pending, zero failures/mismatches. 89 monitor turns historical-only,
+88 native turns ready; no new restart or failed units. Two ordinary cross-source
+frontier waits, two retention waits and two worker idles; 49 trials, 103 tasks,
+483 model operations unchanged. Resource pressure still measurable; no claim
+of guaranteed future heavy packet throughput or profitability. No trial reset, paid engineering request,
+new qualification or authority.
+[Detailed resource audit](local_work/resource-efficiency-20261211/audit.md).
+
+## Post-completion architecture review — 11 December 18:14 Shanghai
+
+Reconciled all original approved V2 milestones against the canonical continuation
+audit and current installed state. Two scoped refinements: exact archive proof
+for market and research bulk-cache retention, with consistent preview/protected
+counts; and a reviewed scientific frontier identity to prevent a housekeeping
+source approval from paying for unchanged already-processed research. Exact
+source approval, current-source task identity, active task owner and all original
+admission gates remain in force. New evidence/changed research contract and
+technical recovery remain eligible under ordinary limits. No migration or native
+auditor change. The new scoped context contract fits the real envelope without
+changing its limits (tool 46,735B, manifest 32,249B, invention prompt 14,574B).
+
+Initial focused run passed 167 checks; eight new fixture failures reflected actual
+disk pressure and enforced source/conclusion guards. Corrected the fixtures, then
+all 34 tests in the affected modules passed; other graph/context/prompt/learning
+and slot checks passed unchanged. Production source
+`3876d76a97787b44ba774c1f4e694764a7fd425d6c2b69284d60c68b8c1a1635`,
+approval244/authenticated enable245, all138 migration hashes unchanged, the same
+native auditor and 12 permanent-group fingerprints. Fresh remotely verified
+607,005,309B backup and exact rollback under
+`/opt/peritus/recovery/architecture-review-20261211/`.
+Normal timers after enable performed two exact frontier waits and two legitimate
+worker idles, with 49 trials / 103 tasks / 483 model operations unchanged.
+Follow-up 17:24–18:14 was 51/51 settled minutes, extending the earlier evidence
+to 180/180. Native latest exact audit 49 passed / two trailing pending, zero
+failures; all 48 monitoring turns historical-only and 47 native turns ready.
+Heavy backup I/O still caused QueryCanceled and PoolTimeout automatic collector
+restarts, recovered with no missing settled minutes; it remains a measured
+host constraint, not a reason to weaken capture deadlines, archive proofs,
+protected dates or attempt limits. Current health observing/healthy/ready,
+research enabled, execution disabled, capital zero. No claim of profitability.
+[Detailed architecture review](local_work/architecture-review-20261211/audit.md).
+
+## Alpha Discovery V2 — 11 December continuation
+
+The four original pilot configurations remain counted, with both attempts
+exhausted and no verified financial reports. Their comparison is incomplete,
+not a negative return estimate. No attempts were reset or results overwritten.
+The operator's continuation focused on measured engineering bottlenecks and a
+separate, genuinely distinct counted research question.
+
+While research was paused, repeated native identity scans and the daily
+monitor's duplicate identity calculation were consuming substantial disk I/O.
+Additive migration 136 introduces a transactionally invalidated projection of
+the original exact round SHA, with guarded fallback to the original calculation.
+Migration 137 uses the same guarded identity in the daily monitor. Both retain
+the original failure-closed acceptance rules and auditor identity. The applied
+135 earlier migration hashes and 12 permanent evidence fingerprint groups were
+unchanged. In an isolated restored actual day, all 1,440 identity hashes matched
+(2.347 s original versus 0.084 s projected). The runtime candidate selector
+returned identical actual rows (7.721 s versus 0.189 s). All 40,696 rolling audit
+identities were verified on backfill. A live daily summary comparison returned
+all 18 identical fields, including physical bytes, across 908 settled minutes
+(0.613 s versus 0.141 s). These are engineering measurements, not alpha tests.
+
+The 571,841,234-byte remotely verified database dump was actually restored
+with migration 136; all 12 normalized permanent evidence fingerprint groups
+matched. The isolated test database was cleared only after its verified restore
+receipt and under the shared test lock, reclaiming about 1.8 GB. Migration 137
+also passed actual fixture dump/restore and equivalence checks. The original
+auditor hash remains
+`cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a`.
+
+The prior ledger had 16 rank blends, 13 residual-momentum configurations and no
+observed activity configuration. A separately predeclared one-configuration
+vendor observed-activity imbalance screen used the same sealed fourteen
+development days and increased the cumulative trial count from 46 to 47. The
+first attempt was interrupted by the actual daily monitor timeout. After
+migration 137, its original last attempt completed and published at 15:36
+Shanghai. The exact report and original evidence are available in Research:
+
+| Diagnostic role | Observed gross | Observed net | Complete net | Unavailable exits |
+| --- | ---: | ---: | ---: | ---: |
+| Observed activity imbalance | +0.098% | −2.947% | −2.947% | 0 |
+| Simple momentum | −1.570% | −5.001% | Unknown | 2 |
+| Fixed uniform selection | −0.329% | −3.574% | Unknown | 1 |
+
+The candidate formed 3,920 decisions, abstained on none, selected 11,760
+opportunities, observed 11,714, and had 46 unavailable entries. It observed
+517 distinct mints over all fourteen dates, with zero net-positive dates.
+Complete original coverage was true; support for a matching portfolio study
+was false. The returns are independent modeled opportunity labels, not a
+portfolio NAV, SQN or account P&L. No study, untouched validation, live shadow,
+qualification or funded operation was authorized by this result. The normal
+planner independently proposed the same activity computation; trusted serial
+admission reused the existing completed job without a duplicate trial.
+
+Actual job `35d5fc3b-44ee-57d1-bd8f-9e35ee0e2b1c`, run
+`57eceeb1-9e3a-51dc-9a99-0f5c01e80f49`, verified report-file SHA-256
+`d27ec064060c449e1f1a27b7cd6b6dbb5dc7c8e452ecf6a2bbe0a12a1d46e1a5`.
+The 21-minute actual publication completed with 768 MiB peak, roughly 19.3 GiB
+of reads and no quota increase. Automatic collector query-cancellation
+restarts around heavy restore and research I/O were retained in history;
+the latest 60 settled snapshot minutes recovered to 60/60.
+
+The next reviewed source avoids repeated whole compressed-packet reads during
+sequential screen decode and same-attempt atomic publication. Full compressed
+SHA, byte count and unchanged file identities are enforced before accepting
+output; prior/fallback custody still gets full verification. A compact agenda
+prefers less-covered reviewed measurement groups at comparable causal coherence,
+not predicted return. Both receipt and admitted-task bounds keep original
+costs, financial facts and typed retrieval/provenance identities: exact shared
+neutral profile/question projections and lossless column encodings avoid
+duplicate data. Bounds and model decision allowances remain unchanged.
+
+225 staged resource/research regressions passed, followed by 94 and then 97
+targeted staged graph, context and prompt checks (overlapping suites). The
+enabled-state tool receipt test used a rollback-only transaction against
+actual data: receipt 46,576 bytes, admission manifest 32,058 bytes, invention
+prompt 14,437 bytes, all fourteen reviewed questions, original calculation
+identities and exact receipt hash preserved. The final installed research
+source is `0ca3dcd64b0bffc1b574cb74f94ef0db47d3a384def1d06c0eae5c15994b5656`,
+approved at revision 235 and authenticated at revision 236 after independent
+monitor gates recovered. All 137 migration and 12 permanent evidence group
+identities matched deployment. The fresh remotely verified 583,666,154-byte
+post-result backup SHA-256 is
+`9c776ca097b44c440874530f945cebccd722c0aebd7fce6e2e13ac106b38f0b5`.
+The existing dashboard's authenticated run page displayed −2.95% and no
+advancement; the downloadable original report's full file hash matched.
+The actual scheduler persisted context receipt
+`8a2d7f90-e3ba-5398-a308-139d3d9ec799` and admitted task
+`dce4ed6b-a939-5bdc-8e0e-b13d8535ece1` at 16:11 Shanghai. Its stored manifest
+was 32,041 bytes within the 32,768-byte bound. The genuine first model
+decision completed, retained a distinct observed-activity intensity draft
+and retrieved original research memory. At the checkpoint no additional
+trial was reserved, all 60 recent settled collection minutes were present,
+and funded execution was disabled with zero capital.
+The task subsequently ended at step one with the recorded engineering reason
+`scoped_context_exceeds_decision_bound`; the unchanged-backlog idle afterward
+is not a complete scientific planning cycle. The revised operator finish line
+requires a full valid autonomous lifecycle and subsequent ordinary turn or
+legitimate scientific gate. The canonical continuation log records the exact
+retained checkpoint, measured prompt pressure and each subsequent review.
+
+Evidence: [continuation log](local_work/alpha-native-identity-20261211/progress.md),
+[predeclared activity test](local_work/alpha-native-identity-20261211/activity-edge-plan.json)
+[verified report summary](local_work/alpha-native-identity-20261211/activity-edge-final-report.json)
+and [live verification](local_work/alpha-native-identity-20261211/final-live-verification.json).
+Root recovery directories are `/opt/peritus/recovery/native-round-identity-20261211-retry/`,
+`/opt/peritus/recovery/native-round-selector-20261211/`,
+`/opt/peritus/recovery/daily-monitor-identity-20261211/` and
+`/opt/peritus/recovery/alpha-discovery-final-20261211/` and
+`/opt/peritus/recovery/alpha-discovery-receipt-20261211/`.
+
+### Resumed goal: operational lifecycle and exact archive access paths
+
+The operator refined the finish line to actual autonomous planning/evidence
+cycles, ordinary admission/reuse and representative settled collection, without
+reopening the original four pilots. The original Codex goal was resumed.
+The retained 25,405-byte failed decision prompt now fits the unchanged
+24,000-byte bound, using phase-specific compact instructions and lossless
+financial role tables. Full current drafts and grounded cards remain exact.
+Related older cards may be projected to the complete hypothesis and typed
+evidence pointers; original receipts remain intact. Only an older replay
+book's known cost components and IDs may be referenced by original-book
+hash; its net, SQN, drawdown, sample, cost total and role remain visible.
+All V2 fixed comparator metrics are preserved. Exact staged tests passed
+108/108 and a fresh rollback-only real context fit all bounds.
+
+At 16:39 Shanghai, source `07e6f291cd1f9c875481127b8ce75f17986e5bc9c32c1e0391bf86b69ddfd1ca`
+was enabled at revision 239. Ordinary task `f990e06d-a6d9-5c0d-8630-e8e238b52d7a`
+completed three logical model decisions, grounded an observed vendor
+activity intensity hypothesis and was admitted through the normal serial
+worker. Its genuine counted screen `85ad00bf-c9e8-577e-adc9-0e0b51af1628`
+exhausted two technical attempts after native integrity readiness timeout
+under measured I/O contention. No financial report was published.
+The subsequent ordinary task `08048980-9fdb-5dd2-ae62-aee1e1581db6` completed
+eight decisions and reused original imbalance evidence with zero additional
+trials for the exact repeat. Its earlier nearby imbalance lookback change
+had been counted owing to a real V2 follow-up gate gap; that job also
+exhausted both attempts technically. Both new configurations and all
+attempts remain counted and immutable.
+
+The source correction extends the existing nearby original-reference and
+new-information documentation gate to unsupported/nonpositive V2 edge
+outcomes. The actual prior near proposal now fails the missing-original-run
+reference test in rollback-only evaluator validation; exact reuse remains
+unchanged. Additive migration 138 adds only two partial indexes on the
+unchanged invalid-archive-proof predicate. In a metadata-only fixture the
+original and indexed results matched every row, including proof mutations.
+The production prebuild ran concurrently; on one actual selected
+development day the exact 1,440 proof booleans/hash matched and shared
+buffer accesses fell from 19,702 to 8,856 (55% reduction). The native auditor
+and all previous migration identities are unchanged. The exact final
+gate/index suite passed 190 checks.
+
+The final reviewed source `6970cc51736f8c0e0ff9b33e5f76778b40a8d3685eb02cbedca207cf88c39588`
+was approved at revision 241 and authenticated at 242 after broker and
+monitor readiness checks. A remotely verified 606,821,908-byte post-task
+backup, exact rollback and 12 permanent-group fingerprints are retained
+under `/opt/peritus/recovery/alpha-discovery-final-gates-20261211/`.
+The representative 15:15–17:33 window contained all 139/139 settled
+minutes despite actual automatic collector query-cancellation restarts
+and transient monitoring/integrity failures. This is completeness and
+recovery evidence, not uninterrupted service or a guarantee of future
+large-packet research. See the [canonical ongoing audit](local_work/alpha-native-identity-20261211/progress.md)
+for actual task outcomes, resource limitations and the final review.
+Final-source task `577908ca-61d8-54e7-b8b0-1ff8723ea348` completed eight
+ordinary decisions and correctly blocked an exhausted calculation and a
+nearby proposal without the required original citation. No new trial.
+The next planner waited on unchanged processed evidence, and the serial
+worker reported no worthwhile admissible opportunity. All eleven normal
+post-index integrity turns in the observed final window were ready (median
+4.444 seconds), and all eleven monitoring turns contained only recorded
+historical warnings. No new full large-packet calculation was admissible
+in that final cycle, so sustained post-index execution under high I/O
+pressure remains unverified; no extra trial was forced for engineering.
+All 49 trials remain counted; no OOS disclosure, validation/finalist
+commitment, qualification, release or funded operation occurred.
+
+## Alpha Discovery V2 — 10 December
+
+The operator approved an edge-discovery-first redesign after the live review
+found 25/25 negative completed portfolio replays, all at the 15-minute holding
+horizon, with 23 on the same development dates and every book triggering its
+drawdown stop. No prior assessment or financial gate changes. The new
+development-only independent native SOL screen measures gross and fixed-cost
+hypothetical opportunities, fixed comparator statistics, executable cohorts,
+abstention, day/mint support, unavailable outcomes and explicit zero-recovery
+stress. It never creates portfolio NAV/SQN or trading authority. New reviewed
+activity/lifecycle/market conditions and a trusted matching-screen-to-study
+gate replace unconditional rank-only autonomous proposals. See framework and
+CONTRACTS. Original screens, studies and historical readers remain compatible.
+
+The checked rollout candidate passed 224 checks (one skipped), followed by
+103 focused exact-source checks (one skipped). The expanded research,
+recovery and dashboard suite passed 195 checks. These overlap and are not a
+claim of distinct financial tests. A measured 52,667,578-byte original catalog
+retained its exact hash and reduced serialization peak from 232,896 to
+180,588 KiB. The prior Dec 8 exhausted job's genuine lock-probe timeout remains
+recorded. Source-bound worker changes avoid an unnecessary large catalog
+transport and use identical chunked JSON. The native auditor hash remains
+`cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a`.
+
+The 521,633,250-byte fresh off-host-verified backup from 09:42 UTC was actually
+restored into `peritus_test` with the existing shared-lock restore check. The
+SHA-256 is `e362b46f982ba4de43c2cb19891b85d0a35282651e2a5d23b6c69a4574d69382`.
+Monitor and integrity briefly became unavailable under backup/restore I/O;
+they recovered without any bypass. All 133 original migration identities and
+12 UTC-normalized permanent receipt/identity fingerprint groups matched the
+restored original evidence after applying additive migrations 134 and 135.
+Collector PID 804946/restart count 10 and 60/60 recent snapshot minutes remained.
+Exact installed source `e77428d0751fed0bef9c48ea8d2e8eff55cda119d82dc294cc14c3095cba8788`
+was approved at revision 214 and authenticated enablement 215 followed. Broker
+restart freshness refused a same-second source timestamp and passed after a
+controlled restart, without provider I/O. The deployed boundary checks and
+authenticated dashboard routes passed. The fresh planner context had 45,134
+bytes, admission manifest 30,992 bytes and invention prompt 14,118 bytes,
+with all 14 reviewed primitives and no provider request.
+
+Four original pilot configurations were atomically reserved on active program
+`1fff7105-ad73-58e3-91c4-c228ae1537ee` (trials 42→46), under the sealed
+development dates; no protected evaluation data was read. The initial worker
+pre-registration interruption was caused by the stopped planning timer, and
+consumed zero attempts; both normal timers resumed. At 18:05 Shanghai the
+first pilot screen was building its original audited input on attempt one.
+By 20:22 Shanghai, the verified 2,218,772,679-byte original rounds packet had
+been bound and reused by the 5-minute screen using the same immutable inode.
+Both the reference and 5-minute jobs exhausted their original two attempts
+on actual lock/admission or pool timeouts; both inputs and archive receipts
+remain intact. Neither produced a verified financial report. The 60-minute
+and conditional configurations remain counted and at zero attempts. Research
+was paused through the authenticated control to investigate measured I/O and
+database contention, with 60/60 snapshot minutes, the collector unchanged and
+capital zero. Their original catalog files were prepared under the previously
+approved source and serial research fence, verified to match the exact frozen
+native input scope, then research was paused again; no additional attempts or
+trials were consumed at that point.
+
+The resource-only recovery candidate passed 156 exact-source regression checks.
+The fresh 544,617,777-byte remote-verified backup was actually restored into
+`peritus_test`. The original restore script initially rejected the newly counted
+edge-screen cost model; its check was updated to enforce the precise migration
+134 contract, and the subsequent complete restore and all 12 permanent
+fingerprint groups passed. Source `d4ade39891fee3baff0b85f1467e3d5da8e102f216d368c7d3e06d59b8080337`
+was approved at revision 219 and enabled at revision 220. The 60-minute job
+subsequently exhausted its two attempts on native admission interruptions;
+the conditional job suffered one pool timeout, and research was paused at
+revision 221 before its final permitted attempt. Independent capture continued,
+with all 60 recent settled minutes and unchanged collector identity. Native
+integrity recorded actual query cancellation under measured disk contention;
+the system correctly failed closed rather than treating this as financial
+evidence. No verified results or financial conclusions exist for these
+original four configurations at that point.
+
+The final streaming resource repair passed 176 exact-source checks. Its
+streaming verification of the actual 52,667,578-byte catalog (20,160 rounds)
+matched the original scope and proof identities using 18,804 KiB peak RSS.
+It reduced redundant I/O and preserved exact native checksum and archive
+verification. A 567,394,550-byte off-host-verified backup was independently
+restored and all 12 permanent fingerprint groups matched. Exact source
+`6680bfcff3b5ee160c4f38590a6f7812eaa6b34a8c07265aa8dea4dc0a9cf7c4`
+was approved at revision 222 and enabled at revision 223. During that restore
+the collector received a database query cancellation and automatically
+restarted; it recovered to observing with all 60 recent settled minutes.
+The final conditional attempt consumed 308.2 MiB peak memory rather than the
+prior 768 MiB cap, but still interrupted during 2.3 GiB of disk reads with
+severe host I/O pressure. The original two attempts on each of all four
+configurations are now exhausted. No completed financial screen exists and
+the comparison is incomplete, not an observed negative return. The ordinary
+planner resumed and retained a genuine draft without reserving another trial.
+Authenticated protective pause revision 224 prevents further trial consumption
+while collection, monitoring, archive and backup continue independently.
+Current execution remains disabled and capital zero.
+
+The operator-approved
+pilot permits at most one matching five-book study only on positive original
+screen support and a complete comparison; no funded authority. Exact recovery, backup, source and pilot
+identities are in `/opt/peritus/recovery/alpha-discovery-v2-20261210/` and
+[local review receipts](local_work/alpha-discovery-v2-20261210/).
+The final [completion audit](local_work/alpha-discovery-v2-20261210/completion-audit.md)
+and [original pilot outcomes](local_work/alpha-discovery-v2-20261210/pilot-final-report.json)
+are retained with the final exact source, rollback and verified backup in
+`/opt/peritus/recovery/alpha-discovery-v2-stream-20261210/`. The implementation
+is source-reviewed and deployed, but a smooth actual research run and
+empirical comparison remain unverified under the present host limitations.
+
 ## Expanded storage and development recovery — 8 December
 
 The operator expanded the VM volume from 100 GiB to 150 GiB. The root partition

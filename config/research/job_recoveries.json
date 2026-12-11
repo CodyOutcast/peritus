@@ -36,6 +36,24 @@
       "catalog_hash": "4a29d6b15ceedb391752f0bf93da427c5b513316eba37d0f565925ac350023b4",
       "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
       "reason": "Apply the reviewed scheduling fix to the original first-time packet build so the native audit can refresh during decoding. Retain the original frozen strategy, catalog, source, trial and attempt allowance."
+    },
+    {
+      "job_id": "a9b80f8c-a234-52c1-9e51-4f20aac4d9b9",
+      "engineering_hash": "e77428d0751fed0bef9c48ea8d2e8eff55cda119d82dc294cc14c3095cba8788",
+      "source_hash": "30669e86720854da0bd2f9d869b2bb7a8991d50fb0fbc7f59d5a54241491f5e2",
+      "config_hash": "a3dbfc70abafc6e78ddddb02ae3c5a4078c9f4b2b1ccb8eae4def2bcdcaf87e0",
+      "catalog_hash": "8f5abee55811624590e3fc00f4edb3def61d8d2120185bc944506bf61cebbe36",
+      "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+      "reason": "Reviewed resource-only orchestration recovery after two original failed pilot jobs. Exact previously assigned catalog, native data scope, original source and strategy configuration retained; no new trial, attempt reset, gate relaxation, or native auditor change."
+    },
+    {
+      "job_id": "8aa6959f-2fa9-5831-a6d3-8c5b89ffdf5c",
+      "engineering_hash": "e77428d0751fed0bef9c48ea8d2e8eff55cda119d82dc294cc14c3095cba8788",
+      "source_hash": "30669e86720854da0bd2f9d869b2bb7a8991d50fb0fbc7f59d5a54241491f5e2",
+      "config_hash": "60fe96447ccd75129a90995e67c1e7a679425302cb73cbc3af33e4c9d6476a05",
+      "catalog_hash": "25a13902c93e025507299b2a9efeaf6499cda489a43215b582fd1d196673b984",
+      "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+      "reason": "Reviewed resource-only orchestration recovery after two original failed pilot jobs. Exact previously assigned catalog, native data scope, original source and strategy configuration retained; no new trial, attempt reset, gate relaxation, or native auditor change."
     }
   ]
 }

@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 
 from peritus.research import registry,run,model_protocol
 from peritus.research.files import canonical,checksum
-from peritus.research.spec import DepthProtocol,ReplaySpec,StudySpec
+from peritus.research.spec import DepthProtocol,ReplaySpec,StudySpec,ScreenSpec,EdgeScreenSpec,OpportunityPolicy
 from peritus.research.tool_contracts import TOOL_REQUEST
 
 NAMESPACE=uuid.UUID('6997d899-c689-451f-ac48-e5b1f244717d')
@@ -48,17 +48,23 @@ def book_view(value):
 
 def configuration(settings,request):
     config=settings.config_file.parent/'research'
-    model,file=(ReplaySpec,'momentum_replay.json') if request.analysis=='portfolio_replay' else (StudySpec,'momentum_stability.json')
+    model,file=(ReplaySpec,'momentum_replay.json') if request.analysis in ('portfolio_replay','edge_screen') else (StudySpec,'momentum_stability.json')
     if request.analysis=='replay_depth_match':model,file=StudySpec,'momentum_study.json'
     base=model.model_validate_json((config/file).read_text());changes=request.parameters.model_dump()
     if request.analysis=='replay_depth_match':
         changes.update(study_version='matched_depth_replay_v1',depth_protocol=DepthProtocol().model_dump())
-    changes['warmup_minutes']=max(base.warmup_minutes,request.parameters.lookback_minutes+(5 if isinstance(base,StudySpec) else 0))
+    changes['warmup_minutes']=max(base.warmup_minutes,request.parameters.lookback_minutes+(5 if isinstance(base,StudySpec) or request.analysis=='edge_screen' else 0))
     if request.action=='propose_experiment':
         reviewed=json.loads((config/'feature_review.json').read_text())['primitives'][request.parameters.feature]
         changes.update(name='reviewed_'+request.parameters.feature+'_development_v1',
             mechanism='Reviewed causal primitive: '+reviewed+'. The linked original hypothesis card declares the proposed explanation and prediction.')
-    return model.model_validate(base.model_dump()|changes)
+    values=base.model_dump()|changes
+    if request.analysis=='edge_screen':
+        values={k:v for k,v in values.items() if k in ScreenSpec.model_fields}
+        values['minimum_complete_decisions']=100
+        values.setdefault('opportunity_policy',OpportunityPolicy().model_dump())
+        return EdgeScreenSpec.model_validate(values)
+    return model.model_validate(values)
 
 
 def frozen_source(settings):
@@ -233,9 +239,11 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
             FROM strategy_variant v JOIN strategy_trial t ON t.variant_id=v.id JOIN research_batch b ON b.id=t.batch_id
             WHERE v.id=%s AND b.id=%s AND NOT v.legacy''',(request.variant_id,request.batch_id))).fetchone()
         if row is None:raise ToolError('Run requires a counted candidate in its original batch')
-        if row['config'].get('kind') not in ('portfolio_replay','replay_study'):raise ToolError('Run requires a registered book configuration')
-        spec=(StudySpec if row['config']['kind']=='replay_study' else ReplaySpec).model_validate(row['config'])
-        if spec.cost_model!='native_sol_rank_budget_v2':raise ToolError('Run requires current SOL accounting')
+        if row['config'].get('kind') not in ('portfolio_replay','replay_study','factor_screen'):raise ToolError('Run requires a registered reviewed configuration')
+        spec={'replay_study':StudySpec,'portfolio_replay':ReplaySpec,'factor_screen':EdgeScreenSpec}[row['config']['kind']].model_validate(row['config'])
+        if isinstance(spec,EdgeScreenSpec):
+            if request.period!='development':raise ToolError('Edge diagnostics are development-only')
+        elif spec.cost_model!='native_sol_rank_budget_v2':raise ToolError('Run requires current SOL accounting')
         if isinstance(spec,StudySpec) and spec.selection_role!='candidate':raise ToolError('Reference configurations cannot become free independent candidate runs')
         from peritus.research.historical_acceptance import joined_thread
         source_hash,source_path=await joined_thread(frozen_source,settings)

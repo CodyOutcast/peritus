@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 import ipaddress
 
 from pydantic import BaseModel,ConfigDict,Field,TypeAdapter,model_validator,model_serializer,field_serializer
-from peritus.research.spec import ReviewedFeature,BlendComponent,canonical_components
+from peritus.research.spec import ReviewedFeature,BlendComponent,canonical_components,OpportunityPolicy
 
 
 class Request(BaseModel):
@@ -162,6 +162,7 @@ class ExperimentParameters(Parameters):
     components:tuple[BlendComponent,...]|None=Field(default=None,min_length=2,max_length=3,exclude_if=lambda value:value is None)
     lookback_minutes:Literal[5,10,15,20,30,60,120,240]
     horizon_minutes:PlanningHorizon
+    opportunity_policy:OpportunityPolicy|None=Field(default=None,exclude_if=lambda value:value is None)
 
     @field_serializer('components')
     def serialized_components(self,value):
@@ -181,11 +182,12 @@ class ProposeExperiment(Request):
     memory_call_id:UUID
     hypothesis_card_id:UUID
     purpose:Literal['exploration','improvement']
-    analysis:Literal['portfolio_replay','replay_stability','replay_depth_match']
+    analysis:Literal['portfolio_replay','replay_stability','replay_depth_match','edge_screen']
     parameters:ExperimentParameters
     unresolved_question:str=Field(min_length=30,max_length=800)
     incremental_prediction:str=Field(default='',max_length=800)
     comparison_call_id:UUID|None=None
+    screen_run_id:UUID|None=Field(default=None,exclude_if=lambda value:value is None)
 
     @model_validator(mode='after')
     def neighbors(self):

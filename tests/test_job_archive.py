@@ -75,6 +75,31 @@ async def test_source_assignment_inputs_and_sealed_output_register_private_once_
 
 
 @pytest.mark.asyncio
+async def test_verified_shared_archive_registers_without_duplicate_transport(archive_settings,store,monkeypatch):
+    from test_research_jobs import distinct_job
+    settings=archive_settings;first,_,_=await queued(settings)
+    await jobs.work(settings,first)
+    async with make_pool(settings.database_dsn) as pool:
+        assert await job_archive.archive_pending(pool,settings,20)==9
+    old={r['sha256'] for r in archives(settings)}
+    # Simulate retention of remote-verified transport bytes only.
+    for row in archives(settings):
+        (settings.data_dir/row['stage_path']).unlink(missing_ok=True)
+    original=job_archive.stage
+    def stage_new(settings,relative,identity):
+        assert identity['sha256'] not in old, 'Shared verified content must not be recopied'
+        return original(settings,relative,identity)
+    monkeypatch.setattr(job_archive,'stage',stage_new)
+    second=await distinct_job(settings)
+    assert (await jobs.work(settings,second))['state']=='completed'
+    shared=[r for r in archives(settings) if r['job_id']==second and r['sha256'] in old]
+    assert shared and all(not (settings.data_dir/r['stage_path']).exists() for r in shared)
+    async with make_pool(settings.database_dsn) as pool:
+        await job_archive.archive_pending(pool,settings,20)
+    assert all(r['verified_remote_at'] for r in archives(settings))
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('fault',['oversize','truncate','checksum'])
 async def test_failed_readback_preserves_attempt_and_never_records_verification(archive_settings,store,fault):
     settings=archive_settings;await queued(settings);store.fault=fault

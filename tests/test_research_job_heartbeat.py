@@ -43,7 +43,7 @@ async def test_live_job_heartbeat_is_bound_to_original_job_after_health_checks(m
     if queued_job:guard.job_id=identity
     monkeypatch.setattr(run.asyncio,'wait',wait)
     monkeypatch.setattr(run,'check_resources',lambda _:None)
-    monkeypatch.setattr(run,'status',status)
+    monkeypatch.setattr(run,'status_guard',status)
     value=await run.wait_task(task,None,guard,'Original work is running.',{'stage':'compute'},None)
     assert value=='original result' and any('snapshot_collector' in q for q in probes)
     assert [e[0] for e in events]==(['research_tools','research_job'] if queued_job else ['research_tools'])

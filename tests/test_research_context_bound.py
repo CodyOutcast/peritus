@@ -132,3 +132,69 @@ def test_nested_program_lessons_can_grow_at_admission_without_losing_financial_f
     assert manifest is not None and original==before
     assert len(json.dumps(manifest,ensure_ascii=True).encode())<=32768
     assert graph.expanded_planning(manifest['context'])['research_plan']==learning.prompt_agenda(original['research_plan'],minimal=True)
+
+
+@pytest.mark.parametrize('growth',[44,75])
+def test_growing_manifest_shares_only_equal_planning_projections_and_keeps_originals(growth):
+    from peritus.research import graph,learning
+    original=program_context()
+    for lesson in original['research_plan']['lessons']:
+        lesson['observed_diagnostics']['scope']='Labelled original financial diagnostics with preserved limitations. '*growth
+    before=copy.deepcopy(original);receipt='00000000-0000-0000-0000-000000000001'
+    manifest=graph.admission_manifest(original,original['health'],receipt)
+    assert manifest is not None and original==before
+    assert len(json.dumps(manifest,ensure_ascii=True).encode())<=32768
+    assert manifest['context_receipt']=={'tool_call_id':receipt,'context_sha256':graph.digest(original)}
+    sealed=manifest['context'];decoded=graph.expanded_planning(sealed)
+    assert sealed['research_plan']['sample_profile']['projection_ref']=='idea_generation.brief.sample_profile'
+    assert sealed['research_plan']['questions']['projection_ref']=='idea_generation.brief.experiment_feasibility.questions'
+    assert decoded['idea_generation']==original['idea_generation']
+    assert decoded['research_plan']==learning.prompt_agenda(original['research_plan'],minimal=True)
+    assert graph.expanded_rows(sealed['backlog']['recent_development_jobs'])==original['backlog']['recent_development_jobs']
+    for name,key in (('variants','variant_id'),('batches','batch_id'),('published_runs','run_id')):
+        assert [r[key] for r in sealed['backlog'][name]]==[r[key] for r in original['backlog'][name]][:len(sealed['backlog'][name])]
+
+
+def test_different_neutral_profile_or_question_never_becomes_a_reference():
+    from peritus.research import graph,learning
+    original=program_context()
+    plan=original['research_plan']
+    for lesson in plan['lessons']:
+        lesson['observed_diagnostics']['scope']='Labelled original financial diagnostics with preserved limitations. '*44
+    plan['sample_profile']['limitations']='Separate planning-only limitation.'
+    plan['questions'][0]['state']='separate_planning_state'
+    result=graph.admission_manifest(original,original['health'],'00000000-0000-0000-0000-000000000001')
+    assert result is not None
+    decoded=graph.expanded_planning(result['context'])
+    assert decoded['research_plan']==learning.prompt_agenda(plan,minimal=True)
+    assert decoded['idea_generation']==original['idea_generation']
+
+
+@pytest.mark.parametrize('growth',[3500,4500])
+def test_full_context_receipt_shares_duplicate_sample_when_optional_compaction_is_exhausted(growth):
+    from peritus.research import graph
+    original=json.loads((Path(__file__).parent/'fixtures/research_context_memory_growth.json').read_text())
+    original['research_plan']['lessons'][0]['observed_diagnostics']['scope']+='x'*growth
+    before=copy.deepcopy(original);value=bounded_context(original)
+    assert original==before
+    assert value['research_plan']['sample_profile']=={
+        'projection_ref':'idea_generation.brief.sample_profile','mode':'full_agenda'}
+    assert len(canonical(value))<=47000
+    decoded=graph.expanded_planning(value)
+    for name in ('program','health','idea_generation','round_allowance','planning_round_allowance','revision','backlog_hash'):
+        assert decoded[name]==original[name]
+    for name in ('recent_development_jobs','opportunities','admissible_next_development','unproposed_hypothesis_cards'):
+        assert decoded['backlog'][name]==original['backlog'][name]
+    assert decoded['research_plan']==original['research_plan']
+
+
+def test_receipt_reference_decoded_before_manifest_narrowing_with_original_receipt_hash():
+    from peritus.research import graph,learning
+    original=program_context();receipt=copy.deepcopy(original)
+    receipt['research_plan']['sample_profile']={
+        'projection_ref':'idea_generation.brief.sample_profile','mode':'full_agenda'}
+    identity='00000000-0000-0000-0000-000000000001'
+    manifest=graph.admission_manifest(receipt,receipt['health'],identity)
+    assert manifest is not None
+    assert manifest['context_receipt']=={'tool_call_id':identity,'context_sha256':graph.digest(receipt)}
+    assert graph.expanded_planning(manifest['context'])['research_plan']==learning.prompt_agenda(original['research_plan'],minimal=True)

@@ -2,7 +2,8 @@
 
 Peritus is a private, continuously supervised Solana research lab. It studies
 long-only, post-graduation canonical PumpSwap SOL-quoted tokens, ranks a causal
-cross-section and selects one to five names, normally three or five, for frozen
+cross-section and, under the new reviewed opportunity protocol, may select zero
+to five names for frozen
 5–60-minute planned holds. No shorts, leverage or whole-bucket portfolios.
 
 This document owns product requirements. [README.md](README.md) is the entry
@@ -24,6 +25,41 @@ This does not permit model self-approval or funded activation. Engineering compl
 a profitable backtest and permission to trade are separate facts.
 
 ## 1. Whole-system workflow
+
+### Alpha Discovery V2 — operator approved 10 December 2026
+
+Discover predictive information before constructing a simulated portfolio.
+For ordinary new autonomous hypotheses, one **counted, cost-aware independent
+edge screen** precedes a matching five-book stability study. The existing
+non-qualifying matched-depth protocol and original legacy readers remain separate.
+An edge screen evaluates dependent hypothetical opportunities, not an investable
+book, and never creates portfolio NAV, SQN, qualification or trading authority.
+Use fixed native SOL cost assumptions, actual available delayed endpoints,
+and original point-in-time executable inputs. Explicitly distinguish gross
+prediction, cost-aware net return, matched comparator advantage, opportunity
+coverage, known no-fills, unavailable exits and right censoring. A zero-recovery
+stress is not an observed sale. Full 14-day accepted development coverage and
+adequate positive, complete, comparator-supported economics are required even
+to propose a matching study; no screening result replaces the financial gates.
+
+The V2 formation contract separates captured, research-eligible, executable and
+opportunity-eligible names. On the current causal state, exclude unsupported
+execution evidence before selecting. A later missing/rejected entry or exit is
+retained, not retrospectively filtered. Source-owned market median-return,
+positive-score and lifecycle conditions allow abstention. The same frozen
+formation function serves screening, historical books, shadow and eventual
+separately authorized operation. No new risk or funded authority is granted.
+All separately planned screenings, studies and portfolio references count;
+embedded fixed diagnostic comparator statistics share the same hypothetical
+opportunity measurements, not independent configurations or free optimization.
+
+The initial pilot predeclares 15-, 5- and 60-minute reference screens and a
+15-minute positive-cohort-median condition with a common 60-minute lookback,
+65-minute warmup, three maximum names and identical cost assumptions. Four
+screen configurations plus at most one five-book stability study fit the
+ten-configuration experiment cap. No candidate advances absent supporting
+original evidence. Preserve the sealed 14 + 7 + 3 protocol, cumulative trials,
+actual date selections, source identities and all resource and provider limits.
 
 Read downward: collect and preserve observations, learn through bounded tests,
 qualify on future evidence, then request a separately approved deployment.
@@ -82,7 +118,7 @@ flowchart TB
         memory[("Shared permanent memory<br/>Sources, trials and results")]
         invent["Independent mechanism drafts<br/>No recipes or result rankings"]
         idea["Ground → falsify → deduplicate<br/>Optional named-gap search"]
-        test["14-day deterministic tests<br/>Costs, stresses and selection"]
+        test["Counted 14-day edge screen<br/>Only supported candidates enter full study"]
         memory -. Unranked questions and source claims .-> invent
         invent --> idea
         memory --> idea --> test
@@ -530,22 +566,26 @@ For the new workflow, exploration cards bind an original draft note. Grounding
 must preserve its mechanism, prediction, falsifier, horizon, source IDs and input
 names; it cannot rewrite the thesis after seeing outcomes. Name actual reviewed
 inputs explicitly (`causal_prices`, `graduation_age`, `physical_quote_depth`,
-`age_depth_controls`). Name binding is not evidence of data availability. Missing
+`age_depth_controls`, `observed_vendor_activity`). Name binding is not evidence of data availability. Missing
 inputs or new primitives remain explicit source-review questions; do not disguise
 order flow, volume or buyers as price/reserve proxies. The reviewed menu contains
 momentum, residual momentum, reversal, steady return fraction, low volatility,
 downside resilience, trend acceleration, price-path efficiency, range position,
 physical SOL depth growth and one fixed physical-SOL depth-deficit matching protocol.
-The twelfth calculation, `rank_blend`, combines two or three distinct simple
+The `rank_blend` calculation combines two or three distinct simple
 feature cross-sectional ranks with reviewed integer weights in {-2,-1,1,2}.
 It uses the shared complete causal cohort, centers ranks on [-1,1], and divides
 the weighted sum by total absolute weight. Order and common positive weight
 scale canonicalize to one configuration. It permits no nested blends, depth
 matching, fitted coefficients, extra filters or conditional/matched claims.
-Every component must declare its actual canonical predictor inputs.
+Every component must declare its actual canonical predictor inputs. Two reviewed
+standalone vendor activity primitives use fresh exact-pool rolling buy/sell
+counts or short-to-long rolling volume intensity. The vendor observations are
+not disjoint bars, unique buyers or verified order flow; missing is not zero.
+They are not blend components. Their actual causal coverage must be measured.
 
-These twelve calculation types permit distinct cross-sectional price, risk, path
-and liquidity questions. Every available calculation and its complete configuration
+These fourteen calculation types permit distinct cross-sectional price, risk,
+path, observed activity and liquidity questions. Every available calculation and its complete configuration
 cost reaches independent invention; a short fixed prefix cannot hide later types.
 Shared lineage is a conservative accounting key, without a creative-family ban.
 The depth protocol requires complete causal histories, age/initial-depth/price

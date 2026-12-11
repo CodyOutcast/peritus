@@ -5,23 +5,43 @@ complete original manifest, proofs and hashes remain untouched on disk.
 """
 from pathlib import Path
 import hashlib
-import json
 import os
 import sys
 
-from peritus.research.files import checksum,write_json
+from peritus.research.files import canonical,checksum,write_json
 
 
 def canonical_chunks(value):
     """Identical canonical JSON bytes without materializing another large copy."""
-    encoder=json.JSONEncoder(sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False)
-    for chunk in encoder.iterencode(value):yield chunk.encode()
+    # The large native manifests/catalogs hold proofs/records in top-level
+    # lists. Serialize one bounded record at a time using the original C JSON
+    # encoder (not millions of tiny iterencode tokens or a 50-MiB duplicate).
+    if isinstance(value,dict) and all(isinstance(k,str) for k in value):
+        yield b'{'
+        for i,key in enumerate(sorted(value)):
+            if i:yield b','
+            yield canonical(key)+b':'
+            item=value[key]
+            if isinstance(item,list):yield from canonical_chunks(item)
+            else:yield canonical(item)
+        yield b'}'
+    elif isinstance(value,list):
+        yield b'['
+        for i,item in enumerate(value):
+            if i:yield b','
+            yield canonical(item)
+        yield b']'
+    else:yield canonical(value)
 
 
 def packet_digest(value):
-    sha=hashlib.sha256()
-    for chunk in canonical_chunks(value):sha.update(chunk)
-    return sha.hexdigest()
+    return packet_measure(value)[0]
+
+
+def packet_measure(value):
+    sha=hashlib.sha256();size=0
+    for chunk in canonical_chunks(value):sha.update(chunk);size+=len(chunk)
+    return sha.hexdigest(),size
 
 
 def write_manifest(path,value):
@@ -39,14 +59,25 @@ def reuse_plan(input_dir):
     from peritus.research.evaluate import audit_paths
     root=Path(input_dir);request=read_json(root/'reuse.json');fingerprints=[];proof_hash=None
     for label in ('current','original'):
-        meta=request[label];catalog=read_json(root/(label+'-catalog.json'),CATALOG_LIMIT)
-        if (packet_digest(catalog)!=meta['catalog_hash'] or catalog['job_id']!=meta['id']
+        from peritus.research.catalog_stream import measure,NoncanonicalOrder
+        meta=request[label];file=root/(label+'-catalog.json')
+        try:
+            identity=measure(file,CATALOG_LIMIT)
+            catalog=identity.fields;catalog_hash=identity.sha256
+            scope=identity.scope_sha256;proof=identity.proof_sha256
+        except NoncanonicalOrder:
+            # Legacy formatting is compatible only through the original exact
+            # canonicalization and ambiguity checks.
+            catalog=read_json(file,CATALOG_LIMIT);catalog_hash=packet_digest(catalog)
+            scope=packet_digest({k:v for k,v in catalog.items() if k not in ('job_id','source_hash','config_hash')})
+            proof=packet_digest([a for row in catalog['records'] for a in [row['raw'],*row['derived']]])
+        if (catalog_hash!=meta['catalog_hash'] or catalog['job_id']!=meta['id']
             or catalog['source_hash']!=meta['source_hash'] or catalog['config_hash']!=meta['config_hash']
             or catalog['period']!='development'):raise ValueError('Reuse catalog identity rejected')
         if label=='original':
-            proof_hash=packet_digest([a for row in catalog['records'] for a in [row['raw'],*row['derived']]])
+            proof_hash=proof
         else:intervals=catalog.get('evidence_windows',[])
-        fingerprints.append(packet_digest({k:v for k,v in catalog.items() if k not in ('job_id','source_hash','config_hash')}))
+        fingerprints.append(scope)
         del catalog
     if fingerprints[0]!=fingerprints[1]:return None
     old=bundle_hashes(root/'original/source.tar.gz',request['original']['source_hash'],root/'runtime')
@@ -61,7 +92,7 @@ def reuse_plan(input_dir):
 
 def reuse(input_dir,output_dir):
     from peritus.research.jobs import read_json,verify_input
-    from peritus.research.spec import ReplaySpec,StudySpec
+    from peritus.research.spec import ReplaySpec,StudySpec,EdgeScreenSpec
     root=Path(input_dir);request=read_json(root/'reuse.json');planned=reuse_plan(root)
     if planned is None:
         write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'incompatible'});return
@@ -71,7 +102,7 @@ def reuse(input_dir,output_dir):
         write_json(Path(output_dir)/'packet.json',{'version':'verified_input_reuse_v1','state':'compatible','receipt':plan});return
     try:
         configuration=read_json(root/'original/spec.json')
-        model={'portfolio_replay':ReplaySpec,'replay_study':StudySpec}[configuration['kind']]
+        model={'portfolio_replay':ReplaySpec,'replay_study':StudySpec,'factor_screen':EdgeScreenSpec}[configuration['kind']]
         spec=model.model_validate(configuration)
         if spec.digest!=request['original']['config_hash']:raise ValueError('Original cached configuration rejected')
         manifest,metadata=verify_input(root/'original',request['original'],spec,
@@ -119,12 +150,12 @@ def reuse(input_dir,output_dir):
 
 def inspect(input_dir,output_dir):
     from peritus.research.jobs import read_json,verify_input
-    from peritus.research.spec import ReplaySpec,StudySpec
+    from peritus.research.spec import ReplaySpec,StudySpec,EdgeScreenSpec
     from peritus.research.revalidation_spec import RevalidationSpec
     original=Path(input_dir)
     configuration=read_json(original/'spec.json')
     model=(RevalidationSpec if configuration.get('version')=='fixed_library_revalidation_v1' else
-        {'portfolio_replay':ReplaySpec,'replay_study':StudySpec}[configuration['kind']])
+        {'portfolio_replay':ReplaySpec,'replay_study':StudySpec,'factor_screen':EdgeScreenSpec}[configuration['kind']])
     spec=model.model_validate(configuration)
     manifest,metadata=verify_input(original,{'source_hash':checksum(original/'source.tar.gz')},spec,None,None)
     # sources are already part of the checked dataset identity. Report/gate

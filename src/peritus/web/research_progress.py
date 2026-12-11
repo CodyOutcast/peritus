@@ -86,6 +86,8 @@ def progress(readiness, control, allowance, facts, jobs, worker, now, *, program
     completed_at = timestamp(facts.get('last_completed_at'))
     result['last_completed_display'] = (completed_at.astimezone(ZoneInfo('Asia/Shanghai')).strftime('%d %b %Y %H:%M Shanghai')
                                         if completed_at else 'None recorded')
+    edge_at=timestamp(facts.get('last_edge_screen_at'))
+    result['last_edge_screen_display']=edge_at.astimezone(ZoneInfo('Asia/Shanghai')).strftime('%d %b %Y %H:%M Shanghai') if edge_at else 'None recorded'
     result['worker_observed_at'] = worker.get('updated_at') if worker else None
     worker_at = timestamp(result['worker_observed_at'])
     worker_fresh = worker_at is not None and 0 <= (now-worker_at).total_seconds() <= 150

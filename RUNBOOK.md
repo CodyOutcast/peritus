@@ -1,6 +1,6 @@
 # Peritus operations
 
-Updated **8 December 2026**. Product rules and workflow are in
+Updated **11 December 2026**. Product rules and workflow are in
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
@@ -8,7 +8,57 @@ review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
 
-Research is enabled at revision 212 on source
+Research was authenticated at revision 248 on reviewed source
+`277833b69ad9d81697c75ecab14bc0e0d72c78ef9a49f552f5a2a36895b7d3f1`.
+The 19:46–19:48 resource-efficiency rollout optimizes fresh backup delivery:
+one original local checksum, unchanged full encrypted remote dump and manifest
+readback, no local verified receipt before both remote objects verify.
+Backup userland has idle I/O priority; PostgreSQL's server still has its
+normal priority. Actual verified backup 607,147,567B completed in 117.326s
+without a collector restart (previously 125.900s and two restarts); sampled
+physical reads fell about 29%. Heavy host I/O pressure remains observable.
+Do not weaken deadlines/caps or force extra backups as benchmarks.
+Original restore compatibility, 138 migrations and native auditor unchanged.
+Fresh backup/rollback: `/opt/peritus/recovery/resource-efficiency-20261211/`.
+[Resource efficiency evidence](local_work/resource-efficiency-20261211/audit.md).
+
+The preceding maintenance rollout was enabled at revision 245 on reviewed source
+`3876d76a97787b44ba774c1f4e694764a7fd425d6c2b69284d60c68b8c1a1635`.
+The 18:14 maintenance rollout did not change the scientific frontier or native
+auditor. Exact source and current-source input identities remain mandatory.
+A completed task on the identical substantive revision and reviewed planning
+contract now blocks new paid planning caused only by a maintenance approval.
+When deliberately changing scientific planning semantics in reviewed code, bump
+`PLANNING_CONTRACT_VERSION`; reviewed research JSON changes are fingerprinted
+automatically. A fresh evidence frontier or an engineering-failed prior task
+still takes its normal admission path. No configuration/attempt reset.
+Market and research cache eviction require exact verified archive keys;
+legacy noncanonical references remain protected, never rewritten to create proof.
+Fresh backup and rollback: `/opt/peritus/recovery/architecture-review-20261211/`.
+[Architecture review](local_work/architecture-review-20261211/audit.md).
+
+The preceding final V2 rollout was enabled at revision 242 on source
+`6970cc51736f8c0e0ff9b33e5f76778b40a8d3685eb02cbedca207cf88c39588`.
+All 138 applied migration hashes and the original native auditor are preserved.
+Migration 136 guards and caches exact native round identities transactionally;
+migration 137 removes the daily monitor's redundant identity computation;
+migration 138 supplies exact partial access paths for invalid archive proofs.
+The shared projection falls back to the original exact calculation on dirty or
+unguarded state. The verified post-result remote backup, exact prior source and
+rollout receipts are retained under
+`/opt/peritus/recovery/alpha-discovery-final-gates-20261211/`. See
+[11 December verification](IMPLEMENTATION.md#alpha-discovery-v2--11-december-continuation).
+The live dashboard remains authoritative for readiness and current counters.
+The final ordinary task exhausted its own valid decision allowance with
+recorded evidence/attempt blockers, then the planner and worker waited on
+unchanged processed evidence/no worthwhile admissible opportunity. Do not
+force a trial just to benchmark the worker. Unsupported V2 edge results
+require original citation and a substantive new-information contrast for a
+nearby calculation; exact result reuse remains valid. The host I/O
+limitation is retained in the audit; settled completeness is not a claim
+of uninterrupted collector or large-packet execution.
+
+The preceding 8 December baseline was enabled at revision 212 on source
 `281a313735f90e0348f820a62e1006b66dc21658e4fd0d4cd5c6fda705806934`.
 First-time packet builds let native audits refresh while the serial research
 lock continues to fence eviction. The exact prior source bytes and verified
@@ -347,7 +397,7 @@ original eight-transaction poll limit and provider allowances. Its historical
 [handoff](local_work/collection-smoothness-20261123/handoff.json) retains the 313-check
 verification and original rollback. Collection defaults remain unchanged.
 
-Independent invention sees all twelve reviewed calculation types, complete costs
+Independent invention sees all reviewed calculation types, complete costs
 and canonical input names. The historical primary thesis is absent from creation.
 Finite rank blends support two or three causal ranks with bounded integer weights.
 No generated formulas, fitting, extra filters or matching claims are admitted.
@@ -456,6 +506,22 @@ The dated, exact-hash recovery is retained in
 contract migration. Permanent decision/checkpoint evidence remains available.
 
 ## Daily inspection
+
+Alpha Discovery V2 separates latest completion of an independent cost-aware edge
+screen from the last portfolio backtest. Inspect the original screen's candidate
+and fixed-reference results in Research. A screen's hypothetical opportunity
+return is **not** account P&L or SQN. An absent/unsupported executable outcome,
+abstention, rejected prediction or technical interruption has its own diagnostic
+meaning. A gross-only or insufficient result must not advance. The approved
+pilot was a bounded four-screen comparison on the current sealed development
+scope; all original attempts exhausted technically, with no comparison result.
+Do not reset these attempts or infer negative results from their technical
+failures. The separate 11 December activity screen published an unsupported
+result, so no study follows it. Future distinct admissible questions use the
+same counted serial lifecycle and complete experiment caps; only one unchanged
+supported study may follow a positive matching original screen.
+Collection and all independent monitors continue; no wallet authorization is
+implied by a positive screen or a completed job.
 
 Open Overview daily. Check current minute capture/latest success, today/yesterday
 Shanghai coverage, free disk/RAM/CPU, archive/backup/native integrity, prioritized

@@ -20,7 +20,8 @@ SIGNAL_FIELDS=('feature','signal_currency','lookback_minutes','warmup_minutes',
 INPUT_ALIASES={'causal prices':'causal_prices','causal price path':'causal_prices','minute prices':'causal_prices',
     'minute price path':'causal_prices','point in time prices':'causal_prices','price history':'causal_prices',
     'graduation age':'graduation_age','age':'graduation_age','physical quote depth':'physical_quote_depth',
-    'physical depth':'physical_quote_depth','age depth controls':'age_depth_controls'}
+    'physical depth':'physical_quote_depth','age depth controls':'age_depth_controls',
+    'observed vendor activity':'observed_vendor_activity'}
 
 
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
@@ -30,14 +31,15 @@ def signal_definition(configuration):
     # Outcome horizons, costs and portfolio top-N do not change the causal
     # full-cohort score. Eligibility/history inputs can change residual scores.
     fields=SIGNAL_FIELDS+(('depth_protocol',) if configuration.get('depth_protocol') is not None else ())+(
-        ('components',) if configuration.get('components') is not None else ())
+        ('components',) if configuration.get('components') is not None else ())+( 
+        ('opportunity_policy',) if configuration.get('opportunity_policy') is not None else ())
     return {name:configuration.get(name) for name in fields}
 
 
 def input_review(card):
     bindings=[INPUT_ALIASES.get(registry.normalized(row['name'])) for row in card['required_inputs']]
     return {'bindings':bindings,'unbound_inputs':[row['name'] for row,binding in zip(card['required_inputs'],bindings) if binding is None],
-        'canonical_names':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls'],
+        'canonical_names':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls','observed_vendor_activity'],
         'scope':'name_binding_only_not_data_acceptance','data_availability_accepted':False}
 
 
@@ -109,12 +111,23 @@ async def propose(conn,settings,call_id,request,graph_task_id):
     if any(value is None for value in bindings):blockers.append('required_inputs_not_bound_to_reviewed_capture')
     if spec.feature=='rank_blend' and not blend_inputs(spec).issubset(bindings):
         blockers.append('rank_blend_component_inputs_not_declared')
+    if spec.feature.startswith('observed_activity_') and 'observed_vendor_activity' not in bindings:
+        blockers.append('observed_vendor_activity_input_not_declared')
     from peritus.engine.study import reference_specs
     from peritus.research.spec import StudySpec
     from peritus.research import learning
     slots=len(reference_specs(spec)) if isinstance(spec,StudySpec) else 1
     lessons=await learning.recent(conn)
     plan=learning.experiment_plan(body,spec,request,slots,lessons)
+    from peritus.research import screening
+    try:
+        edge_proof=await screening.evidence(conn,settings,request,spec,health,graph_task_id)
+        if edge_proof:
+            plan['original_edge_screen']=edge_proof
+            if edge_proof['run_id'] not in card['development_run_ids']:
+                blockers.append('edge_screen_original_run_not_cited_in_card')
+    except ValueError as exc:
+        blockers.append('edge_screen_gate:'+str(exc)[:200])
     if graph_task_id:
         task=await (await conn.execute('SELECT manifest FROM research_graph_task WHERE id=%s',(str(graph_task_id),))).fetchone()
         if task:plan['agenda_hash']=task['manifest'].get('context',{}).get('research_plan',{}).get('plan_hash')

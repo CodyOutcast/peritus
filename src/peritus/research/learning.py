@@ -21,6 +21,8 @@ QUESTIONS={
     'range_position':'Does position inside the observed price range distinguish subsequent returns?',
     'physical_depth_growth':'Does observed physical SOL depth growth distinguish subsequent returns?',
     'rank_blend':'Does a bounded weighted combination of reviewed causal ranks distinguish subsequent returns?',
+    'observed_activity_imbalance':'Do fresh vendor buy/sell count imbalances contain incremental information beyond sampled prices?',
+    'observed_activity_intensity':'Does the ratio of short to longer rolling observed vendor volume distinguish future returns?',
 }
 
 
@@ -66,15 +68,49 @@ def diagnostics(value):
 def lesson(value):
     """Compact facts; never convert insufficient support into alpha rejection."""
     sample=value.get('sample') or {}
-    return {k:value.get(k) for k in ('run_id','calculation_hash','dataset_hash','report_sha256','configuration',
+    result={k:value.get(k) for k in ('run_id','calculation_hash','dataset_hash','report_sha256','configuration',
         'disposition','numeric_outcome','applicability','next_action')}|{
         'insufficient_reasons':value.get('insufficient_reasons',[])[:8],
         'observed_diagnostics':diagnostics(value),
         'sample':{k:sample.get(k) for k in ('decision_counts','complete_decisions','detail_state')},
         'funnel':{k:(sample.get('funnel') or {}).get(k) for k in ('measured_decisions','maximum_per_decision','pre_entry_traits')}}
+    if 'edge_diagnostic' in value:
+        edge=value['edge_diagnostic'];candidate=edge['roles']['candidate']
+        counts=candidate.get('counts',{});known=candidate.get('complete_net_return');gross=candidate.get('observed_gross_reference_return')
+        reason=('supported_for_study' if edge['screen_supports_portfolio_study'] else
+            'insufficient_original_data_coverage' if edge.get('original_coverage_complete') is not True else
+            'insufficient_executable_outcomes' if known is None or counts.get('observed',0)<100 else
+            'positive_observed_gross_but_nonpositive_net' if known<=0 and gross is not None and gross>0 else
+            'nonpositive_observed_gross_and_net' if known<=0 and gross is not None and gross<=0 else
+            'negative_or_zero_after_cost' if known<=0 else 'incremental_or_temporal_support_missing')
+        result['edge_evidence']={'support':edge['screen_supports_portfolio_study'],
+            'reason':reason,'formed_decisions':edge.get('formed_decisions'),'abstained_decisions':edge['abstained_decisions'],'opportunity_policy':value.get('opportunity_policy'),
+            'roles':{name:{k:metrics.get(k) for k in ('complete_net_return','observed_net_return','observed_gross_reference_return','explicit_cost_over_entry_notional',
+                'net_per_reserved_lamport','net_lamports_per_formed_decision','zero_recovery_stress_pnl_lamports','observed_utc_days','distinct_observed_mints')}|{
+                    'counts':{k:metrics.get('counts',{}).get(k,0) for k in ('observed','entry_unavailable','exit_unavailable','right_censored','selected_opportunities','modeled_cost_lamports')}}
+                for name,metrics in edge['roles'].items()}}
+    return result
 
 
-def agenda(health,allowance,digests,primitives):
+async def counted_coverage(conn,program_id):
+    """Durable configuration coverage, not returns or a new allowance."""
+    rows=await (await conn.execute('''SELECT v.config->>'feature' AS feature,count(*) AS total,
+        count(*) FILTER(WHERE b.program_id::text=%s) AS program,
+        count(*) FILTER(WHERE v.config->>'kind'='factor_screen') AS screens
+        FROM strategy_trial t JOIN strategy_variant v ON v.id=t.variant_id
+        JOIN research_batch b ON b.id=t.batch_id GROUP BY 1''',(program_id,))).fetchall()
+    return {r['feature']:(r['total'],r['program'],r['screens']) for r in rows if r['feature'] in QUESTIONS}
+
+
+def mechanism_group(feature):
+    if feature.startswith('observed_activity_'):return 'observed_activity'
+    if feature=='physical_depth_growth':return 'physical_depth'
+    if feature=='depth_deficit_avoidance':return 'matched_depth'
+    if feature=='rank_blend':return 'rank_combination'
+    return 'sampled_price'
+
+
+def agenda(health,allowance,digests,primitives,coverage=None):
     data=health.get('data',{});remaining=allowance.get('remaining')
     tracks=[]
     for feature in primitives:
@@ -86,6 +122,19 @@ def agenda(health,allowance,digests,primitives):
         if books==4:track.update(comparison_plan='stable, matched deficient, momentum and uniform books',
             qualification_path='requires_separate_reviewed_protocol')
         tracks.append(track)
+    if coverage is not None:
+        groups={}
+        for feature in primitives:
+            group=mechanism_group(feature);old=groups.get(group,(0,0,0))
+            groups[group]=tuple(a+b for a,b in zip(old,coverage.get(feature,(0,0,0))))
+        def priority(track):
+            feature=track['feature'];total,program,screens=coverage.get(feature,(0,0,0))
+            group_total,group_program,_=groups[mechanism_group(feature)]
+            # Only a preference between otherwise feasible measures. Every
+            # historical count, including exhausted attempts, remains counted.
+            return (track['state']!='question_available',track['minimum_counted_configurations']>1,
+                feature=='rank_blend',group_program,group_total,program,total,screens)
+        tracks.sort(key=priority)
     recorded=[]
     for digest in digests[:3]:
         traits=((digest.get('sample') or {}).get('funnel') or {}).get('pre_entry_traits') or {}
@@ -98,15 +147,15 @@ def agenda(health,allowance,digests,primitives):
     profile={'version':'research_sample_profile_v1','development_dates':data.get('development_dates',[]),
         'auditor_hash':data.get('auditor_hash'),'development_data_ready':data.get('development_data_ready') is True,
         'historical_exception':bool(data.get('history_exception')),
-        'available_inputs':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls'],
+        'available_inputs':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls','observed_vendor_activity (coverage conditional)'],
         'unavailable_inputs':['exact_swap_volume','distinct_buyers','order_flow','verified_LP_withdrawals'],
         'sample_traits':'recorded_for_prior_tested_cohorts' if recorded else 'unknown_until_recorded_by_a_counted_experiment',
         'recorded_profiles':recorded,
         'limitations':'Capture selection and missing histories limit inference to observed eligible pools.'}
-    value={'version':'bounded_research_agenda_v1','round_id':allowance.get('round_id'),
+    value={'version':'bounded_research_agenda_v2','round_id':allowance.get('round_id'),
         'capacity_kind':allowance.get('allowance_kind','counted_round'),
         'remaining_configurations':remaining,'sample_profile':profile,'questions':tracks,
-        'comparison_policy':'One discriminating book per ordinary primitive. All required references and stability neighbors count before advancement.',
+        'comparison_policy':'Ordinary fresh mechanisms use one counted edge_screen first. Full stability study needs positive matching original edge evidence; all five books count. Explore distinct horizons, market/individual conditions, lifecycle and observed activity; no arbitrary filters.',
         'qualification_rule':'Original stability and future gates remain required; a single development book cannot qualify.',
         'lessons':[lesson(d) for d in digests[:3]],
         'selection_rule':'Choose causal coherence, faithful measurement and information gained within remaining capacity; never rank predicted profits.',
@@ -115,6 +164,10 @@ def agenda(health,allowance,digests,primitives):
         'revisit_when':'New admissible observations or reviewed evidence addressing the specific limitation; clocks, names and restarts grant no new opportunity.',
         'stop_when':'No faithful affordable unanswered test exists; waiting is successful and creates no paid cycle.',
         'scope':'planning_only_no_trial_or_data_authority'}
+    if coverage is not None:
+        value['breadth_coverage']={'columns':['feature','all_counted','current_program_counted','screen_counted'],
+            'rows':[[t['feature'],*coverage.get(t['feature'],(0,0,0))] for t in tracks],
+            'rule':'Question order prefers less-covered causal measurement groups and configurations, never expected return or extra allowance.'}
     return value|{'plan_hash':hashlib.sha256(canonical(value)).hexdigest()}
 
 
@@ -150,7 +203,7 @@ def prompt_agenda(value,*,minimal=False):
         result['questions']=[{key:row[key] for key in ('feature','state','minimum_counted_configurations')
             if key in row} for row in result['questions']]
         result['lessons']=[{key:item for key,item in row.items() if key in ('run_id','calculation_hash',
-            'dataset_hash','report_sha256','configuration','disposition','numeric_outcome','insufficient_reasons','observed_diagnostics')}|{
+            'dataset_hash','report_sha256','configuration','disposition','numeric_outcome','insufficient_reasons','observed_diagnostics','edge_evidence')}|{
                 'sample':{key:item for key,item in row.get('sample',{}).items()
                     if key in ('detail_state','complete_decisions')}} for row in result['lessons']]
         result['projection_mode']='identities_costs_and_limitations'
@@ -194,8 +247,19 @@ def follow_up(lessons,body,request,calculation):
             return {'version':'nearby_follow_up_review_v1','required':False,'blockers':[],
                 'exact_calculation_uses_original_reuse_gates':True,'scientific_approval':False,'trials_reserved':0}
         candidate=diagnostics(value)['books'].get('candidate',{})
+        # V2 independent opportunity screens are exploratory results, never
+        # portfolio books. A completed unsupported screen (including a
+        # complete nonpositive after-cost return) is still relevant nearby
+        # counterevidence. Require the same original citation/contrast as
+        # older insufficient or losing portfolio tests; do not ban a family.
+        edge=value.get('edge_diagnostic')
+        needs_edge_review=False
+        if isinstance(edge,dict):
+            net=finite((edge.get('roles') or {}).get('candidate',{}).get('complete_net_return'))
+            needs_edge_review=edge.get('screen_supports_portfolio_study') is not True or (net is not None and net<=0)
         if (value.get('disposition') in ('insufficient_evidence','prediction_not_supported')
-            or value.get('numeric_outcome')=='rejected' or candidate.get('negative_observed_pnl') is True):
+            or value.get('numeric_outcome')=='rejected' or candidate.get('negative_observed_pnl') is True
+            or needs_edge_review):
             relevant.append(value)
     references=set(body['hypothesis'].get('development_run_ids',[]))
     cited=[value for value in relevant if value['run_id'] in references]

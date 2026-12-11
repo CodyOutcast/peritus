@@ -14,6 +14,9 @@ REVOKE ALL PRIVILEGES ON collection_audit FROM peritus_lab,peritus_research,peri
 REVOKE SELECT(id,round_id,auditor_hash,input_hash,checked_at,outcome,error_code,observations,selected_observations,invalid_selected,unreviewed_selected,missing_mark),INSERT(id,round_id,auditor_hash,input_hash,checked_at,outcome,error_code,observations,selected_observations,invalid_selected,unreviewed_selected,missing_mark),UPDATE(id,round_id,auditor_hash,input_hash,checked_at,outcome,error_code,observations,selected_observations,invalid_selected,unreviewed_selected,missing_mark) ON collection_audit FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 REVOKE ALL ON FUNCTION collection_round_identity(uuid) FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_collector,peritus_check,peritus_model;
 GRANT EXECUTE ON FUNCTION collection_round_identity(uuid) TO peritus_evaluator;
+REVOKE ALL ON FUNCTION native_round_identity_window_v1(timestamptz,timestamptz) FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_collector,peritus_check,peritus_model;
+GRANT EXECUTE ON FUNCTION native_round_identity_window_v1(timestamptz,timestamptz) TO peritus_evaluator;
+REVOKE ALL ON TABLE native_round_identity_projection,native_round_identity_mutation FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_collector,peritus_check,peritus_model,peritus_evaluator;
 REVOKE ALL ON FUNCTION research_evidence_windows(uuid,text) FROM PUBLIC,peritus_lab,peritus_research,peritus_agent,peritus_collector,peritus_check,peritus_model;
 GRANT EXECUTE ON FUNCTION research_evidence_windows(uuid,text) TO peritus_evaluator;
 GRANT SELECT,INSERT ON collection_audit TO peritus_evaluator;

@@ -159,12 +159,16 @@ class Book:
                 matched_original_signal_score=points[p['matched_mint']]['score'],matched_to=p['mint']) for p in stable]
         if self.selection_role=='candidate':
             return sorted((p for p in cohort if p['selected']), key=lambda p: (-p['score'],p['mint']))
+        limit=self.spec.top_n
+        if 'opportunity' in decision:
+            cohort=[p for p in cohort if p['opportunity_eligible']]
+            limit=decision['opportunity']['selected_count']
         if self.selection_role=='simple_momentum':
             ordered = sorted(cohort,key=lambda p: (-p['log_momentum'],p['mint']))
         else:
             ordered = sorted(cohort,key=lambda p: (hashlib.sha256(canonical(
                 [self.selection_seed,decision['decision_at'],p['mint']])).digest(),p['mint']))
-        return [dict(p,selected=True) for p in ordered[:self.spec.top_n]]
+        return [dict(p,selected=True) for p in ordered[:limit]]
 
     @property
     def cash(self):

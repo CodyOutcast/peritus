@@ -298,3 +298,92 @@ async def test_related_card_and_independent_draft_fit_together(extra_evidence):
         assert graph.expanded_rows(model.prompt['research_plan'][key])==original[key]
     assert graph.expanded_rows(model.prompt['backlog']['recent_development_jobs'])==graph.expanded_rows(
         state['context']['backlog']['recent_development_jobs'])
+
+
+def test_sparse_columns_preserve_absent_fields_and_explicit_unknowns():
+    rows=[{'identity':str(i),'description':'same original scoped fact '*12,
+           'nested':{'gross':i,'complete_net':None}} for i in range(4)]
+    rows[1]['nested'].pop('complete_net')
+    rows[3]['only_present_here']='separate original field'
+    before=copy.deepcopy(rows)
+    encoded=graph.nested_columns(rows,sparse=True)
+    assert isinstance(encoded,dict) and len(canonical(encoded))<len(canonical(rows))
+    assert graph.expanded_rows(encoded)==rows==before
+
+
+def assert_exact_lesson_facts(original,projected):
+    """Role tables are lossless; optional older book details remain anchored."""
+    rows=graph.expanded_rows(projected)
+    assert len(rows)==len(original)
+    for expected,actual in zip(original,rows,strict=True):
+        actual=copy.deepcopy(actual)
+        for section,role_key in (('edge_evidence','roles'),('observed_diagnostics','books')):
+            if section not in expected:continue
+            roles=graph.expanded_rows(actual[section][role_key])
+            if isinstance(roles,list):
+                roles={row['role']:{k:v for k,v in row.items() if k!='role'} for row in roles}
+            assert set(roles)==set(expected[section][role_key])
+            for role,metrics in roles.items():
+                original_book=expected[section][role_key][role]
+                if 'original_book_sha256' in metrics:
+                    assert section=='observed_diagnostics'
+                    assert original_book['recorded_cost_total_account'] is not None
+                    assert metrics['original_book_sha256']==graph.digest(original_book)
+                    assert {k:v for k,v in metrics.items() if k!='original_book_sha256'}=={
+                        k:v for k,v in original_book.items() if k not in ('variant_id','config_hash','recorded_costs_account')}
+                    roles[role]=original_book
+                else:assert metrics==original_book
+            actual[section][role_key]=roles
+        assert actual==expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('phase,growth',[
+    ('actual_invention',0),('actual_invention',2048),
+    ('grounded_first',0),('grounded_first',1024),
+    ('grounded_second',0),('grounded_second',1024),
+    ('related_first',0),('related_first',512),
+    ('related_second',0),('related_second',512),
+])
+async def test_post_activity_real_context_fits_initial_and_later_grounding_phases(phase,growth):
+    """11 Dec actual failed checkpoint plus labelled later-phase/size fixtures."""
+    fixtures=Path(__file__).parent/'fixtures'
+    actual=json.loads((fixtures/'research_activity_grounding_context.json').read_text())
+    if phase=='actual_invention':state=actual
+    else:
+        name='research_program_second_grounded_context.json' if phase.endswith('second') else 'research_program_grounded_context.json'
+        state=json.loads((fixtures/name).read_text());state['context']=actual['context']
+        if phase.startswith('related'):state['invention']=actual['invention']
+    if growth:
+        plan=graph.expanded_planning(state['context'])['research_plan']
+        plan['lessons'][0]['observed_diagnostics']['scope']+='x'*growth
+        state['context']={**state['context'],'research_plan':plan}
+    before=copy.deepcopy(state);model=Inference()
+    result=await graph.Runtime(None,model,Guard(),None).propose(state)
+    assert result['reason']=='labelled_no_provider_fixture' and state==before
+    prompt=model.prompt
+    assert len(canonical(prompt))<=graph_spec.MAX_CONTEXT==24000
+    original=learning.prompt_agenda(graph.expanded_planning(state['context'])['research_plan'],minimal=True)
+    assert graph.expanded_rows(prompt['research_plan']['questions'])==original['questions']
+    assert len(original['questions'])==14
+    assert_exact_lesson_facts(original['lessons'],prompt['research_plan']['lessons'])
+    assert graph.expanded_rows(prompt['backlog']['recent_development_jobs'])==graph.expanded_rows(
+        state['context']['backlog']['recent_development_jobs'])
+    assert graph.expanded_rows(prompt['memory_receipts'])==state['memory_receipts']
+    assert prompt['round_allowance']==state['context']['round_allowance']
+    assert prompt['current_development']['development_dates']==state['context']['health']['data']['development_dates']
+    assert prompt['research_plan']['plan_hash']==original['plan_hash']
+    if phase=='actual_invention' or phase.startswith('related'):
+        selected=state['invention']['drafts'][state['invention']['selected_index']]
+        assert prompt['invention']['selected_draft']==selected
+    if phase.startswith('grounded'):
+        assert prompt['working_card']==state['working_card']
+    elif phase.startswith('related'):
+        original_card=state['working_card']['data'];view=prompt['working_card']['data']
+        assert view['card']['hypothesis']==original_card['card']['hypothesis']
+        for key in ('note_id','memory_call_id','card_hash','original_tool_call_id'):
+            assert view[key]==original_card[key]
+        for section,key in (('development','run_id'),('sources','id')):
+            assert [row[key] for row in view['card']['evidence'][section]]==[
+                row[key] for row in original_card['card']['evidence'][section]]
+        assert view['input_review']['data_availability_accepted'] is False

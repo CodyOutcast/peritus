@@ -24,12 +24,17 @@ class OriginalEvidenceUnavailable(ValueError):
 
 
 async def readiness(conn,source,auditor):
-    value=(await (await conn.execute('SELECT research_graph_health() AS value')).fetchone())['value']
+    # Keep all three independent gates, but obtain one coherent statement
+    # snapshot instead of three round trips while the disk is busy.
+    row=await (await conn.execute('''SELECT research_graph_health() AS value,
+        research_enable_blockers(%s,%s) AS blockers,
+        research_round_guards_intact() AS guards''',(source,auditor))).fetchone()
+    value=row['value']
     value['expected_auditor_hash']=auditor
     reasons=graph_spec.ready(value,source)
-    stored=(await (await conn.execute('SELECT research_enable_blockers(%s,%s) AS value',(source,auditor))).fetchone())['value']
+    stored=row['blockers']
     reasons=list(dict.fromkeys([*reasons,*stored]))
-    if not (await (await conn.execute('SELECT research_round_guards_intact() AS value')).fetchone())['value']:
+    if not row['guards']:
         reasons.append('research_discovery_guards_unavailable')
     return value,reasons
 
@@ -130,6 +135,13 @@ async def review(conn,settings,proposal):
     # not hidden by many newer unrelated configurations in the bounded menu.
     from peritus.research.historical_acceptance import joined_thread
     current_source,_=await joined_thread(tools.frozen_source,settings)
+    from peritus.research import screening
+    health=(await (await conn.execute('SELECT research_graph_health() AS value')).fetchone())['value']
+    edge_proof=await screening.evidence(conn,settings,request,spec,health,proposal['graph_task_id'],source_hash=current_source)
+    if edge_proof is not None and edge_proof!=value['research_plan'].get('original_edge_screen'):
+        raise ValueError('Original edge screen evidence or program changed')
+    if edge_proof is not None and edge_proof['run_id'] not in body['hypothesis']['development_run_ids']:
+        raise ValueError('Original edge screen must be cited in the grounded card')
     duplicate=await (await conn.execute('''SELECT r.id FROM research_run r WHERE r.state='completed'
         AND r.kind IN ('factor_screen','portfolio_replay','replay_study') AND r.source_hash=%s
         AND research_calculation_hash_v1(r.config)=%s ORDER BY r.finished_at DESC,r.id LIMIT 1''',

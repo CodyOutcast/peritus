@@ -837,6 +837,68 @@ verify the registered checksum. Corrected evidence gets a new version.
 
 ### Baseline screen
 
+#### Alpha Discovery V2 independent edge diagnostics
+
+New counted `factor_screen` jobs use `EdgeScreenSpec` with cost model
+`independent_native_round_trips_v1` and SOL accounting. Legacy `ScreenSpec`
+files omit the new fields and retain their historical JSON/hashes. Queue only
+development jobs through the shared counted registry, serial worker, frozen
+source/catalog/attempt, verified publication and permanent digest. Screen
+evidence cannot become validation, calibration, shadow, release or funded
+evidence. The old gross screen remains a reader/diagnostic; no legacy result
+is upgraded.
+
+`executable_opportunity_v1` requires the current observed pool/controls, fresh
+clock and positive slot, reviewed executable native quote input and enabled buy
+and sell. The shared formation function excludes unsupported formation-time
+states before ranking; later execution failures remain original outcomes. The
+market condition is unconditional or positive median causal lookback log return
+of the resulting complete cohort. The individual condition is unconditional or
+positive score. Optional fixed lifecycle bands are all, through 120 minutes and
+after 120 minutes; other eligibility and continuous warmup still apply. A formed
+zero-entry decision is recorded as abstention, never as a fabricated trade or
+missing collection. Comparators use the same eligible opportunity count/subset.
+The optional policy is excluded from serialized legacy configuration when absent.
+
+The independent diagnostic uses each selected token at most once per decision
+for the candidate, same-cohort simple momentum and fixed-seed uniform reference.
+Embed fixed diagnostic reference statistics in the one counted screen; each
+independent strategy configuration and every separately tested portfolio reference
+still counts. Every hypothetical quote starts from a new fixed 0.1 SOL reservation,
+1% physical quote-vault cap, 50 bps uncertain friction, 50,000 lamports per
+operation, 3,000,000 lamports refundable rent, 1 SOL operation maximum and 1,000
+bps immediate round-trip cost cap. Use original buy delay, the first observed
+state within endpoint tolerance, and holding horizon plus 15-second exit delay.
+Native integer quote logic charges original fee schedule and own reserve delta;
+never invent a fill or exit. Entry unavailable is no fill, not a landed fee;
+unavailable exits retain original cost and are excluded from complete-return
+claims, with separate zero-recovery stress. Right-censored labels are explicit.
+Gross full-cohort reference means retain their original all-matured-label rule.
+Return per reserved lamport and per formed decision expose no-fills and abstention.
+Independent opportunity labels overlap and depend on the same tokens and days;
+they are not portfolio P&L, NAV, risk, SQN or independent statistical observations.
+
+For promotion to study only, a published original must have accepted full
+14-day development coverage, at least 100 observed candidate outcomes, 20
+distinct mints, three UTC days, at least 60% positive observed days, complete
+positive after-cost return and better per-reservation net than the fixed
+references (simple momentum is itself when the candidate is momentum).
+These are exploratory support requirements, not qualification. The trusted
+proposal and serial admission verify the original report hash, source, active
+sealed program, matching formation, horizon and costs; matching five-book study
+then uses all original risk, stress, SQN, breadth and chronological gates. No
+gross screen or unsupported diagnostic may substitute for this evidence.
+
+`observed_activity_imbalance` ranks (five-minute vendor buys minus sells) over
+their nonzero sum. `observed_activity_intensity` ranks log1p of observed rolling
+five-minute USD volume minus log1p of rolling one-hour USD volume/12, with a
+positive longer window. Exact vendor source, mint and canonical pool must agree;
+timestamps must precede formation by no more than 900 seconds. Null, stale or
+nonfinite values exclude the name under that measurement, never mean zero.
+Both source-reviewed standalone calculations use the existing conservative
+lineage, no new provider calls, no independent traders or transaction flow claim,
+and are not blend components. Their coverage is a counted test result.
+
 The liquidity/age-conditioned momentum diagnostic freezes a 15-minute lookback
 and label horizon, 30-minute continuous warmup/minimum age, five-minute UTC
 decisions, at least 20 eligible names and fixed top-three selection. The schema

@@ -68,6 +68,15 @@ def bounded_context(value,maximum=47000):
     result['shared_memory']={**result['shared_memory'],**{
         name:[{k:v for k,v in row.items() if k in keys} for row in result['shared_memory'].get(name,[])]
         for name,keys in fields.items()}}
+    if fits(result):return result
+    # The invention brief and agenda intentionally describe the same original
+    # sample. Store that full profile once in an oversized receipt; the graph
+    # expands this exact reference before using either projection.
+    plan=result.get('research_plan')
+    brief=result.get('idea_generation',{}).get('brief',{})
+    if isinstance(plan,dict) and 'sample_profile' in brief and plan.get('sample_profile')==brief['sample_profile']:
+        result['research_plan']={**plan,'sample_profile':{
+            'projection_ref':'idea_generation.brief.sample_profile','mode':'full_agenda'}}
     return result
 
 
@@ -155,7 +164,8 @@ async def research_context(conn,settings):
             'scope':'eligible_next_development_unreserved','prior_round_id':round_allowance['round_id'],
             'begins_at':next_data['begins_at'],'ends_at':next_data['ends_at'],
             'reservation_required':True,'trading_authorized':False}
-    research_plan=learning.agenda(health,planning_allowance,await learning.recent(conn),primitive_review['primitives'])
+    coverage=await learning.counted_coverage(conn,health.get('data',{}).get('program_id'))
+    research_plan=learning.agenda(health,planning_allowance,await learning.recent(conn),primitive_review['primitives'],coverage)
     generation['brief']['sample_profile']=research_plan['sample_profile']
     generation['brief']['experiment_feasibility']={
         'plan_hash':research_plan['plan_hash'],'round_id':research_plan['round_id'],
@@ -163,7 +173,7 @@ async def research_context(conn,settings):
         'capacity_kind':research_plan.get('capacity_kind','counted_round'),
         'questions':[{key:row[key] for key in ('feature','question','state','minimum_counted_configurations')}
             for row in research_plan['questions']],
-        'scope':'Reviewed calculation availability and cost only; no recipe, predictive evidence or admission authority.'}
+        'scope':'Reviewed availability and cost; questions ordered by counted mechanism coverage, not performance or admission authority.'}
     if window:
         from psycopg.types.json import Jsonb
         from peritus.research.spec import ReplaySpec
@@ -195,7 +205,7 @@ async def research_context(conn,settings):
     backlog=json_value({'source_hash':source_hash,'policy_hash':load_policy(settings.config_file.parent).digest,
         'idea_id':identity,'variants':variants,'batches':batches,'published_runs':evidence,'recent_development_jobs':jobs,'opportunities':opportunities,
         'admissible_next_development':next_data,'unproposed_hypothesis_cards':hypothesis_cards})
-    value={'source_hash':source_hash,'idea_id':identity,'program':{
+    value={'source_hash':source_hash,'planning_contract_hash':graph_spec.planning_identity(project),'idea_id':identity,'program':{
             'role':'initial_baseline_reference_and_legacy_registry_anchor',
             'anchor_idea_id':str(identity),'reviewed_primitives':primitive_review['primitives'],
             'hypothesis_family_is_not_fixed_by_this_anchor':True},'health':health,

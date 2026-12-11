@@ -515,7 +515,16 @@ BEGIN
             LEFT JOIN research_run r ON r.id=j.run_id WHERE j.config_hash<>v.config_hash OR v.idea_id<>b.idea_id
               OR j.begins_at<>(CASE WHEN j.period='revalidation' THEN j.ends_at-interval '7 days' ELSE b.starts_at END)
               OR j.ready_at<>j.ends_at+interval '2 minutes' OR j.source_path<>'research/requests/'||j.source_hash||'/source.tar.gz'
-              OR v.legacy OR v.config->>'cost_model' IS DISTINCT FROM 'native_sol_rank_budget_v2'
+              OR v.legacy
+              OR (v.config->>'cost_model' IS DISTINCT FROM 'native_sol_rank_budget_v2'
+                AND ((EXISTS(SELECT FROM schema_migration WHERE name='134_edge_screen_jobs.sql')
+                  AND v.config->>'kind'='factor_screen' AND j.period='development'
+                  AND v.config->>'cost_model'='independent_native_round_trips_v1'
+                  AND v.config->'edge_costs'->>'version'='independent_native_round_trips_v1'
+                  AND v.config->'opportunity_policy'->>'version'='executable_opportunity_v1') IS NOT TRUE))
+              OR (EXISTS(SELECT FROM schema_migration WHERE name='134_edge_screen_jobs.sql')
+                AND v.config->>'kind'='factor_screen' AND (j.period<>'development'
+                  OR v.config->>'cost_model' IS DISTINCT FROM 'independent_native_round_trips_v1'))
               OR NOT EXISTS(SELECT FROM strategy_trial WHERE batch_id=j.batch_id AND variant_id=j.variant_id)
               OR (j.state='completed' AND j.run_id IS NULL) OR ((j.state='technical_failure')<>(j.error_code IS NOT NULL))
               OR (j.run_id IS NOT NULL AND (r.variant_id IS DISTINCT FROM j.variant_id OR r.batch_id IS DISTINCT FROM j.batch_id
@@ -619,6 +628,18 @@ BEGIN
       SELECT FROM pg_proc WHERE oid='public.collection_round_identity(uuid)'::regprocedure
         AND proconfig @> ARRAY['TimeZone=UTC']) THEN
     RAISE EXCEPTION 'Native audit identity is not bound to UTC';
+  END IF;
+  IF EXISTS(SELECT FROM schema_migration WHERE name='136_native_round_identity_projection.sql') THEN
+    -- The projection is disposable. A restored guard epoch is never assumed
+    -- current; original identity calculation remains the authoritative fallback.
+    IF public.native_round_identity_guard_epoch_v1() IS NULL
+      OR (SELECT count(*) FROM native_round_identity_mutation WHERE singleton)<>1
+      OR EXISTS(SELECT FROM (
+        SELECT round_id FROM native_round_identity_projection ORDER BY round_id LIMIT 32
+      ) r WHERE public.collection_round_identity(r.round_id)
+        IS DISTINCT FROM public.collection_round_identity_exact_v1(r.round_id)) THEN
+      RAISE EXCEPTION 'Native round projection guards or exact identity fallback are inconsistent';
+    END IF;
   END IF;
   IF EXISTS(SELECT FROM schema_migration WHERE name='031_prospective_research_calendar.sql') THEN
     IF EXISTS(SELECT FROM research_run_job j JOIN research_batch b ON b.id=j.batch_id WHERE
@@ -1418,7 +1439,11 @@ BEGIN
   IF EXISTS(SELECT FROM schema_migration WHERE name='119_collection_daily_inline_identity.sql') THEN
     IF position('identities AS MATERIALIZED' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
       OR position('a.input_hash=s.input_hash' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
-      OR position('a.id<>s.id' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0 THEN
+      OR (NOT EXISTS(SELECT FROM schema_migration WHERE name='137_daily_monitor_identity_projection.sql')
+        AND position('a.id<>s.id' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0)
+      OR (EXISTS(SELECT FROM schema_migration WHERE name='137_daily_monitor_identity_projection.sql')
+        AND (position('public.collection_round_identity(s.id)' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
+          OR NOT EXISTS(SELECT FROM schema_migration WHERE name='136_native_round_identity_projection.sql'))) THEN
       RAISE EXCEPTION 'Daily collection identity proof projection is missing';
     END IF;
   END IF;

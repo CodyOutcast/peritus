@@ -109,7 +109,7 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
     program=await active(conn)
     batch=await (await conn.execute('SELECT * FROM research_batch WHERE idea_id=%s AND program_id IS NOT DISTINCT FROM %s ORDER BY starts_at DESC LIMIT 1',
         (idea_id,program['id'] if program else None))).fetchone()
-    native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None)=='native_sol_rank_budget_v2'
+    native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None) in ('native_sol_rank_budget_v2','independent_native_round_trips_v1')
     if batch is None:
         first=await (await conn.execute('SELECT min(due_at) AS first FROM snapshot_round')).fetchone()
         first=(first['first'] or now).astimezone(timezone.utc)
@@ -158,7 +158,7 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
     variant=known['id'] if known else await register_variant(conn,idea_id,spec.model_dump(),spec.digest)
     prior=await (await conn.execute('SELECT 1 FROM strategy_trial WHERE batch_id=%s AND variant_id=%s',(batch['id'],variant))).fetchone()
     if not prior:
-        native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None)=='native_sol_rank_budget_v2'
+        native_v2=policy.version=='sol-sqn-v2' and getattr(spec,'cost_model',None) in ('native_sol_rank_budget_v2','independent_native_round_trips_v1')
         if native_v2:
             frozen=await (await conn.execute('SELECT 1 FROM finalist_commitment WHERE batch_id=%s',(batch['id'],))).fetchone()
             if frozen and not batch.get('program_id'):raise ValueError('Finalist is frozen; no further batch configurations')

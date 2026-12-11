@@ -4,11 +4,37 @@ Peritus is a private Solana research lab for long-only, post-graduation canonica
 PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Last recorded system status, 8 December 2026:** research is enabled at
-revision 212 on the expanded 150 GiB volume. The original development replay
-is preparing its packet after verified archive restoration, with five of seven
-historical evaluation days available. Trading is disabled at zero capital.
-[Current evidence and rollback](IMPLEMENTATION.md#expanded-storage-and-development-recovery--8-december).
+**Last recorded system status, 11 December 2026:** Alpha Discovery V2 is
+installed, source-reviewed and authentically enabled for bounded research.
+The original four pilot screens exhausted both attempts on infrastructure
+errors; their financial comparison remains incomplete. After the native
+integrity and daily-monitor resource fixes, a separate counted observed
+activity imbalance screen completed on the sealed development period.
+Its observed gross return was +0.098%, modeled complete net return −2.947%,
+and it did not support a portfolio study. The subsequent autonomous intensity
+and nearby imbalance configurations exhausted their original attempts on
+technical failures; no financial return is inferred. There are 49 cumulative
+counted configurations after the 19:48 Shanghai resource-efficiency rollout. The ordinary
+planner completed a full admission cycle, subsequent original-evidence
+reuse and a final cycle ending in legitimate idle without another trial.
+All 275 settled minutes in the extended 15:15–19:49 Shanghai observation
+were present despite recorded automatic collector restarts. Heavy backup I/O
+still causes transient recovery events; the native auditor and financial
+contracts are not weakened to hide them. The remaining measured limitations
+are recorded in the continuation and architecture audits. Original evidence, the auditor and all
+validation, shadow, risk and funding gates remain intact. No positive strategy
+or qualification is claimed; trading remains disabled at zero capital.
+[Continuation evidence](IMPLEMENTATION.md#alpha-discovery-v2--11-december-continuation).
+The post-completion maintenance review tightened exact archive proof for cache
+eviction and stopped housekeeping-only source approvals from rearming paid
+planning on identical reviewed facts. No new scientific result or trial.
+[Architecture review and evidence](local_work/architecture-review-20261211/audit.md).
+The subsequent focused backup efficiency repair removed a redundant full-dump
+checksum pass, kept exact remote dump/manifest verification, and lowered
+backup-process I/O priority. A normal 607MB verified backup finished in
+117.326 seconds with no collector restart; heavy I/O remains measurable,
+not a guarantee under arbitrary simultaneous workloads.
+[Resource-efficiency review](local_work/resource-efficiency-20261211/audit.md).
 
 The earlier bounded risk review produced no qualifying control. Smaller sizing
 delayed losses, tighter entry costs changed neither tested signal and longer

@@ -11,7 +11,7 @@ import uuid
 from psycopg.types.json import Jsonb
 
 from peritus.research.files import canonical,development_scope
-from peritus.research.spec import ScreenSpec,ReplaySpec,StudySpec
+from peritus.research.spec import ScreenSpec,ReplaySpec,StudySpec,parse_screen
 
 ACTION='freeze_experiment_plan'
 KINDS=('factor_screen','portfolio_replay','replay_study')
@@ -38,7 +38,7 @@ def packet(settings,directory,kind,stopped):
         metadata[name]={'sha256':sha.hexdigest(),'byte_size':size}
     manifest=read_json(directory/'manifest.json',128*1024**2)
     configuration=read_json(directory/'spec.json')
-    spec={'factor_screen':ScreenSpec,'portfolio_replay':ReplaySpec,'replay_study':StudySpec}[kind].model_validate(configuration)
+    spec=parse_screen(configuration) if kind=='factor_screen' else {'portfolio_replay':ReplaySpec,'replay_study':StudySpec}[kind].model_validate(configuration)
     if (getattr(spec,'kind','factor_screen')!=kind or spec.model_dump()!=configuration or manifest.get('schema_version')!=2
         or not development_scope(manifest) or manifest.get('acceptance',{}).get('integrity')!='passed'
         or manifest.get('dataset_hash')!=digest({k:v for k,v in manifest.items() if k!='dataset_hash'})

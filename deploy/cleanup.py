@@ -387,7 +387,7 @@ async def archive(settings, apply, config):
                             shutil.disk_usage(settings.data_dir).free < report['disk_floor_bytes']*1.5)
                 days = report['minimum_days'] if pressure else report['target_days']
                 rows = await (await conn.execute('''SELECT id,relative_path,byte_size,sha256 FROM artifact
-                    WHERE verified_remote_at IS NOT NULL AND remote_key IS NOT NULL AND local_pruned_at IS NULL
+                    WHERE verified_remote_at IS NOT NULL AND remote_key='peritus/'||relative_path AND local_pruned_at IS NULL
                     AND last_received < now()-%s*interval '1 day' ORDER BY last_received LIMIT %s''',
                     (days, config['batch_files']))).fetchall()
             report.update(pressure=pressure, effective_days=days)
@@ -404,7 +404,7 @@ async def archive(settings, apply, config):
                 skip(report, result['skipped'])
             async with pool.connection() as conn:
                 cursor = await (await conn.execute("SELECT updated_at FROM provider_cursor WHERE source='market_cache_retention'")).fetchone()
-                protected = await (await conn.execute('''SELECT count(*) FILTER(WHERE verified_remote_at IS NULL OR remote_key IS NULL) AS unverified,
+                protected = await (await conn.execute('''SELECT count(*) FILTER(WHERE verified_remote_at IS NULL OR remote_key IS DISTINCT FROM 'peritus/'||relative_path) AS unverified,
                     count(*) FILTER(WHERE last_received>=now()-%s*interval '1 day') AS protected_recent
                     FROM artifact WHERE local_pruned_at IS NULL''', (report['minimum_days'],))).fetchone()
             if cursor:

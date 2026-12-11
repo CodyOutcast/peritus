@@ -1,5 +1,7 @@
 """Scoped original-result feedback and admission before paid trials; no provider I/O."""
 from copy import deepcopy
+import json
+from pathlib import Path
 from types import SimpleNamespace
 import uuid
 
@@ -63,6 +65,41 @@ def test_follow_up_requires_original_reference_and_new_information_and_allows_ex
     assert result['scientific_approval'] is False
     assert not learning.follow_up([value],{'hypothesis':{}},SimpleNamespace(incremental_prediction=''),value['calculation_hash'])['required']
     assert not learning.follow_up([],body,request,'new')['required']
+
+
+def test_actual_negative_edge_screen_requires_nearby_reference_but_preserves_exact_reuse():
+    # Actual published development digest, not synthetic alpha or a provider call.
+    original_edge=json.loads((Path(__file__).parent/'fixtures/research_activity_imbalance_learning_digest.json').read_text())
+    before=deepcopy(original_edge);edge=original_edge['edge_diagnostic']
+    assert original_edge['disposition']=='exploratory_result'
+    assert edge['roles']['candidate']['observed_gross_reference_return']>0
+    assert edge['roles']['candidate']['complete_net_return']<0
+    assert edge['screen_supports_portfolio_study'] is False
+    body={'hypothesis':{'development_run_ids':[]}}
+    request=SimpleNamespace(incremental_prediction='This labelled nearby change has a long proposal but no reference to the actual prior result.')
+    review=learning.follow_up([original_edge],body,request,'different-calculation')
+    assert review['required'] and review['blockers']==['nearby_follow_up_requires_original_run_reference']
+    assert review['relevant_originals'][0]['run_id']==original_edge['run_id']
+    assert review['relevant_originals'][0]['edge_evidence']['roles']['candidate']['complete_net_return']==edge['roles']['candidate']['complete_net_return']
+    assert review['trials_reserved']==0 and review['scientific_approval'] is False
+    body['hypothesis']['development_run_ids']=[original_edge['run_id']]
+    assert not learning.follow_up([original_edge],body,request,'different-calculation')['blockers']
+    assert not learning.follow_up([original_edge],{'hypothesis':{}},SimpleNamespace(incremental_prediction=''),
+        original_edge['calculation_hash'])['required']
+    assert original_edge==before
+
+
+@pytest.mark.parametrize('support,net,required',[
+    (False,None,True),(False,0.02,True),(True,0.02,False),(True,0,True),(True,-0.02,True),
+])
+def test_edge_insufficiency_and_nonpositive_cost_return_are_distinct_from_positive_support(support,net,required):
+    # Labelled contract variants: unknown exits/support never turn into returns.
+    value=json.loads((Path(__file__).parent/'fixtures/research_activity_imbalance_learning_digest.json').read_text())
+    value['edge_diagnostic']['screen_supports_portfolio_study']=support
+    value['edge_diagnostic']['roles']['candidate']['complete_net_return']=net
+    result=learning.follow_up([value],{'hypothesis':{}},SimpleNamespace(incremental_prediction=''),'different')
+    assert result['required'] is required
+    assert result['scientific_approval'] is False and result['trials_reserved']==0
 
 
 @pytest.mark.asyncio

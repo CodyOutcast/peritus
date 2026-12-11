@@ -18,5 +18,8 @@ BindReadOnlyPaths=/tmp/peritus-test.lock
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/peritus/backups
+# Background dump/hash/upload I/O must yield to minute collection.
+# PostgreSQL server backends retain their own normal priority.
+IOSchedulingClass=idle
 MemoryMax=192M
 TimeoutStartSec=240

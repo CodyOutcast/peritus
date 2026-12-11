@@ -43,9 +43,11 @@ def transfer_root(settings):
 
 def stage(settings,relative,identity):
     original=local(settings,relative);objects=transfer_root(settings);target=objects/identity['sha256']
-    if not original.is_file() or original.stat().st_size!=identity['byte_size'] or checksum(original)!=identity['sha256']:
+    if not original.is_file() or original.stat().st_size!=identity['byte_size']:
         raise ValueError('Original job archive checksum/length rejected')
     if target.exists() or target.is_symlink():
+        if checksum(original)!=identity['sha256']:
+            raise ValueError('Original job archive checksum/length rejected')
         if target.is_symlink() or not target.is_file() or target.stat().st_size!=identity['byte_size'] or checksum(target)!=identity['sha256']:
             raise ValueError('Existing job transport object is corrupt')
         os.utime(target,None);return
@@ -65,20 +67,37 @@ def stage(settings,relative,identity):
         finally:temporary.unlink(missing_ok=True)
 
 
+def verify_shared_source(settings,relative,identity):
+    """A remote-verified content address needs no duplicate transport file."""
+    original=local(settings,relative)
+    if not original.is_file() or original.stat().st_size!=identity['byte_size']:
+        raise ValueError('Original job archive checksum/length rejected')
+    from peritus.research.evaluate import cold_checksum
+    observed=cold_checksum(original) if identity['byte_size']>64*1024**2 else checksum(original)
+    if observed!=identity['sha256']:
+        raise ValueError('Original job archive checksum/length rejected')
+
+
 async def binding(conn,job_id,phase,name):
-    job=await (await conn.execute('SELECT * FROM research_run_job WHERE id=%s',(job_id,))).fetchone()
+    job=await (await conn.execute('SELECT source_path,source_hash FROM research_run_job WHERE id=%s',(job_id,))).fetchone()
     if not job:raise ValueError('Unknown job archive')
     base='research/jobs/'+str(job_id)
     if phase=='source' and name=='source.tar.gz':return job['source_path'],{'sha256':job['source_hash']}
-    assignment=await (await conn.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job_id,))).fetchone()
-    if phase=='assignment' and name=='catalog.json' and assignment:
-        data=canonical(assignment['catalog'])+b'\n'
-        return base+'/catalog.json',{'sha256':hashlib.sha256(data).hexdigest(),'byte_size':len(data)}
-    if phase=='input' and assignment and assignment['inputs'] and name in assignment['inputs']:
-        return base+'/input/'+name,assignment['inputs'][name]
-    result=await (await conn.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job_id,))).fetchone()
-    if phase=='output' and result and name in result['outputs']:
-        return base+'/attempts/'+str(result['ordinal'])+'/output/'+name,result['outputs'][name]
+    if phase=='assignment' and name=='catalog.json':
+        assignment=await (await conn.execute('SELECT catalog FROM research_job_assignment WHERE job_id=%s',(job_id,))).fetchone()
+        if assignment:
+            data=canonical(assignment['catalog'])+b'\n'
+            return base+'/catalog.json',{'sha256':hashlib.sha256(data).hexdigest(),'byte_size':len(data)}
+    elif phase=='input':
+        # The original catalog is tens of MiB and irrelevant to a registered
+        # input identity. Never detoast/serialize it for each archive member.
+        assignment=await (await conn.execute('SELECT inputs FROM research_job_assignment WHERE job_id=%s',(job_id,))).fetchone()
+        if assignment and assignment['inputs'] and name in assignment['inputs']:
+            return base+'/input/'+name,assignment['inputs'][name]
+    elif phase=='output':
+        result=await (await conn.execute('SELECT ordinal,outputs FROM research_job_result WHERE job_id=%s',(job_id,))).fetchone()
+        if result and name in result['outputs']:
+            return base+'/attempts/'+str(result['ordinal'])+'/output/'+name,result['outputs'][name]
     raise ValueError('Job archive file is not bound by original evidence')
 
 
@@ -93,7 +112,14 @@ async def register(conn,settings,job_id,phase,names):
             if any(old[field]!=identity[field] for field in ('sha256','byte_size')) or old['relative_path']!=relative:
                 raise ValueError('Registered job archive identity changed')
             continue
-        task=asyncio.create_task(asyncio.to_thread(stage,settings,relative,identity))
+        shared=await (await conn.execute('''SELECT 1 FROM research_job_archive
+            WHERE sha256=%s AND byte_size=%s AND verified_remote_at IS NOT NULL LIMIT 1''',
+            (identity['sha256'],identity['byte_size']))).fetchone()
+        # archive_pending already reuses a durable verified remote receipt for
+        # the same content address under this hash lock. Preserve independent
+        # verification of the local original, but never recopy a multi-GB
+        # object that will not be uploaded again.
+        task=asyncio.create_task(asyncio.to_thread(verify_shared_source if shared else stage,settings,relative,identity))
         try:await asyncio.shield(task)
         finally:
             # Cancellation cannot leave an unjoined filesystem writer behind.

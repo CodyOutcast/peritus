@@ -62,17 +62,18 @@ async def test_market_cache_evicts_only_old_remote_verified_copies_and_keeps_man
     old=NOW-timedelta(days=40)
     async with make_pool(settings.database_dsn) as pool:
         async with pool.connection() as conn:
-            for index,verified in enumerate([True,False]):
+            for index,verified in enumerate([True,False,True]):
                 path=settings.data_dir/f'raw/helius/{index}.jsonl.gz';digest=old_file(path)
                 await conn.execute('''INSERT INTO artifact(id,kind,relative_path,sha256,byte_size,row_count,first_received,last_received,remote_key,verified_remote_at)
                     VALUES(%s,'raw_chain',%s,%s,7,1,%s,%s,%s,%s)''',(uuid.uuid4(),str(path.relative_to(settings.data_dir)),digest,old,old,
-                    'peritus/'+str(path.relative_to(settings.data_dir)),old if verified else None))
+                    ('other/invalid' if index==2 else 'peritus/'+str(path.relative_to(settings.data_dir))),old if verified else None))
         result=await market_cache(pool,settings,NOW)
         assert result['files_evicted']==1
         assert not (settings.data_dir/'raw/helius/0.jsonl.gz').exists()
         assert (settings.data_dir/'raw/helius/1.jsonl.gz').exists()
+        assert (settings.data_dir/'raw/helius/2.jsonl.gz').exists()
         async with pool.connection() as conn:
-            assert (await (await conn.execute('SELECT count(*) AS n FROM artifact')).fetchone())['n']==2
+            assert (await (await conn.execute('SELECT count(*) AS n FROM artifact')).fetchone())['n']==3
             await conn.execute('SELECT pg_advisory_lock(71933506)');await conn.commit()
             assert (await market_cache(pool,settings,NOW))['skipped']=='research_active'
             await conn.execute('SELECT pg_advisory_unlock(71933506)')
@@ -156,3 +157,32 @@ async def test_identical_research_contents_share_one_verified_remote_object(sett
         async with pool.connection() as conn:
             rows=await (await conn.execute('SELECT remote_key,verified_remote_at FROM research_artifact')).fetchall()
             assert all(row['verified_remote_at'] and row['remote_key']==uploads[0] for row in rows)
+
+
+@pytest.mark.asyncio
+async def test_research_cache_requires_exact_content_or_legacy_path_proof(settings):
+    from peritus.research.registry import prepare
+    from peritus.research.spec import ScreenSpec
+    from peritus.operations.maintenance import research_cache
+    from psycopg.types.json import Jsonb
+    old=NOW-timedelta(days=40)
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            paths=[]
+            for i in range(3):
+                spec=ScreenSpec.model_validate_json(Path('config/research/momentum_screen.json').read_text()).model_copy(update={'top_n':i+1})
+                registration=await prepare(conn,settings,spec)
+                identity=uuid.uuid4();directory=f'research/runs/{identity}'
+                relative=directory+'/input/rounds.jsonl.gz';path=settings.data_dir/relative
+                digest=old_file(path);paths.append(path)
+                key=['peritus/research/objects/'+digest,'peritus/'+relative,'peritus/research/objects/'+'f'*64][i]
+                await conn.execute('''INSERT INTO research_run(id,identity_hash,kind,state,outcome,search_family,config_hash,
+                    source_hash,dataset_hash,relative_path,config,variant_id,batch_id,finished_at)
+                    VALUES(%s,%s,'factor_screen','completed','insufficient_evidence','fixture',%s,%s,%s,%s,%s,%s,%s,%s)''',
+                    (identity,identity.hex*2,spec.digest,'b'*64,'c'*64,directory,Jsonb(spec.model_dump()),
+                    registration['variant_id'],registration['batch_id'],old))
+                await conn.execute('''INSERT INTO research_artifact(run_id,name,relative_path,sha256,byte_size,remote_key,verified_remote_at)
+                    VALUES(%s,'rounds.jsonl.gz',%s,%s,7,%s,%s)''',(identity,relative,digest,key,old))
+            assert await research_cache(conn,settings,NOW)==2
+            assert not paths[0].exists() and not paths[1].exists() and paths[2].exists()
+            assert (await (await conn.execute('SELECT count(*) AS n FROM research_artifact WHERE local_pruned_at IS NOT NULL')).fetchone())['n']==2

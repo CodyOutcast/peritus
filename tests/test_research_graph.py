@@ -340,7 +340,10 @@ async def test_oversized_cached_context_retries_with_fresh_health_and_original_r
     async def historical(conn,settings):
         value=await original(conn,settings)
         value.pop('idea_generation',None)  # Legacy fixture, no invention model.
-        value['notes']=[{'note_id':str(uuid.uuid4()),'kind':'finding','text':'原始 evidence '*2200}]
+        value['notes']=[{'note_id':str(uuid.uuid4()),'kind':'finding','text':''}]
+        # Keep the legacy receipt above the graph budget but inside the actual
+        # current trusted-tool result limit, including the larger V2 agenda.
+        value['notes'][0]['text']='原始 evidence '*max(1,(42000-len(json.dumps(value,default=str,ensure_ascii=False,separators=(',',':')).encode()))//len('原始 evidence '.encode()))
         for key in ('collector_at','monitor_at','integrity_at'):
             value['health'][key]=(datetime.now(timezone.utc)-timedelta(days=1)).isoformat()
         return value
@@ -445,7 +448,7 @@ async def test_policy_rejected_card_read_corrects_from_checkpoint_then_proposes_
             {'action':'read_research_memory','query':'old backlog hypothesis','note_id':oldest,'limit':1},
             {'action':'read_hypothesis_card','memory_call_id':exact,'note_id':oldest},
             {'action':'search_catalog','query':'first intervening read'},
-            {'action':'search_catalog','query':'second intervening read'},request(oldest,historical)])
+            {'action':'search_catalog','query':'second intervening read'},request(oldest,historical,analysis='edge_screen')])
         second=await graph.step(settings,tools=client,inference=model)
         assert second['state']=='active' and second['decisions']==2 and second['reason']=='tool_rejected'
         for _ in range(6):outcome=await graph.step(settings,tools=client,inference=model)
@@ -650,7 +653,7 @@ async def test_graph_grounded_opportunity_yields_serial_owner_to_real_scheduled_
         client=ToolStub(pool,settings)
         first=await graph.step(settings,tools=client,inference=model)
         memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')
-        model.requests.append(request(note,memory))
+        model.requests.append(request(note,memory,analysis='edge_screen'))
         proposed=await graph.step(settings,tools=client,inference=model)
         assert proposed['state']=='waiting' and len(model.calls)==2
         pending=await graph.step(settings,tools=client,inference=model)
@@ -683,7 +686,7 @@ async def test_prepares_one_following_experiment_during_the_original_serial_comp
     isolated=jobs.run.isolated
 
     async def pause_first_compute(*args,**kwargs):
-        if kwargs.get('kind')=='portfolio_replay' and not reached_compute.is_set():
+        if kwargs.get('kind')=='factor_screen' and not reached_compute.is_set():
             reached_compute.set()
             await asyncio.wait_for(resume_compute.wait(),30)
         return await isolated(*args,**kwargs)
@@ -696,7 +699,7 @@ async def test_prepares_one_following_experiment_during_the_original_serial_comp
         client=ToolStub(pool,settings)
         model=ModelStub([{'action':'read_research_memory','query':'momentum'}])
         first=await graph.step(settings,tools=client,inference=model)
-        model.requests.append(request(first_card,uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')))
+        model.requests.append(request(first_card,uuid.uuid5(uuid.UUID(first['task_id']),'tool/0'),analysis='edge_screen'))
         assert (await graph.step(settings,tools=client,inference=model))['state']=='waiting'
         async with singleton(settings.database_dsn):
             assert (await graph.step(settings,tools=client,inference=model))['reason']=='research_or_retention_active'
@@ -709,7 +712,7 @@ async def test_prepares_one_following_experiment_during_the_original_serial_comp
             following=await graph.step(settings,tools=client,inference=next_model)
             assert following['task_id']!=first['task_id']
             next_model.requests.append(request(next_card,uuid.uuid5(uuid.UUID(following['task_id']),'tool/0'),
-                parameters={'feature':'price_reversal','lookback_minutes':15,'horizon_minutes':15,'top_n':3}))
+                analysis='edge_screen',parameters={'feature':'price_reversal','lookback_minutes':15,'horizon_minutes':15,'top_n':3}))
             assert (await graph.step(settings,tools=client,inference=next_model))['state']=='waiting'
             for _ in range(graph_spec.MAX_DEFERRALS+1):
                 pending=await graph.step(settings,tools=client,inference=next_model)
@@ -740,7 +743,7 @@ async def test_blocked_exhausted_proposal_returns_to_same_graph_and_corrects_wit
     await add_native(settings,{'begins_at':begins+timedelta(minutes=1)})
     async with make_pool(settings.database_dsn) as pool:
         note,receipt=await original_card(pool,settings)
-        await tools.call(pool,settings,uuid.uuid4(),request(note,receipt))
+        await tools.call(pool,settings,uuid.uuid4(),request(note,receipt,analysis='edge_screen'))
         async def failed(*args,**kwargs):raise RuntimeError('Labeled exhausted original calculation')
         with monkeypatch.context() as patch:
             patch.setattr(jobs.run,'compute',failed)
@@ -752,10 +755,10 @@ async def test_blocked_exhausted_proposal_returns_to_same_graph_and_corrects_wit
         model=ModelStub([{'action':'read_research_memory','query':'momentum'}]);client=ToolStub(pool,settings)
         first=await graph.step(settings,tools=client,inference=model)
         memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0')
-        model.requests.append(request(note,memory))
+        model.requests.append(request(note,memory,analysis='edge_screen'))
         rejected=await graph.step(settings,tools=client,inference=model)
         assert rejected['state']=='active' and rejected['decisions']==2 and len(model.calls)==2
-        corrected=request(note,memory,parameters={'feature':'steady_return_fraction','lookback_minutes':30,'horizon_minutes':15,'top_n':3})
+        corrected=request(note,memory,analysis='edge_screen',parameters={'feature':'steady_return_fraction','lookback_minutes':30,'horizon_minutes':15,'top_n':3})
         model.requests.append(corrected)
         retry=await graph.step(settings,tools=client,inference=model)
         assert retry['state']=='waiting' and retry['decisions']==3 and retry['task_id']==first['task_id']
@@ -783,7 +786,7 @@ async def test_pending_serial_admission_waits_boundedly_without_another_model_ca
         note,_=await original_card(pool,settings)
         model=ModelStub([{'action':'read_research_memory','query':'momentum'}]);client=ToolStub(pool,settings)
         first=await graph.step(settings,tools=client,inference=model)
-        memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0');model.requests.append(request(note,memory))
+        memory=uuid.uuid5(uuid.UUID(first['task_id']),'tool/0');model.requests.append(request(note,memory,analysis='edge_screen'))
         assert (await graph.step(settings,tools=client,inference=model))['state']=='waiting'
         for _ in range(graph_spec.MAX_DEFERRALS):last=await graph.step(settings,tools=client,inference=model)
         assert last['reason']=='serial_admission_unavailable' and len(model.calls)==2
