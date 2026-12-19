@@ -57,6 +57,7 @@ class State(TypedDict,total=False):
     working_draft:dict
     alternate_review:dict
     exhausted_calculations:list
+    follow_up_refusals:list
 
 
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
@@ -448,6 +449,26 @@ class Runtime:
         await self.guard.check()
         return await self.tools.call(logical(state,name),payload,cycle_id=uuid.UUID(state['task_id']))
 
+    async def retrieve_follow_up(self,state,note_id,original):
+        """Read one exact published original with current-task broker receipts."""
+        run_id=original['run_id']
+        memory=await self.tool(state,'follow-up/memory/'+str(state['step']),
+            {'action':'read_research_memory','query':run_id,'note_id':note_id,'limit':4})
+        if memory['status']!='completed':
+            return None
+        data=memory['result']['data']
+        if not any(row['run_id']==run_id and row['report_sha256']==original['report_sha256']
+            for row in data['development_evidence']):
+            return None
+        evidence=await self.tool(state,'follow-up/evidence/'+str(state['step']),{
+            'action':'read_memory_evidence','memory_call_id':data['memory_call_id'],'run_id':run_id})
+        if evidence['status']!='completed':
+            return None
+        report=evidence['result']['data']
+        if report['run_id']!=run_id or report['report_sha256']!=original['report_sha256']:
+            return None
+        return {'action':'read_research_memory','data':memory_membership(data)}
+
     async def propose(self,state):
         await self.guard.check()
         if state['step']>=spec.MAX_DECISIONS:return {'status':'record','reason':'decision_allowance_exhausted'}
@@ -478,6 +499,8 @@ class Runtime:
             return {'draft_response':batch,'status':'invention_proposed','reason':'independent_drafts','retry_at':None}
         working=state.get('working_card')
         draft=state.get('working_draft')
+        refusals=[row for row in state.get('follow_up_refusals',[])
+            if row['card_id']==(working or {}).get('data',{}).get('note_id')]
         recent=[row for row in state.get('recent',[]) if not (working and row.get('action')=='read_hypothesis_card'
             and row.get('data',{}).get('note_id')==working.get('data',{}).get('note_id'))]
         recent=[row for row in recent if not (row.get('action')=='read_research_memory' and any(
@@ -528,6 +551,13 @@ class Runtime:
             'memory_receipts':state.get('memory_receipts',[]),
             'progress':{'decisions_used':state['step'],'decisions_remaining':spec.MAX_DECISIONS-state['step']},
             'working_card':working,'recent':recent,'completed_job':state.get('job')}
+        if refusals:
+            refusal=refusals[-1]
+            prompt['follow_up_correction']={key:value for key,value in refusal.items()
+                if key in ('card_id','original','receipt','correction')}
+            # The exact evidence and correction survive unrelated subsequent reads.
+            prompt['recent']=[row for row in recent if not (row.get('action')=='tool_rejected'
+                and row['data'].get('experiment_request_key')==refusal['experiment_request_key'])]
         invention=state.get('invention')
         failed_invention=invention and invention.get('failed_operation_id')
         grounded_selection=False
@@ -978,6 +1008,10 @@ class Runtime:
         if action=='propose_experiment' and any(row['request_calculation_hash']==experiment_calculation_key(request)
             for row in state.get('resolved_experiments',[])):
             return {'status':'record','reason':'unchanged_reused_calculation'}
+        if action=='propose_experiment' and any(
+            row['card_id']==request['hypothesis_card_id'] and row['calculation']==experiment_calculation_key(request)
+            for row in state.get('follow_up_refusals',[])):
+            return {'status':'record','reason':'unchanged_experiment_evidence_rejection'}
         if action=='propose_hypothesis' and state.get('invention') and not request['card'].get('invention'):
             return {'status':'record','reason':'original_causal_draft_required'}
         binding=None
@@ -1186,6 +1220,8 @@ class Runtime:
                 'trading_authorized':False,'qualification_eligible':False}][-2:]
         blocked=result['action']=='propose_experiment' and result['data'].get('state')=='blocked_evidence'
         exhausted=state.get('exhausted_calculations',[])
+        follow_up_refusals=state.get('follow_up_refusals',[])
+        follow_up_read=None
         exhausted_review=False
         if blocked:
             status='continue'
@@ -1224,8 +1260,30 @@ class Runtime:
                 'correction':correction,
                 'evidence_accepted':False},
                 'trading_authorized':False,'qualification_eligible':False}
+            if 'nearby_follow_up_requires_original_run_reference' in result['data']['blockers']:
+                card_id=request['hypothesis_card_id']
+                calculation=experiment_calculation_key(request)
+                originals=follow_up.get('relevant_originals',[])
+                original=({key:originals[0].get(key) for key in
+                    ('run_id','report_sha256','configuration','disposition','insufficient_reasons')} if originals else {})
+                receipt=None
+                if original.get('run_id') and original.get('report_sha256') and spec.MAX_DECISIONS-state['step']>=3:
+                    receipt=await self.retrieve_follow_up(state,card_id,original)
+                if receipt:
+                    correction=('The broker already read this exact prior report in this task. Use receipt.memory_call_id '
+                        'and its typed IDs to propose a new card citing original.run_id in development_run_ids. '
+                        'Keep the draft, thesis, inputs, horizon and sources. Then propose the corrected test '
+                        'with the new card and explain the unresolved contrast in incremental_prediction.')
+                    feedback['data']['correction']=correction
+                    follow_up_read={'action':'read_memory_evidence','memory_call_id':receipt['data']['memory_call_id'],
+                        'run_id':original['run_id']}
+                follow_up_refusals=[*follow_up_refusals,{'card_id':card_id,'calculation':calculation,
+                    'experiment_request_key':feedback['data']['experiment_request_key'],'original':original,
+                    'receipt':receipt['data'] if receipt else None,'correction':correction}]
             recent=[*recent,feedback][-2:]
         reads=state.get('completed_reads',[])
+        if follow_up_read:
+            reads=[*reads,follow_up_read][-spec.MAX_DECISIONS:]
         # An empty filtered lookup can be corrected; it did not retrieve a note.
         exact_note=result['action']=='read_notes' and bool(result.get('data',{}).get('notes'))
         if request and immutable_read(request) and (result['action'] in IMMUTABLE_READS or exact_note) and request not in reads:
@@ -1252,6 +1310,7 @@ class Runtime:
         return {'recent':recent,'memory_receipts':receipts,
             **({'alternate_review':alternate_review} if alternate_review else {}),
             **({'exhausted_calculations':exhausted} if exhausted else {}),
+            **({'follow_up_refusals':follow_up_refusals} if follow_up_refusals else {}),
             **({'working_draft':draft} if draft else {}),
             'resolved_experiments':resolved,
             **({'pending_proposal_id':str(uuid.UUID(result['data']['proposal_id']))} if result['action']=='propose_experiment' and not blocked and not reused else {}),
@@ -1345,6 +1404,8 @@ class Runtime:
             'agenda_hash':state['context'].get('research_plan',{}).get('plan_hash'),
             'completion_scope':'proposal_task_only; experiment publication owns its separate permanent evidence digest',
             'decisions':state['step'],'review_notes':state.get('reviews',[]),'recent':compact(state.get('recent',[]),1500),
+            'uncited_follow_ups':[{'card_id':row['card_id'],'run_id':row['original'].get('run_id'),
+                'original_retrieved':row['receipt'] is not None} for row in state.get('follow_up_refusals',[])[-3:]],
             'receipt_binding':state.get('receipt_binding'),
             **({'failed_invention_operation_id':failed_invention} if failed_invention else {}),
             'scope':'untrusted_research_conclusion','trading_authorized':False,'qualification_eligible':False}).decode()
@@ -1410,20 +1471,24 @@ async def step(settings,*,tools=None,inference=None,saver_factory=None):
             if capacity['allowance'].get('remaining')==0 and capacity['processed']:
                 return {'state':'waiting','reason':'exhausted_round_unchanged_evidence','trading_authorized':False}
             input_hash=digest({'version':spec.VERSION,'source_hash':source_hash,'revision':revision})
-            old=await (await guard.execute('SELECT id,state FROM research_graph_task WHERE input_hash=%s',(input_hash,))).fetchone()
-            if old:return {'state':'waiting','reason':'unchanged_backlog_already_processed','task_id':old['id'],'trading_authorized':False}
+            old=await (await guard.execute("""SELECT id,result->>'reason' AS reason,finished_at
+                FROM research_graph_task WHERE input_hash=%s""",(input_hash,))).fetchone()
+            if old:return {'state':'waiting','reason':'unchanged_backlog_already_processed','task_id':old['id'],
+                'last_task_reason':old['reason'],'last_task_finished_at':old['finished_at'].isoformat(),
+                'trading_authorized':False}
             # Only the latest conclusion on these exact substantive facts can
             # suppress a new source's turn. Technical failure or newly reviewed
             # scientific semantics must remain eligible for ordinary recovery.
             planning_hash=spec.planning_identity(settings.config_file.parent.parent)
-            prior=await (await guard.execute('''SELECT id,state,source_hash,result->>'reason' AS reason,
+            prior=await (await guard.execute('''SELECT id,state,source_hash,result->>'reason' AS reason,finished_at,
                 manifest->'context'->>'planning_contract_hash' AS planning_hash
                 FROM research_graph_task WHERE state IN ('completed','failed')
                 AND manifest->'context'->>'revision'=%s
                 ORDER BY created_at DESC,id DESC LIMIT 1''',(revision,))).fetchone()
             if spec.processed_frontier(prior,planning_hash):
                 return {'state':'waiting','reason':'unchanged_reviewed_frontier_already_processed',
-                    'task_id':prior['id'],'trading_authorized':False}
+                    'task_id':prior['id'],'last_task_reason':prior['reason'],
+                    'last_task_finished_at':prior['finished_at'].isoformat(),'trading_authorized':False}
             context_id=uuid.uuid5(uuid.NAMESPACE_URL,'peritus/context/'+input_hash)
             reply=await tools.call(context_id,{'action':'read_research_context'})
             if reply['status']!='completed':return {'state':'waiting','reason':'scoped_context_unavailable','trading_authorized':False}

@@ -67,11 +67,22 @@ async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None):
         AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
       ORDER BY row_number() OVER (PARTITION BY v.idea_id ORDER BY r.finished_at DESC,r.id),r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,candidates))).fetchall()
     failures=diverse(failures,limit,lambda row:row['idea_id'])
+    # A named run plus a specific original card is used to correct grounding.
+    # Carry that card's exact public source references into the new receipt
+    # so a correction can retain the original draft's citations.
+    source_ids=[]
+    if target_run is not None and note_id is not None and notes:
+        card=await (await conn.execute("""SELECT text::jsonb#>'{hypothesis,source_ids}' AS ids
+            FROM research_note WHERE id=%s AND kind='hypothesis_card' AND original_hypothesis_card(id)""",
+            (note_id,))).fetchone()
+        if card:
+            source_ids=[uuid.UUID(value) for value in (card['ids'] or [])]
     sources=await (await conn.execute('''SELECT id AS source_id,url,title,left(claim,400) AS claim,
       sha256,retrieved_at,left(excerpt,600) AS excerpt,octet_length(content)>600 AS truncated
-      FROM research_source_reference WHERE title ILIKE ANY(%s) OR claim ILIKE ANY(%s) OR excerpt ILIKE ANY(%s)
-      ORDER BY retrieved_at DESC,id LIMIT %s''',(patterns,patterns,patterns,candidates))).fetchall()
-    sources=diverse(sources,limit,source_group)
+      FROM research_source_reference WHERE CASE WHEN cardinality(%s::uuid[])>0 THEN id=ANY(%s)
+        ELSE title ILIKE ANY(%s) OR claim ILIKE ANY(%s) OR excerpt ILIKE ANY(%s) END
+      ORDER BY retrieved_at DESC,id LIMIT %s''',(source_ids,source_ids,patterns,patterns,patterns,candidates))).fetchall()
+    sources=sources[:limit] if source_ids else diverse(sources,limit,source_group)
     if not ideas and draft_baseline is not None:
         baseline=await (await conn.execute('''SELECT id AS idea_id,title,feature_family,universe,mechanism_key,
             left(mechanism,600) AS mechanism,left(falsifier,400) AS falsifier,created_at

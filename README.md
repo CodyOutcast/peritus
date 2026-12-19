@@ -4,7 +4,12 @@ Peritus is a private Solana research lab for long-only, post-graduation canonica
 PumpSwap strategies. It preserves point-in-time observations, runs bounded
 research and prepares qualified releases for separately authorized operation.
 
-**Last recorded system status, 11 December 2026:** Alpha Discovery V2 is
+**19 December 2026:** Research resumed after a planner citation loop and a
+verified-cache capacity wait were repaired. The scheduler admitted a new
+development job and its original archived inputs were restored.
+[Recovery evidence](IMPLEMENTATION.md#research-stall-recovery-19-december-2026-shanghai).
+
+**11 December 2026:** Alpha Discovery V2 was
 installed, source-reviewed and authentically enabled for bounded research.
 The original four pilot screens exhausted both attempts on infrastructure
 errors; their financial comparison remains incomplete. After the native

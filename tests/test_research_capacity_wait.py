@@ -106,16 +106,18 @@ async def seed_processed(settings,revision,*,source,planning_hash,reason,state='
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('case',['same_contract','legacy_exact','legacy_unknown','changed_contract',
+@pytest.mark.parametrize('case',['same_contract','legacy_exact','legacy_unknown','legacy_changed_contract','changed_contract',
     'new_facts','technical_terminal','latest_failure'])
-async def test_source_approval_alone_does_not_purchase_same_reviewed_frontier(settings,case):
+async def test_source_approval_alone_does_not_purchase_same_reviewed_frontier(settings,case,monkeypatch):
+    if case=='legacy_exact':
+        monkeypatch.setattr(graph_spec,'PLANNING_CONTRACT_VERSION','reviewed_research_frontier_v1')
     settings=await admitted(settings)
     planning=graph_spec.planning_identity(settings.config_file.parent.parent)
     async with make_pool(settings.database_dsn) as pool:
         async with pool.connection() as conn:
             revision=(await (await conn.execute('SELECT research_graph_revision() AS r')).fetchone())['r']
         prior=await seed_processed(settings,revision,
-            source=graph_spec.LEGACY_PLANNING_SOURCE if case=='legacy_exact' else 'e'*64,
+            source=graph_spec.LEGACY_PLANNING_SOURCE if case in ('legacy_exact','legacy_changed_contract') else 'e'*64,
             planning_hash=None if case.startswith('legacy') else 'f'*64 if case=='changed_contract' else planning,
             reason='technical_deferrals_exhausted' if case=='technical_terminal' else 'decision_allowance_exhausted')
         if case=='latest_failure':

@@ -193,7 +193,8 @@ async def test_new_eligible_window_plans_capacity_without_resetting_the_exhauste
             assert projected['prior_round_id']==value['round_allowance']['round_id'] and projected['reservation_required']
             assert value['research_plan']['remaining_configurations']==10
             prompt=ideation.invention_prompt(value['idea_generation'])
-            assert len(prompt['context']['experiment_feasibility']['questions'])==12
+            assert [row['feature'] for row in prompt['context']['experiment_feasibility']['questions']]==[
+                row['feature'] for row in value['research_plan']['questions']]
             assert all(q['state']=='question_available' for q in prompt['context']['experiment_feasibility']['questions'])
             assert len(canonical(prompt))<=24000
             assert (await (await conn.execute('SELECT count(*) AS n FROM research_round')).fetchone())['n']==1

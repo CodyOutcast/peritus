@@ -316,6 +316,42 @@ def test_development_restore_records_verified_files_when_a_download_fails(tmp_pa
     assert requests == [('restored', ['first', 'last'], 7)]
 
 
+def test_development_restore_reclaims_only_verified_cache_outside_its_catalog(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location('peritus_development_hydration', Path('deploy/hydrate-development.py'))
+    hydration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hydration)
+    settings = SimpleNamespace(data_dir=tmp_path, policy={
+        'collection': {'local_disk_floor_bytes': 1024}, 'storage': {'minimum_market_cache_days': 8}})
+    window = {'begins_at':'2026-11-25T00:00:00+00:00', 'ends_at':'2026-11-26T00:00:00+00:00'}
+    catalog = {'evidence_windows':[window], 'records':[{'raw':{'id':'protected'}, 'derived':[]}]}
+    free = hydration.restore_reserve(settings)
+    actions = []
+
+    def request(_child, action, ids=(), byte_size=0, **fields):
+        actions.append((action, ids, byte_size))
+        if action=='eviction_lock':
+            return {'acquired':True}
+        if action=='eviction_candidates':
+            assert fields['windows']==[window] and fields['days']==8
+            return [{'id':identity, 'relative_path':f'raw/{identity}.gz', 'sha256':'a'*64,
+                'byte_size':2**31, 'last_received':'2026-11-24 00:01:00+00'} for identity in ('protected','eligible')]
+        return None
+
+    def remove(_root, relative, sha256, size, _now, allowed):
+        nonlocal free
+        assert relative=='raw/eligible.gz' and sha256=='a'*64 and allowed==('raw','normalized')
+        free+=size
+        return True
+
+    monkeypatch.setattr(hydration.shutil, 'disk_usage', lambda _path: SimpleNamespace(free=free))
+    monkeypatch.setattr(hydration, 'wait_for_native_audit', lambda: None)
+    monkeypatch.setattr(hydration, 'request', request)
+    monkeypatch.setattr(hydration, 'remove_cached', remove)
+    hydration.reclaim(settings, None, {}, catalog, 1)
+    assert actions==[('eviction_lock', (), 0), ('eviction_candidates', (), 0),
+        ('evicted', ['eligible'], 2**31), ('eviction_unlock', (), 0)]
+
+
 def test_scratch_status_handoff_needs_no_development_database_access(settings):
     import psycopg
     from psycopg.rows import dict_row

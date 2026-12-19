@@ -199,8 +199,22 @@ async def test_actual_evaluator_permission_recipe_and_local_socket_can_retrieve_
         original=await client.call(uuid.uuid4(),{'action':'read_memory_evidence','memory_call_id':str(identity),'run_id':str(related['run_id'])})
         assert original['status']=='completed' and original['result']['data']['scope']=='original_shared_development_evidence'
         assert original['result']['data']['evidence']['modeled_net_pnl_account']=='0.01'
-        result=await client.call(uuid.uuid4(),{'action':'propose_hypothesis','memory_call_id':str(identity),'card':card(flow)})
+        original_card=card(flow,origin='external_claim',source_ids=[str(source)])
+        result=await client.call(uuid.uuid4(),{'action':'propose_hypothesis','memory_call_id':str(identity),'card':original_card})
         assert result['status']=='completed' and not result['result']['data']['experiment_admission']
+        note_id=result['result']['data']['note_id']
+        run_id=str(related['run_id'])
+        correction=uuid.uuid4()
+        exact=await client.call(correction,{'action':'read_research_memory','query':run_id,'note_id':note_id,'limit':4})
+        assert exact['status']=='completed'
+        data=exact['result']['data']
+        assert [row['run_id'] for row in data['development_evidence']]==[run_id]
+        assert [row['source_id'] for row in data['sources']]==[str(source)]
+        assert [row['note_id'] for row in data['notes']]==[note_id]
+        corrected=await client.call(uuid.uuid4(),{'action':'propose_hypothesis','memory_call_id':str(correction),
+            'card':{**original_card,'development_run_ids':[run_id]}})
+        assert corrected['status']=='completed' and corrected['result']['data']['note_id']!=note_id
+        assert not corrected['result']['data']['experiment_admission']
 
 
 @pytest.mark.asyncio

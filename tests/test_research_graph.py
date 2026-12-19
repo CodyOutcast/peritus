@@ -123,7 +123,7 @@ async def test_blocked_follow_up_keeps_exact_required_run_and_correction_after_c
     original={'run_id':str(uuid.uuid4()),'report_sha256':'a'*64,
         'configuration':{'feature':'rank_blend','lookback_minutes':60}}
     runtime=graph.Runtime(None,None,None,None)
-    result=await runtime.evaluate({'status':'acted','step':3,'request':request,'reply':{
+    result=await runtime.evaluate({'status':'acted','step':6,'request':request,'reply':{
         'action':'propose_experiment','data':{'state':'blocked_evidence',
             'blockers':['nearby_follow_up_requires_original_run_reference'],
             'research_plan':{'follow_up_review':{'relevant_originals':[original|{'large_optional_body':'x'*12000}]}}}}})
@@ -133,6 +133,62 @@ async def test_blocked_follow_up_keeps_exact_required_run_and_correction_after_c
     assert bounded['data']['required_originals']==[original]
     assert 'new card preserving the original draft' in bounded['data']['correction']
     assert not bounded['data']['evidence_accepted'] and len(canonical(bounded))<=2000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('report_matches',[True,False])
+async def test_follow_up_reads_exact_evidence_without_spending_decisions_on_retrieval(report_matches):
+    from test_experiment_proposals import request as experiment
+
+    task,card,run=map(str,(uuid.uuid4(),uuid.uuid4(),uuid.uuid4()))
+    original={'run_id':run,'report_sha256':'a'*64,'disposition':'insufficient_evidence'}
+
+    class Guard:
+        async def check(self): pass
+
+    class Broker:
+        def __init__(self): self.calls=[]
+
+        async def call(self,identity,payload,*,cycle_id):
+            assert str(cycle_id)==task
+            self.calls.append((identity,payload))
+            if payload['action']=='read_research_memory':
+                data={'memory_call_id':str(identity),'development_evidence':[original]}
+            else:
+                data=original if report_matches else {**original,'report_sha256':'b'*64}
+            return {'status':'completed','result':{'data':data}}
+
+    broker=Broker()
+    runtime=graph.Runtime(broker,None,Guard(),None)
+    request=experiment(card,str(uuid.uuid4()))
+    state={'task_id':task,'status':'acted','step':3,'request':request,'reply':{
+        'action':'propose_experiment','data':{'state':'blocked_evidence',
+            'blockers':['nearby_follow_up_requires_original_run_reference'],
+            'research_plan':{'follow_up_review':{'relevant_originals':[original]}}}}}
+    result=await runtime.evaluate(state)
+    assert result['step']==4 and result['status']=='continue'
+    memory_id,evidence_id=[identity for identity,_ in broker.calls]
+    assert memory_id==uuid.uuid5(uuid.UUID(task),'follow-up/memory/3')
+    assert evidence_id==uuid.uuid5(uuid.UUID(task),'follow-up/evidence/3')
+    assert broker.calls[0][1]=={'action':'read_research_memory','query':run,'note_id':card,'limit':4}
+    assert broker.calls[1][1]=={'action':'read_memory_evidence','memory_call_id':str(memory_id),'run_id':run}
+    refusal=result['follow_up_refusals'][0]
+    assert (refusal['receipt'] is not None)==report_matches
+    if report_matches:
+        assert refusal['receipt']['memory_call_id']==str(memory_id)
+        assert result['completed_reads']==[broker.calls[1][1]]
+    else:
+        assert result['completed_reads']==[]
+
+    # Two intervening reads would previously displace the refusal. A new
+    # memory receipt and rewritten argument still cannot fix an immutable card.
+    intervening=[{'action':'read_notes','data':{}},{'action':'read_research_memory','data':{}}]
+    reworded={**request,'memory_call_id':str(uuid.uuid4()),
+        'incremental_prediction':'Rewording the same request leaves the mandatory reference absent from the original card.'}
+    proposal={**result,'status':'proposed','proposal':{'request':reworded},'recent':intervening}
+    assert await runtime.validate(proposal)=={'status':'record','reason':'unchanged_experiment_evidence_rejection'}
+    proposal['proposal']['request']={**reworded,'hypothesis_card_id':str(uuid.uuid4())}
+    assert (await runtime.validate(proposal))['status']=='validated'
 
 
 @pytest.mark.asyncio

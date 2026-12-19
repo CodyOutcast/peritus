@@ -480,6 +480,19 @@ A service success is not data acceptance. Historical discovery gaps and unproved
 receipts remain visible even when current collection works. Missing/stale checks
 mean unavailable. Same-host dashboard loss provides no independent outage alert.
 
+When the Research page has no queued work, compare the planner and serial-worker
+journals. An unchanged-backlog wait includes the last planner task's completion
+reason and time. `no_worthwhile_admissible_opportunity` from the worker means its
+queue check found no admissible work. A task refused for a missing nearby citation
+retrieves the named original report through the local broker when enough decisions
+remain to correct the card and propose its test. Its conclusion retains the
+original run identity and whether retrieval succeeded. Compare these receipts
+before diagnosing a hung unit or repeating a rejected request.
+
+```sh
+journalctl -u peritus-research -u peritus-research-job --since '2 hours ago' -o short-iso
+```
+
 ### Broker source freshness
 
 `peritus-research.service` runs `deploy/research-brokers-current.py` before its
@@ -686,6 +699,13 @@ and `--apply` to recover. The helper checks registered identities, reserves spac
 for the complete restore and initial replay scratch, yields to the native audit,
 and records verified files in resumable batches. The ordinary worker still audits
 the frozen inputs and applies its own resource checks before attempting replay.
+
+If the preview's required free space exceeds the available space, the same command
+accepts `--apply --reclaim`. This uses both reader fences for bounded batches of
+verified cache outside the job's exact development windows and catalog. Only
+copies older than the protected market-cache period qualify. The helper refuses
+reclamation while another original job has unfinished work. Each exact transfer
+and its verification still has to fit above the capture reserve.
 
 Queued development work first freezes its catalog and checks local originals
 before consuming an execution attempt. If raw cache was evicted, it may reuse a

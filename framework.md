@@ -685,6 +685,13 @@ An exact technical refusal stays in the task's calculation history. If time and
 capacity permit, the task can consider a materially distinct original draft
 without spending more decisions trying to reopen an exhausted calculation.
 
+When a nearby test requires an original citation missing from the immutable
+card, the planner retains the refusal for that card and calculation. If enough
+decisions remain to amend the card and submit the test, it reads the named
+published report through the local broker using a current-task receipt. The
+model still owns the corrected grounding and the explanation of the unresolved
+contrast. The serial worker still owns admission.
+
 A terminal graph task durably defers its own unproposed hypothesis cards. Those
 cards and all drafts remain untested permanent memory; they do not themselves
 authorize another paid invention cycle. Failed tasks grant no replacement

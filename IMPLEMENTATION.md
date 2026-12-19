@@ -1,5 +1,35 @@
 # Implementation status and verification
 
+## Research stall recovery, 19 December 2026 Shanghai
+
+The 12 December planner used all eight decisions. Two proposals used the same
+immutable card and both lacked the citation required by a nearby published
+test. Unrelated memory reads displaced the refusal from the recent-feedback
+window. The systemd planner and worker continued polling while the unchanged
+frontier had nothing to admit.
+
+The planner now retrieves the exact published original through the trusted tool
+broker when the task has enough decisions to correct the card and propose the
+test. The refusal survives other reads. Quiet scheduler turns log the prior
+task's completion reason and time. Source approval 250 and authenticated
+enablement 251 resumed research. The planner admitted the next experiment on
+the frozen development period and the worker queued its original job at 08:58.
+
+That job needed 11,520 archived files. The updated development hydration helper
+uses both reader fences to reclaim eligible verified cache outside the exact
+frozen catalog before downloading. It reclaimed 7,034,505,030 bytes with zero
+overlap with the development dates, then restored and verified 3,474,456,881
+bytes at attempt zero. The 10 GiB floor and eight-day protected market cache
+governed the recovery. The auditor and all 138 applied migrations stayed the
+same. Rollback source and the verified 18 December backup are under
+`/opt/peritus/recovery/research-stall-20261219/`.
+
+The normal worker picked up the restored job at 09:14 and began input
+verification on attempt one. All 31 settled capture minutes checked through
+09:13 were present, including the minute of the collector's automatic restart
+before rollout. The planner repair passed 19 focused checks plus the serial
+lookahead rerun. The hydration repair passed four focused checks.
+
 ## Final focused resource-efficiency review — 11 December 19:48 Shanghai
 
 Actual quiet capture query 52.228ms, 6,286 buffer hits/32 reads; cross-table
