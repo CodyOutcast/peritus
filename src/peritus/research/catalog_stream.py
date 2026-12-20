@@ -71,6 +71,37 @@ class CatalogIdentity:
     proof_sha256:str
     fields:dict
     records:int
+    artifacts:int
+
+
+def _records(reader):
+    reader.take('[')
+    if reader.peek()!=']':
+        while True:
+            row=reader.value()
+            if not isinstance(row,dict):raise ValueError('Original catalog record must be an object')
+            yield row
+            if reader.peek()==']':break
+            reader.take(',')
+    reader.take(']')
+
+
+def iter_records(path,limit):
+    """Read the records of a previously verified catalog in their original order."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_size>limit:
+        raise ValueError('Job JSON path/size rejected')
+    with path.open('r',encoding='utf-8') as stream:
+        reader=_Reader(stream)
+        reader.take('{')
+        while reader.peek()!='}':
+            key=reader.value();reader.take(':')
+            if key=='records':
+                yield from _records(reader)
+                return
+            reader.value()
+            if reader.peek()=='}':break
+            reader.take(',')
+    raise ValueError('Original catalog lacks records')
 
 
 def measure(path,limit,*,each_record=None,chunk=256*1024):
@@ -103,20 +134,15 @@ def measure(path,limit,*,each_record=None,chunk=256*1024):
                 if included:scope.add(value)
             if key=='records':
                 seen_records=True
-                reader.take('[');add(b'[')
-                if reader.peek()!=']':
-                    while True:
-                        row=reader.value()
-                        if not isinstance(row,dict):raise ValueError('Original catalog record must be an object')
-                        if each_record is not None:each_record(row,fields)
-                        if records:add(b',')
-                        add(canonical(row));records+=1
-                        for artifact in (row['raw'],*row['derived']):
-                            if proof_count:proof.add(b',')
-                            proof.add(canonical(artifact));proof_count+=1
-                        if reader.peek()==']':break
-                        reader.take(',')
-                reader.take(']');add(b']')
+                add(b'[')
+                for row in _records(reader):
+                    if each_record is not None:each_record(row,fields)
+                    if records:add(b',')
+                    add(canonical(row));records+=1
+                    for artifact in (row['raw'],*row['derived']):
+                        if proof_count:proof.add(b',')
+                        proof.add(canonical(artifact));proof_count+=1
+                add(b']')
             else:
                 value=reader.value();fields[key]=value;add(canonical(value))
             if reader.peek()=='}':break
@@ -126,4 +152,4 @@ def measure(path,limit,*,each_record=None,chunk=256*1024):
     full.add(b'}');scope.add(b'}');proof.add(b']')
     if not seen_records:raise ValueError('Original catalog lacks records')
     sha,size=full.result()
-    return CatalogIdentity(sha,size,scope.result()[0],proof.result()[0],fields,records)
+    return CatalogIdentity(sha,size,scope.result()[0],proof.result()[0],fields,records,proof_count)

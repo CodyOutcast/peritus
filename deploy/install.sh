@@ -117,6 +117,14 @@ if systemctl cat peritus-lab.service >/dev/null 2>&1; then
   fi
   if systemctl cat peritus-research.timer >/dev/null 2>&1; then systemctl disable --now peritus-research.timer; fi
   if systemctl cat peritus-research-job.timer >/dev/null 2>&1; then systemctl disable --now peritus-research-job.timer; fi
+  if systemctl cat peritus-research-input.timer >/dev/null 2>&1; then
+    systemctl disable --now peritus-research-input.timer
+    systemctl stop peritus-research-input.service
+  fi
+  if systemctl cat peritus-research-watch.timer >/dev/null 2>&1; then
+    systemctl disable --now peritus-research-watch.timer
+    systemctl stop peritus-research-watch.service
+  fi
   for peritus_manual_unit in peritus-research.service peritus-research-tools.service peritus-research-job.service peritus-inference.service; do
     if systemctl cat "$peritus_manual_unit" >/dev/null 2>&1; then
       systemctl stop "$peritus_manual_unit"

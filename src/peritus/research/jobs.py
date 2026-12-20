@@ -19,6 +19,7 @@ from peritus.db import make_pool
 from peritus.operations.boundary import check as check_boundary
 from peritus.operations.records import issue,resolve,status
 from peritus.operations.job_archive import register as archive_register
+from peritus.operations.resources import ResourceUnavailable
 from peritus.research import run
 from peritus.research.dataset import freeze,stamp
 from peritus.research.catalog import catalog
@@ -34,6 +35,7 @@ from peritus.research.revalidation_spec import RevalidationSpec
 CATALOG_LIMIT=128*1024**2
 MANIFEST_LIMIT=64*1024**2  # Same bound as the existing original-input file map.
 PACKET_HEADROOM=768*1024**2  # bounded source/manifest/output copies and DB/filesystem overhead
+DEVELOPMENT_PACKET_ESTIMATE=2**31
 INVALID=(ValueError,KeyError,psycopg.errors.CheckViolation,psycopg.errors.RaiseException,psycopg.errors.ForeignKeyViolation)
 
 
@@ -155,11 +157,14 @@ def validate_catalog_file(file,job,row):
     try:
         identity=measure(file,CATALOG_LIMIT,each_record=check)
     except NoncanonicalOrder:
-        validate_assignment(job,row|{'catalog':read_json(file,CATALOG_LIMIT)})
-        return
+        catalog=read_json(file,CATALOG_LIMIT)
+        validate_assignment(job,row|{'catalog':catalog})
+        records=catalog.pop('records')
+        return catalog,len(records),sum(1+len(record['derived']) for record in records)
     catalog_scope(job,identity.fields)
     if (identity.sha256,identity.byte_size)!=(row['catalog_hash'],row['catalog_byte_size']):
         raise ValueError('Original job catalog checksum or scope changed')
+    return identity.fields,identity.records,identity.artifacts
 
 
 def path(settings,relative):
@@ -217,7 +222,7 @@ async def health(guard,settings):
     run.check_resources(settings)
     row=await (await guard.execute("SELECT state,updated_at FROM service_status WHERE name='snapshot_collector'")).fetchone()
     if not row or row['state']!='observing' or (datetime.now(timezone.utc)-row['updated_at']).total_seconds()>150:
-        raise RuntimeError('Research waits for live capture health')
+        raise ResourceUnavailable('live_capture_unhealthy')
 
 
 async def load_job(conn,identity):
@@ -243,8 +248,24 @@ async def original_assignment(pool,guard,settings,job,*,register=True,metadata_o
         else:
             row=await (await guard.execute('SELECT * FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
         validate_assignment(job,row)
+        if metadata_only:
+            # Recreate only the verified immutable catalog if the local copy
+            # disappeared. Streaming preparation always uses this exact file.
+            from peritus.research.packet import write_manifest
+            with tempfile.TemporaryDirectory(prefix='.catalog-',dir=base) as scratch:
+                temporary=Path(scratch)/'catalog.json';write_manifest(temporary,row.pop('catalog'))
+                os.replace(temporary,assignment);fsync_dir(base)
         return row
     if assignment.exists():
+        if metadata_only and not register:
+            from peritus.research.catalog_stream import measure,NoncanonicalOrder
+            try:
+                identity=await threaded(measure,pool,guard,settings,threading.Event(),assignment,CATALOG_LIMIT)
+            except NoncanonicalOrder:
+                pass
+            else:
+                return {'job_id':job['id'],'catalog_hash':identity.sha256,'catalog_byte_size':identity.byte_size,
+                        'dataset_hash':None,'inputs':None}
         value=read_json(assignment,CATALOG_LIMIT)
     else:
         hours=336 if job['period']=='development' else 504
@@ -270,17 +291,35 @@ async def original_assignment(pool,guard,settings,job,*,register=True,metadata_o
     from peritus.research.packet import packet_measure
     identity,size=packet_measure(value)
     if not register:
-        return {'job_id':job['id'],'catalog':value,'catalog_hash':identity,
-            'catalog_byte_size':size,'dataset_hash':None,'inputs':None}
+        row={'job_id':job['id'],'catalog_hash':identity,'catalog_byte_size':size,'dataset_hash':None,'inputs':None}
+        return row if metadata_only else row|{'catalog':value}
     await guard.check()
     async with conn.transaction():
         await conn.execute('''INSERT INTO research_job_assignment(job_id,catalog,catalog_hash,catalog_byte_size)
             VALUES(%s,%s,%s,%s)''',(job['id'],Jsonb(value),identity,size))
+        # Archive registration independently verifies the just-written catalog.
+        # Release the original decoded object before that second read.
+        del value
         await archive_register(conn,settings,job['id'],'assignment',('catalog.json',))
     # Reload the durable assignment without retaining a second full catalog in
     # this recovery frame. A real two-week catalog is about 50 MiB of JSON.
-    del value
     return await original_assignment(pool,guard,settings,job,metadata_only=metadata_only)
+
+
+class NativeRounds:
+    def __init__(self,file,count):
+        self.file=file
+        self.count=count
+
+    def __len__(self):
+        return self.count
+
+    def __iter__(self):
+        from peritus.research.catalog_stream import iter_records
+        for record in iter_records(self.file,CATALOG_LIMIT):
+            record['due_at']=stamp(record['due_at'])
+            record['decided_at']=stamp(record['decided_at'])
+            yield record
 
 
 def audit_input(settings,job,assignment,spec,frozen,staging,stopped):
@@ -288,22 +327,30 @@ def audit_input(settings,job,assignment,spec,frozen,staging,stopped):
     floor=settings.policy['collection']['local_disk_floor_bytes']
     # Reserve room for original, transport and public copies of the compressed
     # packet. Observe actual compression; never shorten the assigned catalog.
-    maximum_compressed=(shutil.disk_usage(settings.data_dir).free-floor-PACKET_HEADROOM)//3
-    if maximum_compressed<=0:raise RuntimeError('Original input audit waits for disk headroom')
+    initial_free=shutil.disk_usage(settings.data_dir).free
+    maximum_compressed=(initial_free-floor-PACKET_HEADROOM)//3
+    if maximum_compressed<=0:
+        raise ResourceUnavailable('original_input_build_headroom_unavailable',floor+PACKET_HEADROOM+3)
     write_json(staging/'spec.json',spec.model_dump(mode='json'))
     shutil.copyfile(path(settings,job['source_path']),staging/'source.tar.gz')
-    catalog=assignment['catalog'];intervals=catalog.get('evidence_windows');gaps=catalog['gaps']
-    records=[row|{'due_at':stamp(row['due_at']),'decided_at':stamp(row['decided_at'])} for row in catalog['records']]
-    def progress(_):
+    assignment.pop('catalog',None)
+    file=path(settings,'research/jobs/'+str(job['id'])+'/catalog.json')
+    before=file_stamps(file.parent,(file.name,))
+    fields,count,proof_count=validate_catalog_file(file,job,assignment)
+    intervals=fields.get('evidence_windows');gaps=fields['gaps']
+    def progress(proofs_written):
         if stopped.is_set():raise RuntimeError('Original input audit preempted')
         compact=staging/'rounds.jsonl.gz';size=compact.stat().st_size if compact.exists() else 0
         if size>maximum_compressed or shutil.disk_usage(settings.data_dir).free<floor+PACKET_HEADROOM+2*size:
-            raise RuntimeError('Original input audit waits for disk headroom')
-    manifest=freeze(settings.data_dir,records,gaps,staging,Decoder(frozen/'config'),job['source_hash'],progress=progress,
+            # Scratch is removed before the next turn. Request more than was
+            # available at the start or cleanup would replay the same partial build.
+            projected=min(8*2**30,(size*proof_count+proofs_written-1)//max(1,proofs_written))
+            required=max(initial_free+2**30,floor+PACKET_HEADROOM+3*projected)
+            raise ResourceUnavailable('original_input_build_headroom_unavailable',required)
+    manifest=freeze(settings.data_dir,NativeRounds(file,count),gaps,staging,Decoder(frozen/'config'),job['source_hash'],progress=progress,
         evidence_windows=intervals)
-    # The source proof list already retains the necessary artifacts; release
-    # extra catalog and row containers before historical quality stamping.
-    assignment.pop('catalog',None);del catalog,records
+    if file_stamps(file.parent,(file.name,))!=before:
+        raise ValueError('Original catalog changed during input preparation')
     from peritus.research.historical_quality import configured_version,ELIGIBLE_VERSION,attach
     quality_version=configured_version(frozen)
     if (job['period']=='development' and quality_version
@@ -320,9 +367,11 @@ def audit_input(settings,job,assignment,spec,frozen,staging,stopped):
     return manifest
 
 
-def native_inventory(settings,assignment,stopped):
+def native_inventory(settings,job,stopped):
+    from peritus.research.catalog_stream import iter_records
     missing=[];count=0;size=0
-    for record in assignment['catalog']['records']:
+    file=path(settings,'research/jobs/'+str(job['id'])+'/catalog.json')
+    for record in iter_records(file,CATALOG_LIMIT):
         if stopped.is_set():raise RuntimeError('Input inventory preempted')
         for item in [record['raw'],*record['derived']]:
             if not path(settings,item['relative_path']).is_file():
@@ -391,14 +440,18 @@ async def input_plan(pool,guard,settings,job,assignment,stopped):
                 return candidate,{}
     # A compatible verified packet already supplies the exact frozen native
     # evidence. Enumerate raw cache paths only when reuse fails and hydration /
-    # native auditing actually needs that inventory. Never retain two catalogs.
-    if 'catalog' not in assignment:
-        assignment['catalog']=await threaded(read_json,pool,guard,settings,stopped,
-            path(settings,'research/jobs/'+str(job['id'])+'/catalog.json'),CATALOG_LIMIT)
-        validate_assignment(job,assignment)
-    inventory=await threaded(native_inventory,pool,guard,settings,stopped,settings,assignment,stopped)
-    # work() reloads/registers the original assignment before auditing. Planning
-    # may precede DB registration, so keep its existing on-disk catalog binding.
+    # native auditing actually needs that inventory. Read one catalog row at a time.
+    assignment.pop('catalog',None)
+    inventory=await threaded(native_inventory,pool,guard,settings,stopped,settings,job,stopped)
+    if job['period']=='development':
+        # Estimate scratch from the most recent measured development packet.
+        # The native writer still enforces the reserve against actual growth.
+        row=await (await guard.execute('''SELECT (a.inputs->'rounds.jsonl.gz'->>'byte_size')::bigint AS bytes
+            FROM research_job_assignment a JOIN research_run_job j ON j.id=a.job_id
+            WHERE j.period='development' AND a.inputs IS NOT NULL
+            ORDER BY a.created_at DESC,j.id LIMIT 1''')).fetchone()
+        compressed=max(DEVELOPMENT_PACKET_ESTIMATE,row['bytes'] if row else 0)
+        inventory['required_free_bytes']=settings.policy['collection']['local_disk_floor_bytes']+PACKET_HEADROOM+3*compressed
     return None,inventory
 
 
@@ -420,10 +473,10 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
             reuse_receipt=None
             if reuse_plan:
                 assignment.pop('catalog',None)
-                size=reuse_plan['inputs']['rounds.jsonl.gz']['byte_size']
                 previous=path(settings,'research/jobs/'+str(reuse_plan['id'])+'/input/rounds.jsonl.gz')
-                if shutil.disk_usage(settings.data_dir).free<reusable_packet_required_free(settings,previous,base):
-                    raise RuntimeError('Reused original packet waits for copy/output headroom')
+                needed=reusable_packet_required_free(settings,previous,base)
+                if shutil.disk_usage(settings.data_dir).free<needed:
+                    raise ResourceUnavailable('original_input_copy_headroom_unavailable',needed)
                 value=await packet_reuse(pool,guard,settings,job,assignment,reuse_plan,staging,plan_only=False)
                 if value['state']!='verified':raise ValueError('Original reuse plan changed before input preparation')
                 reuse_receipt=value['receipt']
@@ -456,7 +509,12 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
     # Publication/reuse can share only the verified completed packet; mutable
     # legacy inputs retain the independent-copy fallback until verified here.
     (original/'rounds.jsonl.gz').chmod(0o440)
+    return original,manifest,metadata
+
+
+async def bind_inputs(pool,guard,settings,job,assignment,original,manifest,metadata):
     identity=manifest['dataset_hash']
+    expected=assignment['inputs']
     if not expected:
         await guard.check()
         async with guard.connection.transaction():
@@ -474,7 +532,6 @@ async def inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,reuse_pl
             'native_dependencies_unchanged':True,'new_observations':False,'financial_acceptance':False}
         await call(pool,settings,uuid.uuid5(job['id'],'original-input-reuse'),
             {'action':'record_note','idea_id':str(idea),'kind':'finding','text':canonical(receipt).decode()})
-    return original,manifest,metadata
 
 
 def verify_input(original,job,spec,expected,dataset_hash):
@@ -634,8 +691,9 @@ async def publish(pool,guard,settings,job,assignment,result,*,lookahead=False):
     if not destination.exists():
         run.check_resources(settings)
         needed=sum(item['byte_size'] for item in [*assignment['inputs'].values(),*result['outputs'].values()])
-        if shutil.disk_usage(settings.data_dir).free<needed+settings.policy['collection']['local_disk_floor_bytes']:
-            raise RuntimeError('Publication waits for disk headroom')
+        needed+=settings.policy['collection']['local_disk_floor_bytes']
+        if shutil.disk_usage(settings.data_dir).free<needed:
+            raise ResourceUnavailable('original_result_publication_headroom_unavailable',needed)
         with tempfile.TemporaryDirectory(prefix='.job-publish-',dir=destination.parent) as scratch:
             staged=published_directory(Path(scratch)/'run')
             for folder,names,source in (('input',run.INPUTS,original),('output',run.OUTPUTS,output)):
@@ -768,10 +826,9 @@ async def work(settings,identity=None,*,scheduled=False):
                     # execution attempt. A reviewed recovery must bind the
                     # already assigned on-disk catalog; never create a new one.
                     catalog_path=path(settings,'research/jobs/'+str(job['id'])+'/catalog.json')
-                    value=read_json(catalog_path,CATALOG_LIMIT)
-                    assignment={'catalog':value,'catalog_hash':digest(value),
-                        'catalog_byte_size':len(canonical(value))}
-                    validate_assignment(job,assignment)
+                    if not catalog_path.is_file():raise ValueError('Reviewed recovery requires its existing catalog')
+                    assignment=await original_assignment(pool,guard,settings,job,register=False,metadata_only=True)
+                    await threaded(validate_catalog_file,pool,guard,settings,threading.Event(),catalog_path,job,assignment)
                 recovery=reviewed(settings,job,assignment,expected_auditor)
                 del assignment
             async def graph_scope(conn):
@@ -794,6 +851,12 @@ async def work(settings,identity=None,*,scheduled=False):
         if job['state']=='technical_failure' and (job['attempt']>=2 or job['error_code'] not in RETRYABLE):
             return {'job_id':str(job['id']),'state':'technical_failure','reason':'exhausted_or_invalid_evidence'}
         stopped=threading.Event();cache_locked=False
+        preparing=False
+
+        async def start_attempt():
+            nonlocal job
+            await guard.execute("UPDATE research_run_job SET state='running',attempt=attempt+1,error_code=NULL WHERE id=%s",(job['id'],))
+            job=await load_job(guard.connection,job['id'])
 
         async def allow_native_audit():
             nonlocal cache_locked
@@ -809,6 +872,13 @@ async def work(settings,identity=None,*,scheduled=False):
             cache_locked=await input_lock(guard)
             if not cache_locked:return await audit_wait(pool,settings,job)
             await health(guard,settings)
+            previous=await (await guard.execute("SELECT details FROM service_status WHERE name='research_job' AND state='waiting'")).fetchone()
+            wait=previous['details'] if previous else {}
+            if wait.get('job_id')==str(job['id']) and wait.get('reason') in (
+                    'original_input_build_headroom_unavailable','original_result_publication_headroom_unavailable'):
+                needed=wait['required_free_bytes']
+                if shutil.disk_usage(settings.data_dir).free<needed:
+                    raise ResourceUnavailable(wait['reason'],needed)
             await run.status_guard(guard,'research_job','checking','Checking the original queued test and its frozen inputs.',
                 {'job_id':str(job['id']),'stage':'input_preflight','trading_authorized':False})
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
@@ -841,18 +911,13 @@ async def work(settings,identity=None,*,scheduled=False):
                 if job['run_id']:
                     await guard.execute("UPDATE research_run SET state='technical_failure',error_type='Interrupted',finished_at=now() WHERE id=%s AND state='running'",(job['run_id'],))
                 if job['attempt']>=2:return {'state':'technical_failure','reason':'attempts_exhausted','job_id':str(job['id'])}
-            del assignment
-            try:
-                if await threaded(checksum,pool,guard,settings,stopped,path(settings,job['source_path']))!=job['source_hash']:
-                    raise ValueError('Original queued source checksum differs')
-                assignment=await original_assignment(pool,guard,settings,job,register=False,metadata_only=True)
-                reuse_plan,inventory=await input_plan(pool,guard,settings,job,assignment,stopped)
-            except INVALID:
-                # Corruption retains the original terminal InvalidEvidence
-                # disposition. Only unavailable cache/headroom waits freely.
-                await guard.execute("UPDATE research_run_job SET state='running',attempt=attempt+1,error_code=NULL WHERE id=%s",(job['id'],))
                 job=await load_job(guard.connection,job['id'])
-                raise
+            del assignment
+            preparing=True
+            if await threaded(checksum,pool,guard,settings,stopped,path(settings,job['source_path']))!=job['source_hash']:
+                raise ValueError('Original queued source checksum differs')
+            assignment=await original_assignment(pool,guard,settings,job,register=False,metadata_only=True)
+            reuse_plan,inventory=await input_plan(pool,guard,settings,job,assignment,stopped)
             if reuse_plan is None and (inventory.get('missing_artifacts') or inventory.get('copy_headroom_unavailable')):
                 headroom=inventory.get('copy_headroom_unavailable') is True
                 receipt={'state':'waiting','reason':'original_input_copy_headroom_unavailable' if headroom else 'original_input_cache_unavailable','job_id':str(job['id']),
@@ -861,11 +926,9 @@ async def work(settings,identity=None,*,scheduled=False):
                     'Verified original packet awaits copy/output headroom; no execution attempt consumed.' if headroom else
                     'Original input cache is unavailable; no execution attempt consumed.',receipt)
                 return receipt
-            assignment.pop('catalog',None)
-            del assignment
-            await guard.execute("UPDATE research_run_job SET state='running',attempt=attempt+1,error_code=NULL WHERE id=%s",(job['id'],))
-            job=await load_job(guard.connection,job['id'])
-            assignment=await original_assignment(pool,guard,settings,job,metadata_only=reuse_plan is not None)
+            required_free=inventory.get('required_free_bytes')
+            if required_free and shutil.disk_usage(settings.data_dir).free<required_free:
+                raise ResourceUnavailable('original_input_build_headroom_unavailable',required_free)
             spec=job_spec(job)
             lookahead=({'lookahead':True} if scheduled and job['period']=='development'
                 and job['engineering_hash']==current_source else {})
@@ -878,8 +941,12 @@ async def work(settings,identity=None,*,scheduled=False):
                 # bytes against eviction. Let native audits refresh admission
                 # during a first-time build as well as during packet reuse.
                 await allow_native_audit()
-                original,manifest,_=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,
+                original,manifest,metadata=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,
                     reuse_plan=reuse_plan,before_verification=allow_native_audit,**lookahead)
+                preparing=False
+                await start_attempt()
+                assignment=await original_assignment(pool,guard,settings,job,metadata_only=True)
+                await bind_inputs(pool,guard,settings,job,assignment,original,manifest,metadata)
                 await bind_run(guard,settings,job,spec,manifest)
                 # verify_packet already strips the multi-week source proofs
                 # after verifying the full manifest for development jobs.
@@ -914,6 +981,13 @@ async def work(settings,identity=None,*,scheduled=False):
             return receipt
         except BaseException as exc:
             stopped.set()
+            if isinstance(exc,ResourceUnavailable) and not guard.lost and (job['state']!='running'
+                    or exc.reason=='original_result_publication_headroom_unavailable'):
+                receipt={'state':'waiting','reason':exc.reason,'job_id':str(job['id']),
+                    'attempt':job['attempt'],'trading_authorized':False}
+                if exc.required_free_bytes is not None:receipt['required_free_bytes']=exc.required_free_bytes
+                await status(pool,'research_job','waiting','Original research waits for resources; no new attempt was started.',receipt)
+                return receipt
             if guard.lost:
                 # Record the original interruption without changing stale job
                 # state or overwriting a successor's service/issue projection.
@@ -927,6 +1001,10 @@ async def work(settings,identity=None,*,scheduled=False):
             if not guard.lost:
                 try:
                     await guard.check()
+                    if preparing and not isinstance(exc,asyncio.CancelledError):
+                        # Unexpected errors and invalid artifacts remain bounded;
+                        # routine resource waits and lost leases never claim work.
+                        await start_attempt()
                     sealed=await (await guard.execute('SELECT 1 FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
                     previous=path(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
                     complete_output=job['run_id'] is not None and all((previous/name).is_file() for name in run.OUTPUTS)
@@ -936,7 +1014,8 @@ async def work(settings,identity=None,*,scheduled=False):
                         if job['run_id']:
                             await guard.execute("UPDATE research_run SET state='technical_failure',error_type=%s,finished_at=now() WHERE id=%s AND state='running'",(code,job['run_id']))
                     await issue(pool,'research_job_failure','Queued research waits for recovery',
-                        'Original source, catalog and input identity are retained. Sealed output is never recomputed. Error type: '+type(exc).__name__)
+                            'Original source, catalog and input identity are retained. Error type: '+type(exc).__name__+
+                            ('. Reason: '+exc.reason if isinstance(exc,ResourceUnavailable) else ''))
                 except Exception:pass
             raise
         finally:

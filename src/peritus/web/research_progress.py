@@ -121,15 +121,19 @@ def progress(readiness, control, allowance, facts, jobs, worker, now, *, program
     elif not worker_fresh:
         result.update(state='research_worker_unavailable', reason='The research worker check is missing or stale. Inspect supervision before relying on automatic continuation.')
     elif counts['queued'] and not counts['running'] and worker.get('details',{}).get('reason') in (
-            'original_input_cache_unavailable','original_input_copy_headroom_unavailable'):
+            'original_input_cache_unavailable','original_input_build_headroom_unavailable',
+            'original_input_copy_headroom_unavailable'):
         cache_wait=worker['details']['reason']=='original_input_cache_unavailable'
         result.update(state='development_input_wait',reason=(
             'The queued backtest is waiting for its exact historical inputs to be restored from verified storage. '
-            'This is a local cache wait; collection continues. Recovery must preserve the original data and test. '
-            'No execution attempt has been consumed. Completion time is not yet known.' if cache_wait else
+            'Scheduled recovery checks the original archived inputs while collection continues. '
+            'Collection continues and this wait uses no execution attempt.' if cache_wait else
             'The queued backtest is waiting for enough local disk space to safely prepare its verified input packet. '
-            'Collection continues. The worker checks again automatically; no execution attempt has been consumed. '
+            'Collection continues while scheduled recovery checks for eligible cache it can reclaim. This wait uses no execution attempt. '
             'Completion time depends on freeing space above the protected disk reserve.'))
+    elif worker.get('details',{}).get('reason')=='original_result_publication_headroom_unavailable':
+        result.update(state='development_input_wait',
+            reason='The backtest finished and its sealed result is waiting for publication space. Scheduled recovery checks eligible cache. The worker will publish the same result when space is available.')
     elif counts['running'] or counts['queued']:
         result.update(state='development_running' if counts['running'] else 'development_queued',
                       reason=f"Current round: {counts['running']} running, {counts['queued']} queued. Original jobs keep priority.")

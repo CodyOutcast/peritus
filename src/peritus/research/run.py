@@ -27,7 +27,7 @@ from peritus.research.sandbox import command
 from peritus.research.spec import ScreenSpec,ReplaySpec,StudySpec
 from peritus.research.registry import prepare,seed_history,original_spec
 from peritus.research.job_fence import singleton,compute_lookahead
-from peritus.operations.resources import check_resources
+from peritus.operations.resources import ResourceUnavailable, check_resources
 
 NAMESPACE=uuid.UUID('90c60578-df81-4b10-a3c3-b836bf1c61ea')
 INPUTS=('manifest.json','spec.json','rounds.jsonl.gz','source.tar.gz')
@@ -80,7 +80,7 @@ async def wait_task(task,pool,guard,message,details,settings):
         health=await (await guard.execute("SELECT state,updated_at FROM service_status WHERE name='snapshot_collector'")).fetchone()
         await guard.commit()
         if not health or health['state']!='observing' or (datetime.now(timezone.utc)-health['updated_at']).total_seconds()>150:
-            raise RuntimeError('Research preempted for live capture health')
+            raise ResourceUnavailable('live_capture_unhealthy')
         await status_guard(guard,'research_tools','running',message,details)
         if getattr(guard,'job_id',None) is not None:
             await status_guard(guard,'research_job','running',message,

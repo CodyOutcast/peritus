@@ -2,6 +2,8 @@
 Description=Peritus bounded retention with research review only after manual enablement
 After=postgresql@18-main.service
 Requires=postgresql@18-main.service
+StartLimitIntervalSec=1h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
@@ -19,6 +21,8 @@ CPUQuota=100%
 MemoryMax=256M
 TasksMax=16
 TimeoutStartSec=180
+Restart=on-failure
+RestartSec=15min
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateNetwork=true

@@ -693,12 +693,25 @@ job still needs its original input/copy/output preflights; missing inputs wait.
 The existing exact packet-hydration commands below remain available.
 
 For a queued development job with a frozen local catalog, `hydrate-development.py`
-under the installed `deploy/` directory inventories that one catalog and previews
-the missing files by default. Run with the installed Python, the original job UUID
-and `--apply` to recover. The helper checks registered identities, reserves space
-for the complete restore and initial replay scratch, yields to the native audit,
-and records verified files in resumable batches. The ordinary worker still audits
-the frozen inputs and applies its own resource checks before attempting replay.
+under the installed `deploy/` directory inventories that one catalog. With reviewed
+research enabled, `peritus-research-input.timer` checks the serial worker's current
+wait every two minutes. It can restore the selected job's exact verified originals
+or reclaim eligible cache for packet preparation or publication. It checks the
+registered identities, budgets the complete restore and replay scratch, yields to
+the native audit and records verified transfers in resumable batches. The serial
+worker checks the original packet before claiming an execution attempt. If
+publication is waiting for disk, it resumes from the sealed result.
+When free space approaches the collection floor before a job is queued, this
+timer can reclaim older verified copies outside live program and job windows.
+When an enabled planner or ready original development job needs capacity, the
+timer also reserves space ahead of packet preparation. It budgets three copies
+of the recently measured compressed packet, with the existing initial estimate
+and collection reserve as lower bounds. Reclamation protects upcoming audited
+dates as well as active programs and unfinished jobs. The worker still enforces
+headroom against the actual packet and the exact reusable-copy calculation.
+
+For manual inspection, run the helper with the original job UUID. It previews by
+default, and `--apply` restores the original files.
 
 If the preview's required free space exceeds the available space, the same command
 accepts `--apply --reclaim`. This uses both reader fences for bounded batches of
@@ -936,12 +949,24 @@ already completed it; do not run these as an unrequested restart/re-enable.
    in the authenticated Research page after source/data/health gates pass. The
    control does not install or start a service.
 6. Inspect one admitted turn with reviewed brokers, then deliberately enable the
-   research/job timers. Resume original jobs first. Verify collection remains
-   protected under actual load.
+   research, research-job, research-input and research-watch timers. Resume
+   original jobs first. Verify collection remains protected under actual load.
+
+`peritus-research-watch.timer` checks for progress independently of the planner
+and worker. It records expected provider and admission waits on the dashboard.
+Eligible work without progress and repeated recovery failures produce incidents.
+Fresh worker heartbeats and verified restoration batches count as progress.
+The watchdog never participates in research admission or starts another attempt.
+It records results locally in PostgreSQL and the system journal and runs with
+Unix sockets only. The authenticated dashboard shows the recorded incidents.
 
 The original-input worker has a two-hour service wall limit and 30-second SQL
 limit. An independent read session watches the actual advisory-lock owner and
-current admission; a busy catalog write cannot queue its heartbeat. Hardened
+current admission; a busy catalog write cannot queue its heartbeat. It retries
+one timed-out observation and requires the same backend to confirm the lease.
+The planner yields when a grounded proposal is eligible for serial admission.
+Research retention retries failures after 15 minutes, with up to three starts
+per hour. Hardened
 private/published parents inherit reviewed groups; do not remove service hardening
 to repair modes. Native integrity owns its separate audit/cache fence and eviction
 requires both fences in fixed nonblocking order.

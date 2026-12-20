@@ -269,6 +269,27 @@ async def test_missing_native_cache_waits_before_first_execution_attempt_and_res
 
 
 @pytest.mark.asyncio
+async def test_disk_pressure_mid_preparation_waits_without_an_attempt(job_settings,monkeypatch):
+    settings=job_settings;identity,_,_=await queued(settings)
+    required=jobs.shutil.disk_usage(settings.data_dir).free+2**30
+    def short_on_space(*args):
+        raise jobs.ResourceUnavailable('original_input_build_headroom_unavailable',required)
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs,'audit_input',short_on_space)
+        waiting=await jobs.work(settings,identity)
+        assert waiting['reason']=='original_input_build_headroom_unavailable'
+        assert waiting['required_free_bytes']==required and waiting['attempt']==0
+    stored=rows(settings)
+    assert stored['research_run_job'][0]['state']=='queued'
+    assert not stored['research_job_assignment'] and not stored['research_run']
+    assert (await jobs.work(settings,identity))==waiting
+    disk=jobs.shutil.disk_usage
+    monkeypatch.setattr(jobs.shutil,'disk_usage',lambda path: disk(path)._replace(free=required+2**30))
+    assert (await jobs.work(settings,identity))['state']=='completed'
+    assert rows(settings)['research_run_job'][0]['attempt']==1
+
+
+@pytest.mark.asyncio
 async def test_reviewed_cache_wait_recovery_binds_existing_catalog_before_db_registration(job_settings,monkeypatch,tmp_path):
     from peritus.research import admission
     from peritus.operations.integrity import auditor_hash
@@ -555,8 +576,9 @@ async def test_guard_connection_loss_during_original_input_audit_stops_thread_wi
     terminate_guard(settings)
     with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(task,3)
     stored=rows(settings)
-    assert exited.is_set() and stored['research_run_job'][0]['state']=='running'
-    assert stored['research_job_assignment'][0]['inputs'] is None and not stored['research_run'] and not stored['research_artifact']
+    assert exited.is_set() and stored['research_run_job'][0]['state']=='queued'
+    assert stored['research_run_job'][0]['attempt']==0 and not stored['research_job_assignment']
+    assert not stored['research_run'] and not stored['research_artifact']
     async with singleton(settings.database_dsn) as guard:assert guard is not None
 
 
@@ -583,7 +605,8 @@ async def test_actual_compute_child_is_killed_on_guard_backend_loss_before_publi
         await asyncio.gather(task,return_exceptions=True)
     stored=rows(settings)
     assert len(children)==(1 if phase=='packet' else 2) and all(child.returncode is not None for child in children)
-    assert stored['research_run_job'][0]['state']=='running'
+    assert stored['research_run_job'][0]['state']==('queued' if phase=='packet' else 'running')
+    assert stored['research_run_job'][0]['attempt']==(0 if phase=='packet' else 1)
     assert bool(stored['research_run'])==(phase=='replay')
     if phase=='replay':assert stored['research_run'][0]['state']=='running'
     assert not stored['research_job_result'] and not stored['research_artifact']
@@ -767,7 +790,8 @@ async def test_future_window_and_unhealthy_capture_do_not_consume_an_attempt(job
 async def test_unhealthy_capture_and_unfinished_assigned_job_take_priority_over_new_work(job_settings,monkeypatch):
     settings=job_settings;identity,_,_=await queued(settings)
     with psycopg.connect(settings.database_dsn) as conn:conn.execute("UPDATE service_status SET state='unavailable' WHERE name='snapshot_collector'")
-    with pytest.raises(RuntimeError,match='capture health'):await jobs.work(settings,identity)
+    wait=await jobs.work(settings,identity)
+    assert wait['state']=='waiting' and wait['reason']=='live_capture_unhealthy'
     assert rows(settings)['research_run_job'][0]['attempt']==0
     with psycopg.connect(settings.database_dsn) as conn:conn.execute("UPDATE service_status SET state='observing',updated_at=now() WHERE name='snapshot_collector'")
     async def failed(*args,**kwargs):raise RuntimeError('Synthetic interrupted original task')

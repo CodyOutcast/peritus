@@ -26,19 +26,27 @@ class Fence:
         self.owner_pid=connection.info.backend_pid
         self.scope_check=None;self.failure_code=None
 
+    async def probe(self,conn,timeout):
+        async with asyncio.timeout(timeout):
+            row=await (await conn.execute('''SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory'
+                AND pid=%s AND classid=%s::bigint::oid AND objid=%s::bigint::oid AND objsubid=%s AND granted) AS held''',
+                (self.owner_pid,self.namespace or 0,self.key if self.key>=0 else self.key+2**32,2 if self.namespace is not None else 1))).fetchone()
+            if not row['held']:raise FenceLost('Research singleton is no longer held')
+
     async def check(self,*,background=False):
         if self.lost:raise FenceLost('Research singleton connection lost')
         conn=self.observer if background else self.connection
         phase='lock_probe'
         try:
-            # The separate observer already has a five-second server deadline.
-            # Give its local reply that same bound during disk contention.
-            # Foreground ownership checks keep their existing short deadline.
-            async with asyncio.timeout(5 if background else 2):
-                row=await (await conn.execute('''SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory'
-                    AND pid=%s AND classid=%s::bigint::oid AND objid=%s::bigint::oid AND objsubid=%s AND granted) AS held''',
-                    (self.owner_pid,self.namespace or 0,self.key if self.key>=0 else self.key+2**32,2 if self.namespace is not None else 1))).fetchone()
-                if not row['held']:raise FenceLost('Research singleton is no longer held')
+            try:
+                await self.probe(conn,5 if background else 2)
+            except (TimeoutError,psycopg.errors.QueryCanceled):
+                # One slow observer reply under I/O pressure does not establish
+                # lock loss. A second probe must confirm the exact owner; every
+                # foreground mutation still requires its own immediate check.
+                if not background or conn.closed:
+                    raise
+                await self.probe(conn,3)
             if self.scope_check is not None:
                 phase='admission'
                 async with asyncio.timeout(10):await self.scope_check(conn)

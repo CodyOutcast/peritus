@@ -1,0 +1,29 @@
+[Unit]
+Description=Peritus verified input recovery for the scheduled development job
+After=postgresql@18-main.service network-online.target
+Requires=postgresql@18-main.service
+ConditionPathExists=/etc/peritus/research-jobs-approved
+ConditionPathExists=/etc/peritus/cos-ready
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/peritus/app
+Environment=PYTHONDONTWRITEBYTECODE=1 POLARS_MAX_THREADS=1
+ExecStart=/opt/peritus/app/.venv/bin/python -B /opt/peritus/app/deploy/hydrate-development.py --scheduled --apply --reclaim --workers 4
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=512M
+TasksMax=24
+TimeoutStartSec=20min
+TimeoutStopSec=20s
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/peritus/raw /var/lib/peritus/normalized
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true

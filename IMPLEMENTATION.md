@@ -1,5 +1,113 @@
 # Implementation status and verification
 
+## Local-only research watchdog, 20 December 2026 Shanghai
+
+Removed outbound delivery and its receiver configuration from the research
+watchdog. The service now uses a private network namespace with Unix sockets
+only. It continues to record progress and incidents in the local database and
+journal. At 13:07, capture had 60 of 60 settled minutes, research admission
+reported zero blockers, and the original backtest was preparing inputs. The
+maintenance retry yielded to that job. No production result had published yet.
+
+## Live recovery check, 20 December 2026 Shanghai
+
+Research resumed at 11:56 after the rolling collection gate cleared. Its
+grounded proposal was queued at 12:03, but only after repeated planner polls
+won the same lease the worker needed. The scheduler now yields while an
+admissible proposal awaits the serial worker. The existing graph and trial
+receipts were preserved.
+
+The queued backtest lost a read-only PostgreSQL ownership probe at 12:24
+during native input preparation. It kept attempt zero and the exact frozen
+catalog. The worker now streams catalog rows through the unchanged native
+freezer and can repeat one timed-out background ownership probe. A missing
+owner still cancels work immediately. Foreground writes retain the original
+ownership and readiness checks. Approval 256 and authenticated enablement
+257 preserve the original job through its reviewed recovery entry. The
+watchdog follows that job across the approved source change and requires a
+worker heartbeat from the current systemd invocation. Scheduled hydration can
+also recover an exact reviewed job after checking its source, configuration,
+auditor and original catalog before reclaiming or restoring files.
+
+The minute-capture query found no gaps after 10:54. The local dashboard and
+HTTPS proxy returned healthy responses on retry. Research retention hit its
+three-minute service deadline during checksum reads and now has a bounded
+automatic retry. At 12:42 the admission blocker list was empty, all 60 settled
+capture minutes were present, the native audit was ready, and the watchdog
+confirmed the current worker. The original packet grew from 49,893,280 to
+112,643,721 bytes between 12:40:51 and 12:42:49. Attempt zero was retained during
+preparation, and a production backtest report had yet to publish. The updated
+paths passed the 71-check broad suite and focused regressions for supervision,
+admission priority, packet recovery and the watchdog. Off-host watchdog delivery
+was unconfigured at that check. The verified backup and rollback bytes are under
+`/opt/peritus/recovery/research-final-check-20261220/`.
+
+## Preventive disk reserve and research watchdog, 20 December 2026 Shanghai
+
+The recovery timer now budgets ahead of the selected development job or active
+planner. The estimate uses the latest verified compressed development packet,
+the existing minimum estimate and three-copy budget. Reclamation protects
+the live program, unfinished job windows and the upcoming audited scope.
+During the first live turn the timer reclaimed 5,419,520,489 bytes across
+19,000 verified cache entries. Free space reached 19.39 GB and the collector
+continued observing. The database showed zero unverified evictions and zero
+evictions overlapping an active program.
+
+The separate `peritus-research-watch.timer` observes checkpoint advancement,
+eligible job progress, recovery batches and distinct service failures. Existing
+provider deadlines and admission blockers are reported as waits. The new
+database function exposes bounded progress metadata to the monitor. The
+watchdog recorded the current collection hold without raising an incident.
+The optional off-host heartbeat contract passed fixture checks. No receiver
+was configured during rollout.
+
+Ten targeted checks passed. The rollout kept revision 254 and its existing
+checkpoint live while applying additive migration 140 and installing the two
+operational changes. The verified backup and exact before/after file bytes are
+retained in `/opt/peritus/recovery/research-watch-20261220/`.
+
+## Research scheduling and input recovery, 20 December 2026 Shanghai
+
+The planner and worker were still polling. Three development jobs had reached
+their two-attempt limits during input preparation without producing a bound run.
+The previous successful packet was 2.24 GB, while the host had roughly 1 GB free
+above the protected collection floor. The final failed job did not change the
+planner's substantive frontier, so it kept reporting unchanged work.
+
+The serial worker now verifies its original packet before claiming an execution
+attempt. It retains a disk estimate across turns and raises the estimate if a
+partially built packet outgrows it. The scheduled input recovery service restores
+registered archives and reclaims eligible aged cache for the exact selected job.
+Sealed results can wait for publication space without repeating the backtest.
+Migration 139 gives terminal scheduled development failures a durable frontier
+identity, so the next planning turn can consider a distinct experiment. The
+original retry limits, frozen periods and provider/spending controls still apply.
+
+The installed source was approved at revision 253 and enabled at revision 254.
+The collector stayed active through the rollout, all previous migration hashes
+matched, and the native auditor identity matched. The 20 December verified dump,
+exact pre-update files, installed candidate hashes, and approval and enablement
+receipts are in `/opt/peritus/recovery/research-scheduler-20261220/`.
+
+The first live planner turn opened a fresh task and recorded decisions. Free
+disk then crossed the existing collection floor before the worker had an
+original job to prepare. The input service's low-space path reclaimed
+2,265,725,398 bytes of verified aged cache while protecting the active program
+and unfinished work. Capture resumed at 10:54 Shanghai. The 10:52 and 10:53
+observations remain missing and the planner is checkpointed behind the existing
+rolling 60-minute collection health gate. The earliest sample that excludes
+both misses is 11:55 Shanghai. No complete post-repair production backtest had
+published during verification.
+
+The broader regression run passed 142 checks and identified two cases that
+needed adjustment. The unhealthy collector now returns an explicit wait in
+the fixture. The workspace keeps the original publication disk threshold so
+small, verified reusable packets retain their prior behavior. Both cases and
+three targeted recovery checks passed the rerun. The live source retains the
+additional publication allowance while the original planner checkpoint is
+active. Live eviction checks found zero unverified or active-program files
+removed.
+
 ## Research stall recovery, 19 December 2026 Shanghai
 
 The 12 December planner used all eight decisions. Two proposals used the same

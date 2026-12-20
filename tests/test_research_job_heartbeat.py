@@ -25,6 +25,28 @@ async def test_delayed_observer_must_still_confirm_the_original_fence():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('held',[True,False])
+async def test_one_observer_timeout_needs_a_positive_retry(monkeypatch,held):
+    owner=SimpleNamespace(info=SimpleNamespace(backend_pid=123))
+    observer=SimpleNamespace(closed=False)
+    fence=Fence(owner,observer=observer)
+    calls=[]
+
+    async def probe(conn,timeout):
+        calls.append((conn,timeout))
+        if len(calls)==1:raise TimeoutError
+        if not held:raise FenceLost('Original lease is absent')
+
+    monkeypatch.setattr(fence,'probe',probe)
+    if held:
+        await fence.check(background=True)
+    else:
+        with pytest.raises(FenceLost):await fence.check(background=True)
+    assert fence.lost is (not held)
+    assert calls==[(observer,5),(observer,3)]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('queued_job',[False,True])
 async def test_live_job_heartbeat_is_bound_to_original_job_after_health_checks(monkeypatch,queued_job):
     identity=uuid.uuid4();events=[];probes=[];calls=0

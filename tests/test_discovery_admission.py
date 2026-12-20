@@ -37,10 +37,15 @@ async def test_missing_enablement_data_or_source_cannot_admit_or_spend_a_trial(s
 
 @pytest.mark.asyncio
 async def test_grounded_admission_uses_source_owned_identity_and_one_shared_reservation(settings):
+    import importlib.util
+    module_spec=importlib.util.spec_from_file_location('worker_priority',Path('deploy/research-worker-priority.py'))
+    priority=importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(priority)
     settings=await admitted(settings)
     async with make_pool(settings.database_dsn) as pool:
         note,retrieval=await original_card(pool,settings)
         proposal=await tools.call(pool,settings,uuid.uuid4(),request(note,retrieval))
+    assert await asyncio.to_thread(priority.pending,settings)
     async with singleton(settings.database_dsn) as guard:
         result=await admission.one(guard,settings)
         assert result['state']=='queued',result
@@ -57,6 +62,98 @@ async def test_grounded_admission_uses_source_owned_identity_and_one_shared_rese
         value=conn.execute("SELECT result->'data' AS value FROM research_tool_call WHERE action='admit_experiment'").fetchone()['value']
         assert conn.execute('SELECT research_experiment_admission_valid(%s::jsonb) AS valid',
             (Jsonb(value),)).fetchone()['valid']
+    assert not await asyncio.to_thread(priority.pending,settings)
+
+
+@pytest.mark.asyncio
+async def test_only_exhausted_scheduled_job_changes_the_planning_frontier(settings):
+    settings=await admitted(settings)
+    async with make_pool(settings.database_dsn) as pool:
+        note,retrieval=await original_card(pool,settings)
+        await tools.call(pool,settings,uuid.uuid4(),request(note,retrieval))
+    async with singleton(settings.database_dsn) as guard:
+        job=await admission.one(guard,settings)
+        identity=job['job_id']
+        conn=guard.connection
+
+        async def revision():
+            return (await (await conn.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision']
+
+        before=await revision()
+        for attempt in (1,2):
+            await conn.execute("UPDATE research_run_job SET state='running',attempt=%s,error_code=NULL WHERE id=%s",
+                (attempt,identity))
+            assert await revision()==before
+            await conn.execute("UPDATE research_run_job SET state='technical_failure',error_code='WorkerFailure' WHERE id=%s",
+                (identity,))
+            assert (await revision()==before)==(attempt==1)
+        assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==1
+
+
+@pytest.mark.asyncio
+async def test_scheduled_recovery_targets_only_the_current_admitted_job(settings):
+    import importlib.util
+    import json
+    import sys
+    from peritus.operations.integrity import auditor_hash
+    from peritus.research.job_fence import LOCK, CAPTURE_CACHE_LOCK, RETRYABLE
+    from peritus.operations.records import status
+
+    settings=await admitted(settings)
+    async with make_pool(settings.database_dsn) as pool:
+        note,retrieval=await original_card(pool,settings)
+        await tools.call(pool,settings,uuid.uuid4(),request(note,retrieval))
+        async with singleton(settings.database_dsn) as guard:
+            job=await admission.one(guard,settings)
+        wait={'job_id':job['job_id'],'reason':'original_input_build_headroom_unavailable',
+              'required_free_bytes':18*2**30}
+        await status(pool,'research_job','waiting','Fixture capacity wait.',wait)
+
+    module_spec=importlib.util.spec_from_file_location('development_hydration',Path('deploy/hydrate-development.py'))
+    hydration=importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(hydration)
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.info.dbname=='peritus_test'
+    script=hydration.DB_HELPER.replace('dbname=peritus user=postgres host=/var/run/postgresql',settings.database_dsn)
+    project=settings.config_file.parent.parent
+    args=[sys.executable,'-c',script,'scheduled',str(LOCK),str(CAPTURE_CACHE_LOCK),json.dumps(RETRYABLE),
+          graph_spec.identity(project),auditor_hash(project)]
+    result=subprocess.run(args,input='',capture_output=True,text=True,check=True,timeout=15)
+    lock,planned=map(json.loads,result.stdout.splitlines())
+    assert lock['acquired'] and planned['id']==job['job_id']
+    assert planned['required_free_bytes']==wait['required_free_bytes']
+    async with make_pool(settings.database_dsn) as pool:
+        await status(pool,'research_job','waiting','Fixture collection capacity wait.',
+            {'job_id':job['job_id'],'reason':'local_disk_below_collection_floor'})
+    # Headroom is above the emergency threshold, but insufficient for a new packet.
+    space=[str(n) for n in (13*2**30,10*2**30,768*2**20,2*2**30)]
+    result=subprocess.run(args+space,input='',capture_output=True,text=True,check=True,timeout=15)
+    lock,planned=map(json.loads,result.stdout.splitlines())
+    assert lock['acquired'] and planned['pressure']
+    assert planned['required_free_bytes']==16*2**30+768*2**20
+    with psycopg.connect(settings.database_dsn) as conn:
+        begins,ends=conn.execute('SELECT begins_at,ends_at FROM research_run_job WHERE id=%s',(job['job_id'],)).fetchone()
+    assert any(datetime.fromisoformat(item['begins_at'])<=begins
+        and datetime.fromisoformat(item['ends_at'])>=ends for item in planned['windows'])
+    new_source='f'*64
+    with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
+        old=conn.execute('SELECT engineering_hash,source_hash,config_hash FROM research_run_job WHERE id=%s',
+            (job['job_id'],)).fetchone()
+        conn.execute('UPDATE control SET research_engineering_hash=%s WHERE singleton',(new_source,))
+    async with make_pool(settings.database_dsn) as pool:
+        await status(pool,'research_job','waiting','Fixture capacity wait after reviewed source recovery.',wait)
+    recovery={'job_id':job['job_id'],'auditor_hash':args[-1],'catalog_hash':'a'*64}|old
+    recovered_args=args[:-2]+[new_source,args[-1]]+space
+    result=subprocess.run(recovered_args+[json.dumps([recovery])],input='',capture_output=True,text=True,check=True,timeout=15)
+    lock,planned=map(json.loads,result.stdout.splitlines())
+    assert lock['acquired'] and planned['id']==job['job_id'] and planned['reviewed_catalog_hash']==recovery['catalog_hash']
+    recovery['source_hash']='e'*64
+    result=subprocess.run(recovered_args+[json.dumps([recovery])],input='',capture_output=True,text=True,check=True,timeout=15)
+    assert list(map(json.loads,result.stdout.splitlines()))==[{'acquired':True},None]
+    with psycopg.connect(settings.database_dsn) as conn:
+        conn.execute('UPDATE control SET research_running=false WHERE singleton')
+    result=subprocess.run(args+space,input='',capture_output=True,text=True,check=True,timeout=15)
+    assert list(map(json.loads,result.stdout.splitlines()))==[{'acquired':True},None]
 
 
 @pytest.mark.asyncio

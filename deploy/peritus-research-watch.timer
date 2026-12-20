@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Peritus research progress independently of the worker
+
+[Timer]
+OnBootSec=150
+OnUnitInactiveSec=60
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

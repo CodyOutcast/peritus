@@ -54,6 +54,15 @@
       "catalog_hash": "25a13902c93e025507299b2a9efeaf6499cda489a43215b582fd1d196673b984",
       "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
       "reason": "Reviewed resource-only orchestration recovery after two original failed pilot jobs. Exact previously assigned catalog, native data scope, original source and strategy configuration retained; no new trial, attempt reset, gate relaxation, or native auditor change."
+    },
+    {
+      "job_id": "cd00a2f3-82c4-5760-a0a7-946dc93fea2d",
+      "engineering_hash": "7a1fa2b54f7ddf43200f4a3b7e8a8fb1404dc00e8ed3801a3fc8d4cf0f50aa15",
+      "source_hash": "e3cc4c340366bcf53f57f35d7caf29307e3c7862c01e82589608cbc7358fe454",
+      "config_hash": "76c5becbf4d60e686a96ea47a0c0ee8bb1b0452a6738cadff272e82fa03ac5d4",
+      "catalog_hash": "ffdb64a88368e60d624457f6cede42f1494af45206aafcb8498a0f62fca71686",
+      "auditor_hash": "cbdf5e05f19b9a3a15b049579b7580865e1725df6e6f6b364229bbc780a4e50a",
+      "reason": "Reviewed input preparation recovery from a supervision probe timeout. Continue the exact original on-disk catalog, frozen strategy and native auditor with the original queued attempt count. Stream catalog records through the unchanged native freezer."
     }
   ]
 }

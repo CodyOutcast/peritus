@@ -57,6 +57,7 @@ def test_stale_data_cannot_supply_a_forecast_or_accepted_day_count():
 @pytest.mark.parametrize('reason,phrase',[
     ('original_input_cache_unavailable','restored from verified storage'),
     ('original_input_copy_headroom_unavailable','local disk space'),
+    ('original_input_build_headroom_unavailable','local disk space'),
 ])
 def test_queued_input_wait_explains_actual_blocker_without_promising_a_date(reason,phrase):
     value=progress(dict(development_data_ready=True,stale=False),dict(enabled=True,blockers=[]),{},

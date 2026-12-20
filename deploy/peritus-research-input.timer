@@ -1,0 +1,10 @@
+[Unit]
+Description=Recover verified inputs for admitted Peritus development jobs
+
+[Timer]
+OnBootSec=105
+OnUnitInactiveSec=120
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target
