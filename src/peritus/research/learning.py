@@ -40,7 +40,7 @@ def diagnostics(value):
     metrics stay unknown; reference books never supply the candidate's result.
     """
     books={}
-    for role,book in sorted((value.get('books') or {}).items())[:4]:
+    for role,book in sorted((value.get('books') or {}).items()):
         metrics=book.get('metrics') or {};stats=metrics.get('trade_statistics') or {}
         pnl=finite(metrics.get('modeled_net_pnl_account'));sqn=finite(stats.get('sqn'))
         fraction=metrics.get('maximum_drawdown_fraction') or {}
@@ -86,20 +86,31 @@ def lesson(value):
         result['edge_evidence']={'support':edge['screen_supports_portfolio_study'],
             'reason':reason,'formed_decisions':edge.get('formed_decisions'),'abstained_decisions':edge['abstained_decisions'],'opportunity_policy':value.get('opportunity_policy'),
             'roles':{name:{k:metrics.get(k) for k in ('complete_net_return','observed_net_return','observed_gross_reference_return','explicit_cost_over_entry_notional',
-                'net_per_reserved_lamport','net_lamports_per_formed_decision','zero_recovery_stress_pnl_lamports','observed_utc_days','distinct_observed_mints')}|{
+                'net_per_reserved_lamport','net_lamports_per_formed_decision','zero_recovery_stress_pnl_lamports','observed_utc_days','positive_observed_days','distinct_observed_mints')}|{
                     'counts':{k:metrics.get('counts',{}).get(k,0) for k in ('observed','entry_unavailable','exit_unavailable','right_censored','selected_opportunities','modeled_cost_lamports')}}
                 for name,metrics in edge['roles'].items()}}
     return result
 
 
+# Both the agenda and the exact slot inventory use the same definition.
+MEASURED_SCREEN="""d.value#>>'{edge_diagnostic,original_coverage_complete}'='true'
+                  AND d.value#>>'{edge_diagnostic,roles,candidate,complete_net_return}' IS NOT NULL
+                  AND d.value#>>'{edge_diagnostic,roles,simple_momentum,complete_net_return}' IS NOT NULL
+                  AND d.value#>>'{edge_diagnostic,roles,uniform_top_n,complete_net_return}' IS NOT NULL"""
+
+
 async def counted_coverage(conn,program_id):
-    """Durable configuration coverage, not returns or a new allowance."""
-    rows=await (await conn.execute('''SELECT v.config->>'feature' AS feature,count(*) AS total,
+    """Count every debit. Separately count distinct, fully measured screen questions."""
+    rows=await (await conn.execute(f'''SELECT v.config->>'feature' AS feature,count(*) AS total,
         count(*) FILTER(WHERE b.program_id::text=%s) AS program,
-        count(*) FILTER(WHERE v.config->>'kind'='factor_screen') AS screens
+        count(*) FILTER(WHERE v.config->>'kind'='factor_screen') AS screens,
+        count(DISTINCT (v.config->'horizon_minutes',v.config->'opportunity_policy',v.config->'components'))
+            FILTER(WHERE EXISTS (SELECT FROM research_run r JOIN research_learning_digest d ON d.run_id=r.id
+                WHERE r.variant_id=v.id AND r.batch_id=b.id AND r.kind='factor_screen' AND r.state='completed'
+                  AND {MEASURED_SCREEN})) AS measured
         FROM strategy_trial t JOIN strategy_variant v ON v.id=t.variant_id
         JOIN research_batch b ON b.id=t.batch_id GROUP BY 1''',(program_id,))).fetchall()
-    return {r['feature']:(r['total'],r['program'],r['screens']) for r in rows if r['feature'] in QUESTIONS}
+    return {r['feature']:(r['total'],r['program'],r['screens'],r['measured']) for r in rows if r['feature'] in QUESTIONS}
 
 
 def mechanism_group(feature):
@@ -128,12 +139,12 @@ def agenda(health,allowance,digests,primitives,coverage=None):
             group=mechanism_group(feature);old=groups.get(group,(0,0,0))
             groups[group]=tuple(a+b for a,b in zip(old,coverage.get(feature,(0,0,0))))
         def priority(track):
-            feature=track['feature'];total,program,screens=coverage.get(feature,(0,0,0))
+            feature=track['feature'];total,program,screens,*measured=coverage.get(feature,(0,0,0))
             group_total,group_program,_=groups[mechanism_group(feature)]
             # Only a preference between otherwise feasible measures. Every
             # historical count, including exhausted attempts, remains counted.
             return (track['state']!='question_available',track['minimum_counted_configurations']>1,
-                feature=='rank_blend',group_program,group_total,program,total,screens)
+                feature=='rank_blend',group_program,group_total,program,measured[0] if measured else 0,total,screens)
         tracks.sort(key=priority)
     recorded=[]
     for digest in digests[:3]:
@@ -165,8 +176,10 @@ def agenda(health,allowance,digests,primitives,coverage=None):
         'stop_when':'No faithful affordable unanswered test exists; waiting is successful and creates no paid cycle.',
         'scope':'planning_only_no_trial_or_data_authority'}
     if coverage is not None:
-        value['breadth_coverage']={'columns':['feature','all_counted','current_program_counted','screen_counted'],
-            'rows':[[t['feature'],*coverage.get(t['feature'],(0,0,0))] for t in tracks],
+        columns=['feature','all_counted','current_program_counted','screen_counted']
+        if any(len(row)==4 for row in coverage.values()):columns.append('complete_screen_questions')
+        value['breadth_coverage']={'columns':columns,
+            'rows':[[t['feature'],*coverage.get(t['feature'],(0,)*(len(columns)-1))] for t in tracks],
             'rule':'Question order prefers less-covered causal measurement groups and configurations, never expected return or extra allowance.'}
     return value|{'plan_hash':hashlib.sha256(canonical(value)).hexdigest()}
 
@@ -295,25 +308,28 @@ def experiment_plan(body,spec,request,counted,lessons):
         'amendments':'Create a new receipt; preserve original draft, tested scope and verdict.'}
 
 
-async def preflight(conn,health,calculation,counted):
+async def preflight(conn,health,calculation,counted,policy_hash):
     """Exact reuse precedes capacity checks. Never fit or preview a new signal."""
     from peritus.research.admission import development_window
     if not health.get('data',{}).get('development_begins_at'):return None
     latest=await (await conn.execute('SELECT starts_at,development_end FROM research_round ORDER BY starts_at DESC LIMIT 1')).fetchone()
     try:window=development_window(health,latest)
     except (ValueError,KeyError,TypeError):return None
+    from peritus.research.calendar import development_batches
+    from peritus.research.job_fence import RETRYABLE
+    batches=await development_batches(conn,window,health,policy_hash)
     existing=await (await conn.execute('''SELECT d.value FROM research_learning_digest d
-        JOIN research_run r ON r.id=d.run_id JOIN research_batch b ON b.id=r.batch_id
-        WHERE b.starts_at=%s AND b.development_end=%s AND d.value->>'calculation_hash'=%s
-        ORDER BY r.finished_at DESC,r.id LIMIT 1''',(window['begins_at'],window['ends_at'],calculation))).fetchone()
+        JOIN research_run r ON r.id=d.run_id
+        WHERE r.batch_id=ANY(%s) AND d.value->>'calculation_hash'=%s
+        ORDER BY r.finished_at DESC,r.id LIMIT 1''',(batches,calculation))).fetchone()
     if existing:
         return {'state':'evidence_reused','existing_evidence':lesson(existing['value']),
             'reason':'same_calculation_and_development_scope','compute_admitted':False,'trials_reserved':0}
     failed=await (await conn.execute('''SELECT j.id,j.attempt,j.error_code FROM research_run_job j
-        JOIN strategy_variant v ON v.id=j.variant_id JOIN research_batch b ON b.id=j.batch_id
-        WHERE b.starts_at=%s AND b.development_end=%s AND research_calculation_hash_v1(v.config)=%s
-          AND j.state='technical_failure' AND j.attempt>=2 ORDER BY j.created_at DESC LIMIT 1''',
-        (window['begins_at'],window['ends_at'],calculation))).fetchone()
+        JOIN strategy_variant v ON v.id=j.variant_id
+        WHERE j.batch_id=ANY(%s) AND j.period='development' AND research_calculation_hash_v1(v.config)=%s
+          AND j.state='technical_failure' AND (j.attempt>=2 OR j.error_code<>ALL(%s)) ORDER BY j.created_at DESC LIMIT 1''',
+        (batches,calculation,list(RETRYABLE)))).fetchone()
     if failed:return {'state':'blocked_evidence','blockers':['original_technical_attempts_exhausted'],
         'original_job_id':str(failed['id']),'technical_failure_is_not_alpha_rejection':True}
     allowance=(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value']

@@ -131,6 +131,18 @@ async def test_v2_seals_latest_split_and_protects_every_future_day(settings):
             b=await registry.create_batch(c,idea,p['development_begins_at'].date(),load_policy(),
                 program_id=p['id'],development_windows=p['policy']['development_windows'])
             assert b['development_windows']==p['policy']['development_windows']
+            from peritus.research.calendar import development_batches
+            chosen=dates(b['starts_at'],b['development_end'])
+            chosen.remove((END-timedelta(days=17)).date().isoformat())
+            window={'begins_at':b['starts_at'],'ends_at':b['development_end']}
+            health={'data':{'development_begins_at':b['starts_at'].isoformat(),
+                'development_dates':chosen,'program_id':str(p['id'])}}
+            assert await development_batches(c,window,health,b['policy_hash'])==[b['id']]
+            assert not await development_batches(c,window,health,'a'*64)
+            # Same outer dates and length, different interior day.
+            chosen[4]=(END-timedelta(days=17)).date().isoformat()
+            chosen.sort()
+            assert not await development_batches(c,window,health,b['policy_hash'])
             assert (await (await c.execute("SELECT research_evidence_windows(%s,'development') AS v",(b['id'],))).fetchone())['v']==p['policy']['development_windows']
             # Mutation of the protocol and malformed direct inserts are rejected.
             with pytest.raises(psycopg.errors.RaiseException,match='seven|source|OOS'):
@@ -195,8 +207,8 @@ def test_v4_evaluator_reads_exact_selected_minutes_and_restarts_warmup():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('segmented_development',[False,True])
-async def test_entire_v2_handoff_uses_exact_seven_days_and_publishes_once(settings,client,monkeypatch,segmented_development):
+@pytest.mark.parametrize('segmented_development,roll',[(False,False),(True,False),(False,True)])
+async def test_entire_v2_handoff_uses_exact_seven_days_and_publishes_once(settings,client,monkeypatch,segmented_development,roll):
     import importlib
     import test_batch_selection
     from test_batch_selection import synthetic_study,synthetic_loader,config
@@ -222,9 +234,19 @@ async def test_entire_v2_handoff_uses_exact_seven_days_and_publishes_once(settin
     source,auditor,data=full_health(settings.database_dsn)
     data['days'][-3]['archive_verified']=False
     if segmented_development:data['days'][-17]['archive_verified']=False
+    if roll:
+        # Early estimate includes the latest day. A delayed archive fills
+        # the seventh slot before that day is ready, so it was never tested.
+        for n in (1,4):data['days'][-n]['archive_verified']=False
     with psycopg.connect(settings.database_dsn) as c:c.execute("UPDATE service_status SET details=%s WHERE name='collection_integrity'",(Jsonb(data),))
     async with make_pool(settings.database_dsn) as pool:
-        async with pool.connection() as c:p=await program.ensure(c,settings,source,auditor)
+        async with pool.connection() as c:
+            if roll:await finalists.disclose(c,END-timedelta(days=28),END-timedelta(days=9))
+            p=await program.ensure(c,settings,source,auditor)
+            if roll:
+                assert p['validation_ends_at']>END
+                assert (await (await c.execute("SELECT research_program_status() AS v")).fetchone())['v']['validation_days_ready']==6
+                data['days'][-4]['archive_verified']=True
         async with pool.connection() as c:
             await publish_projection(c,p,data)
             b,v,r=await synthetic_study(c,settings,config(),start=p['development_begins_at'].date(),program_id=p['id'])
@@ -238,7 +260,7 @@ async def test_entire_v2_handoff_uses_exact_seven_days_and_publishes_once(settin
         async with pool.connection() as c:
             row,spec=await load_commitment(c,identity,'validation')
             assert spec.version=='chronological_execution_v4' and spec.actual_development_end==p['development_ends_at']
-            assert len(spec.validation_windows)==2 and spec.ends_at==END
+            assert len(spec.validation_windows)==2 and spec.ends_at==END-timedelta(days=int(roll))
             original=(await (await c.execute('SELECT * FROM research_program_oos_selection')).fetchone())
             assert len(original['dates'])==7
             with pytest.raises(psycopg.errors.RaiseException,match='permanent|immutable'):
@@ -246,8 +268,9 @@ async def test_entire_v2_handoff_uses_exact_seven_days_and_publishes_once(settin
     result=await program_runtime.advance(settings)
     assert result['outcome']=='insufficient_evidence'
     def forbidden(*args,**kwargs):raise AssertionError('Released OOS cannot be recalculated')
-    monkeypatch.setattr(coordinator,'assigned_catalog',forbidden)
-    assert (await coordinator.evaluate(settings,identity,'validation',scheduled=True))['deduplicated']
+    with monkeypatch.context() as checker:
+        checker.setattr(coordinator,'assigned_catalog',forbidden)
+        assert (await coordinator.evaluate(settings,identity,'validation',scheduled=True))['deduplicated']
     retired=await program_runtime.advance(settings)
     assert retired['reason']=='validation_not_passed'
     async with make_pool(settings.database_dsn) as pool:
@@ -258,9 +281,47 @@ async def test_entire_v2_handoff_uses_exact_seven_days_and_publishes_once(settin
             assert (await (await c.execute('SELECT count(*) AS n FROM llm_request')).fetchone())['n']==0
             checks=Path('deploy/restore-check.sh').read_text().split("<<'SQL'\n",1)[1].split('\nSQL\n',1)[0]
             await c.execute(checks)
+    if not roll:return
+    from peritus.research import admission
+    from peritus.research.job_fence import singleton
+    async with singleton(settings.database_dsn) as guard:
+        assert (await admission.one(guard,settings))['reason']=='awaiting_next_development_window'
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as c:
+            # A repeated timer tick must not reopen the same closed test.
+            assert await program.ensure(c,settings,source,auditor) is None
+            data['days'][-1]['archive_verified']=True
+            await c.execute("UPDATE service_status SET details=%s WHERE name='collection_integrity'",(Jsonb(data),))
+            successor=await program.ensure(c,settings,source,auditor)
+            assert successor and successor['id']!=p['id']
+        # Like the scheduler, commit the program before starting a study.
+        async with pool.connection() as c:
+            await publish_projection(c,successor,data)
+            status=(await (await c.execute('SELECT research_program_status() AS v')).fetchone())['v']
+            repeated=original['dates'][1:]
+            assert status['previously_tested_dates']==repeated and len(repeated)==6
+            from peritus.web.research_progress import describe_program
+            assert 'do not provide independent evidence' in describe_program(status)['selection_explanation']
+            assert status['validation_dates_ready']==repeated+[(END-timedelta(days=1)).date().isoformat()]
+            assert not set(status['development_dates']).intersection(status['validation_dates_ready'])
+            assert not status['validation_commitment_id'] and not status['validation_outcome']
+            with pytest.raises(psycopg.errors.RaiseException,match='protected|OOS'):
+                async with c.transaction():await finalists.disclose(c,successor['validation_begins_at'],END)
+            await synthetic_study(c,settings,config(horizon_minutes=20),
+                start=successor['development_begins_at'].date(),program_id=successor['id'])
+    assert (await program_runtime.advance(settings))['state']=='historical_oos_days_sealed'
+    next_frozen=await program_runtime.advance(settings)
+    assert next_frozen['state']=='historical_candidate_frozen' and next_frozen['id']!=frozen['id']
+    assert (await program_runtime.advance(settings))['outcome']=='insufficient_evidence'
+    with psycopg.connect(settings.database_dsn) as c:
+        assert c.execute('SELECT count(*) FROM evaluation_release').fetchone()==(2,)
+        assert c.execute('SELECT count(*) FROM research_round_trial').fetchone()==(10,)
+        assert c.execute('SELECT dates FROM research_program_oos_selection WHERE program_id=%s',(p['id'],)).fetchone()==(original['dates'],)
+        assert c.execute('SELECT count(*) FROM llm_request').fetchone()==(0,)
+        c.execute(checks)
 
 
-def test_dashboard_explains_total_eligible_vs_unused_and_conditional_timing():
+def test_dashboard_explains_eligible_days_overlap_and_conditional_timing():
     from peritus.web.research_progress import describe_program
     value=dict(version='historical_oos_program_v2',state='validation_data_collecting',validation_ends_at=END.isoformat(),
         quality_eligible_days_total=26,validation_days_ready=4,validation_end_is_estimate=True,
@@ -268,7 +329,7 @@ def test_dashboard_explains_total_eligible_vs_unused_and_conditional_timing():
         excluded_validation_dates={'2026-11-23':['discovery_loss_exceeds_one_percent']})
     result=describe_program(value)
     assert '26 quality-eligible' in result['selection_explanation'] and '4 of 7' in result['selection_explanation']
-    assert 'already used' in result['selection_explanation'] and 'Conditional estimate' in result['validation_timing_explanation']
+    assert 'already used for development' in result['selection_explanation'] and 'Conditional estimate' in result['validation_timing_explanation']
     assert '14 minutes 24 seconds' in result['excluded_validation_dates_display']['2026-11-23'][0]
 
 
@@ -299,3 +360,24 @@ def test_unresolved_stress_inventory_publishes_insufficiency_without_crossing_ga
     result=study_evaluate(raw,source,lambda _:None,eligible_days=True)
     assert 'unresolved_evidence_boundary' in result['insufficient_reasons']
     assert result['cases']['baseline']['books']['candidate']['summary']['counts']['unresolved_evidence_boundary']==1
+
+
+@pytest.mark.asyncio
+async def test_program_experiment_cap_counts_the_union_under_one_root(settings):
+    from test_sol_policy import spec
+    source,auditor,data=full_health(settings.database_dsn)
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            p=await program.ensure(conn,settings,source,auditor)
+            await publish_projection(conn,p,data)
+            trials=[await registry.prepare(conn,settings,spec().model_copy(update={'lookback_minutes':30+n}))
+                for n in range(12)]
+            first=await registry.reserve_experiment(conn,p['id'],trials[:6])
+            assert first['counted_configurations']==6
+            assert await registry.reserve_experiment(conn,p['id'],trials[:6])==first
+            assert (await registry.reserve_experiment(conn,p['id'],[trials[0],*trials[6:10]]))['counted_configurations']==10
+            with pytest.raises(psycopg.errors.RaiseException,match='Complete experiment configuration allowance exhausted'):
+                async with conn.transaction():
+                    await registry.reserve_experiment(conn,p['id'],[trials[0],trials[10]])
+            assert (await registry.reserve_experiment(conn,p['id'],trials[10:]))['counted_configurations']==2
+            assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==12

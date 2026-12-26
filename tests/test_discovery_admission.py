@@ -36,6 +36,34 @@ async def test_missing_enablement_data_or_source_cannot_admit_or_spend_a_trial(s
 
 
 @pytest.mark.asyncio
+async def test_sealed_program_admits_counted_edge_screen_once(settings):
+    from peritus.research import program
+    from test_eligible_day_program import publish_projection
+    from test_historical_program import full_health
+
+    settings=local_settings(settings)
+    source,auditor,data=full_health(settings.database_dsn)
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            sealed=await program.ensure(conn,settings,source,auditor)
+            await publish_projection(conn,sealed,data)
+            await conn.execute('UPDATE control SET research_running=true')
+        note,retrieval=await original_card(pool,settings)
+        proposal=await tools.call(pool,settings,uuid.uuid4(),request(note,retrieval,analysis='edge_screen'))
+    async with singleton(settings.database_dsn) as guard:
+        result=await admission.one(guard,settings)
+        assert result['state']=='queued',result
+        assert result['proposal_id']==proposal['data']['proposal_id']
+        assert (await admission.one(guard,settings))['reason']=='original_job_first'
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute('''SELECT count(*) FROM research_run_job j
+            JOIN research_program_experiment_trial m USING (batch_id,variant_id)
+            WHERE m.program_id=%s AND m.root_variant_id=j.variant_id AND j.attempt=0''',
+            (sealed['id'],)).fetchone()==(1,)
+        assert conn.execute('SELECT count(*) FROM strategy_trial').fetchone()==(1,)
+
+
+@pytest.mark.asyncio
 async def test_grounded_admission_uses_source_owned_identity_and_one_shared_reservation(settings):
     import importlib.util
     module_spec=importlib.util.spec_from_file_location('worker_priority',Path('deploy/research-worker-priority.py'))
@@ -586,3 +614,35 @@ async def test_reviewed_orchestration_recovery_uses_original_job_packet_and_last
         assert c.execute('SELECT * FROM research_job_assignment').fetchone()==assignment
         assert c.execute('SELECT count(*) AS n FROM strategy_trial').fetchone()['n']==trial_count
         assert c.execute('SELECT count(*) AS n FROM research_run_job').fetchone()['n']==1
+
+
+@pytest.mark.asyncio
+async def test_active_planner_alone_does_not_request_eviction_for_a_speculative_packet(settings):
+    import importlib.util
+    import json
+    import sys
+    from peritus.operations.integrity import auditor_hash
+    from peritus.research import graph
+    from peritus.research.job_fence import LOCK,CAPTURE_CACHE_LOCK,RETRYABLE
+    from test_research_graph import ModelStub,ToolStub
+    settings=await admitted(settings)
+    async with make_pool(settings.database_dsn) as pool:
+        result=await graph.step(settings,tools=ToolStub(pool,settings),inference=ModelStub([
+            {'action':'search_catalog','query':'labeled capacity fixture'}]))
+        assert result['state']=='active'
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.info.dbname=='peritus_test'
+        assert conn.execute('SELECT count(*) FROM research_run_job').fetchone()==(0,)
+    spec=importlib.util.spec_from_file_location('hydration',Path('deploy/hydrate-development.py'))
+    hydration=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hydration)
+    script=hydration.DB_HELPER.replace('dbname=peritus user=postgres host=/var/run/postgresql',settings.database_dsn)
+    project=settings.config_file.parent.parent
+    for free in (13*2**30,10*2**30+1024):
+        args=[sys.executable,'-c',script,'scheduled',str(LOCK),str(CAPTURE_CACHE_LOCK),json.dumps(RETRYABLE),
+            graph_spec.identity(project),auditor_hash(project),str(free),str(10*2**30),str(768*2**20),str(2*2**30)]
+        response=subprocess.run(args,input='',capture_output=True,text=True,check=True,timeout=15)
+        lock,plan=map(json.loads,response.stdout.splitlines())
+        assert lock['acquired']
+        if free>11*2**30:assert plan is None
+        else:assert plan['pressure'] and plan['required_free_bytes']==11*2**30

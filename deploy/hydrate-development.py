@@ -78,9 +78,11 @@ with psycopg.connect('dbname=peritus user=postgres host=/var/run/postgresql',
             reserve = None
             if space and approved():
                 free,floor,overhead,packet_floor=space
-                if ((supported and selected['period']=='development')
-                    or conn.execute("SELECT EXISTS(SELECT FROM research_graph_task WHERE state='active' AND source_hash=%s) AS active",
-                                    (source,)).fetchone()['active']):
+                # A planner turn may end with no job or reuse an original
+                # packet. Never evict for a hypothetical three-copy build.
+                # Real jobs still have pre-catalog protection, and the
+                # collection reserve is defended even with no selected job.
+                if supported and selected['period']=='development':
                     recent=conn.execute("""SELECT (a.inputs->'rounds.jsonl.gz'->>'byte_size')::bigint AS bytes
                         FROM research_job_assignment a JOIN research_run_job j ON j.id=a.job_id
                         WHERE j.period='development' AND a.inputs IS NOT NULL
@@ -158,6 +160,13 @@ with psycopg.connect('dbname=peritus user=postgres host=/var/run/postgresql',
                   AND a.last_received < clock_timestamp()-make_interval(days=>%s)
                   AND NOT EXISTS(SELECT FROM jsonb_to_recordset(%s) AS w(begins_at timestamptz,ends_at timestamptz)
                     WHERE a.first_received < w.ends_at AND a.last_received >= w.begins_at)
+                  AND NOT EXISTS(SELECT FROM research_program original
+                    CROSS JOIN LATERAL research_effective_program(original.id) p
+                    CROSS JOIN LATERAL jsonb_to_recordset(coalesce(research_program_validation_windows(p.id),
+                      jsonb_build_array(jsonb_build_object('begins_at',p.validation_begins_at,'ends_at','infinity'))))
+                      AS w(begins_at timestamptz,ends_at timestamptz)
+                    WHERE NOT EXISTS(SELECT FROM research_program_end retired WHERE retired.program_id=p.id)
+                      AND a.first_received<w.ends_at AND a.last_received>=w.begins_at)
                   AND (a.last_received,a.id) > (%s::timestamptz,%s::uuid)
                 ORDER BY a.last_received,a.id LIMIT %s""",
                 (request['days'],Jsonb(request['windows']),*request['after'],request['limit'])).fetchall()

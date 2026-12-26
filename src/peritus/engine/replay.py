@@ -24,7 +24,7 @@ from peritus.research.metrics import TradeStatistics
 from peritus.engine.analytics import Attribution
 from peritus.engine.screen import clock, index_round, form_decision
 from peritus.engine.sampling import SampleFunnel
-from peritus.research.files import canonical, checksum, write_json
+from peritus.research.files import canonical, write_json
 from peritus.research.spec import ReplaySpec
 
 USDC = 'USDC'
@@ -653,17 +653,16 @@ def run(input_dir, output_dir):
     input_dir, output_dir = Path(input_dir), Path(output_dir)
     spec = ReplaySpec.model_validate_json((input_dir/'spec.json').read_text())
     manifest = json.loads((input_dir/'manifest.json').read_text())
-    if checksum(input_dir/'rounds.jsonl.gz') != manifest['rounds_sha256']:
-        raise ValueError('Frozen input checksum mismatch')
     if hashlib.sha256(canonical({k: v for k, v in manifest.items() if k != 'dataset_hash'})).hexdigest() != manifest['dataset_hash']:
         raise ValueError('Dataset manifest identity mismatch')
     from peritus.research.files import development_scope
     if manifest.get('schema_version') != 2 or not development_scope(manifest):
         raise ValueError('Replay requires newly audited development input')
-    from peritus.engine.frames import read_frames
-    with (output_dir/'decisions.jsonl.gz').open('xb') as target:
+    from peritus.engine.frames import verified_frames
+    with verified_frames(input_dir/'rounds.jsonl.gz',manifest['rounds_sha256']) as frames, (
+            output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='', fileobj=target, mode='wb', mtime=0) as result:
-            summary = evaluate(read_frames(input_dir/'rounds.jsonl.gz'), spec,
+            summary = evaluate(frames, spec,
                                lambda row: result.write(canonical(row)+b'\n'),
                                eligible_days=manifest['acceptance'].get('historical_quality',{}).get('version')=='historical_native_eligible_days_v2')
     from peritus.research.historical_quality import capture_gate

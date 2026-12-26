@@ -7,11 +7,13 @@
   <p id="daily-summary-unavailable" class="muted" role="status"{% if daily %} hidden{% endif %}>Daily summary unavailable.</p>
   <div id="daily-summary-content"{% if not daily %} hidden{% endif %}>
     <dl class="daily-metrics">
+      {% if daily %}{% set screens=daily.research|selectattr('label','equalto','Factor screen completed')|list|length %}{% endif %}
+      <div class="daily-metric"><dt>Factor screens</dt><dd><strong id="screen-count">{{ (('≥ ' if daily.research|length >= 5 else '') ~ screens) if daily else '—' }}</strong><small id="screen-count-note">{{ 'In the latest 5 events' if daily and daily.research|length >= 5 else 'Completed screens' }}</small></dd></div>
       {% for key,label,note in [
-        ('configurations_tested','Configurations tested','Unique, including comparisons'),
-        ('backtests_completed','Backtests completed','Finished strategy replays'),
-        ('trial_slots_reserved','Trial slots reserved','Configurations admitted for testing'),
-        ('research_jobs_failed','Research jobs failed','Latest recorded outcome')
+        ('configurations_tested','Replay configurations','Unique, including comparisons'),
+        ('backtests_completed','Portfolio backtests','Replays and revalidations'),
+        ('trial_slots_reserved','Trials reserved','Includes factor screens'),
+        ('research_jobs_failed','Technical failures','Latest job outcomes')
       ] %}
       <div class="daily-metric">
         <dt>{{ label }}</dt><dd><strong data-summary-count="{{ key }}">{{ daily.counts[key] if daily else '—' }}</strong><small>{{ note }}</small></dd>
@@ -29,7 +31,7 @@
     {% endfor %}
     <section id="daily-review" class="daily-review" aria-labelledby="daily-review-title" data-routine-codes="{{ routine_codes|join(' ') }}">
       <div class="daily-review-heading">
-        <h3 id="daily-review-title">Needs your attention</h3>
+        <h3 id="daily-review-title">Operator review</h3>
         <button type="button" class="section-link" id="daily-review-copy" hidden>Copy for Codex</button>
       </div>
       <p id="daily-review-status" class="daily-review-note"{% if review_issues %} hidden{% endif %}>No open issues need operator review.</p>
@@ -46,7 +48,7 @@
       <textarea id="daily-review-text" aria-label="Issue handoff for Codex" rows="6" readonly hidden></textarea>
     </section>
     <div class="daily-summary-sections">
-      {% for key,label,empty in [('research','Recent research activity','No research activity recorded in this window.'),('operations','Operations','No archive or backup completions recorded in this window.')] %}
+      {% for key,label,empty in [('research','Research activity','No research activity recorded in this window.'),('operations','Operations','No archive or backup completions recorded in this window.')] %}
       <div>
         <h3>{{ label }}</h3>
         {% set entries = daily[key] if daily else [] %}

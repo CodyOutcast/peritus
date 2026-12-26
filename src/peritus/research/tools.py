@@ -28,6 +28,12 @@ class ToolError(ValueError):
     pass
 
 
+class ContextTooLarge(ToolError):
+    def __init__(self,size):
+        self.size=size
+        super().__init__('Planner context exceeds tool result bound')
+
+
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 
 
@@ -158,7 +164,8 @@ async def published_projection(conn,settings,request):
         'dataset_hash':row['dataset_hash'],'evidence':data,'scope':'published_development_only'}
 
 
-async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_hash=None,graph_task_id=None):
+async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_hash=None,graph_task_id=None,
+                  experiment_trials=None,edge_proof=None):
     action=request.action
     if action=='prepare_deep_search':
         from peritus.research.search_contract import prepare
@@ -167,7 +174,7 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
         from peritus.research.memory import retrieve
         draft_read=graph_task_id is not None and call_id==uuid.uuid5(graph_task_id,'draft/memory') and request.note_id is None
         return await retrieve(conn,request.query,request.limit,note_id=request.note_id,
-            draft_baseline=idea_scope if draft_read else None)|{'memory_call_id':str(call_id)}
+            draft_baseline=idea_scope if draft_read else None,draft_task=graph_task_id if draft_read else None)|{'memory_call_id':str(call_id)}
     if action=='propose_hypothesis':
         from peritus.research.memory import propose
         return await propose(conn,settings,call_id,request,idea_scope,graph_task_id)
@@ -225,6 +232,8 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
             WHERE t.variant_id=%s ORDER BY b.starts_at DESC LIMIT 10''',(request.variant_id,))).fetchall()
         return dict(row)|{'trials':trials,'eligibility':'legacy_research' if row['legacy'] else 'research_only'}
     if action=='register_candidate':
+        from peritus.research.program import active
+        if await active(conn):raise ToolError('Program trials require grounded serial admission')
         spec=configuration(settings,request)
         result=await registry.prepare(conn,settings,spec)
         spec=await registry.original_spec(conn,result,spec)
@@ -235,7 +244,7 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
                 if role!='candidate':await registry.prepare(conn,settings,reference)
         return result|{'config_hash':spec.digest,'configuration':spec.model_dump(),'eligibility':'research_only'}
     if action=='submit_run':
-        row=await (await conn.execute('''SELECT v.config,v.config_hash,b.starts_at,b.development_end,b.validation_end,b.calendar_version
+        row=await (await conn.execute('''SELECT v.config,v.config_hash,b.starts_at,b.development_end,b.validation_end,b.calendar_version,b.program_id
             FROM strategy_variant v JOIN strategy_trial t ON t.variant_id=v.id JOIN research_batch b ON b.id=t.batch_id
             WHERE v.id=%s AND b.id=%s AND NOT v.legacy''',(request.variant_id,request.batch_id))).fetchone()
         if row is None:raise ToolError('Run requires a counted candidate in its original batch')
@@ -245,6 +254,13 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
             if request.period!='development':raise ToolError('Edge diagnostics are development-only')
         elif spec.cost_model!='native_sol_rank_budget_v2':raise ToolError('Run requires current SOL accounting')
         if isinstance(spec,StudySpec) and spec.selection_role!='candidate':raise ToolError('Reference configurations cannot become free independent candidate runs')
+        experiment=None
+        if row['program_id']:
+            if not experiment_trials or request.period!='development':
+                raise ToolError('Program jobs require grounded serial admission on the assigned development dates')
+            if not isinstance(spec,EdgeScreenSpec) and spec.feature!='depth_deficit_avoidance' and not edge_proof:
+                raise ToolError('Program study requires an original positive matching edge screen')
+            experiment=await registry.reserve_experiment(conn,row['program_id'],experiment_trials,edge_proof=edge_proof)
         from peritus.research.historical_acceptance import joined_thread
         source_hash,source_path=await joined_thread(frozen_source,settings)
         identity=uuid.uuid5(NAMESPACE,canonical([str(request.variant_id),str(request.batch_id),request.period,source_hash]).decode())
@@ -258,8 +274,11 @@ async def execute(conn,settings,call_id,request,*,idea_scope=None,engineering_ha
         await register(conn,settings,identity,'source',('source.tar.gz',))
         job=await (await conn.execute('''SELECT id AS job_id,state,ready_at,begins_at,ends_at,source_hash,config_hash,run_id,
             attempt FROM research_run_job WHERE id=%s''',(identity,))).fetchone()
-        return dict(job)|{'new_job_created':created is not None,'compute_started_by_tool':False,
+        result=dict(job)|{'new_job_created':created is not None,'compute_started_by_tool':False,
             'evidence_windows':assigned,'observed_days':14 if request.period=='development' else 21}
+        if experiment is not None:
+            result['experiment_allowance']=experiment
+        return result
     if action=='read_job':
         row=await (await conn.execute('''SELECT id AS job_id,variant_id,batch_id,period,config_hash,source_hash,begins_at,ends_at,
             ready_at,state,attempt,run_id,error_code,finished_at FROM research_run_job WHERE id=%s''',(request.job_id,))).fetchone()
@@ -332,7 +351,10 @@ async def call(pool,settings,call_id,payload,*,cycle_id=None):
         data=await execute(conn,settings,call_id,request,idea_scope=idea_scope,engineering_hash=engineering_hash,graph_task_id=cycle_id)
         result={'action':request.action,'data':json_value(data),'as_of':datetime.now(timezone.utc).isoformat(),
             'trading_authorized':False,'qualification_eligible':False}
-        if len(canonical(result))>MAX_RESULT:raise ToolError('Tool result exceeds compact-context bound; request a narrower section')
+        size=len(canonical(result))
+        if size>MAX_RESULT:
+            if request.action=='read_research_context':raise ContextTooLarge(size)
+            raise ToolError('Tool result exceeds compact-context bound; request a narrower section')
         await conn.execute('INSERT INTO research_tool_call(id,action,request,request_hash,result,result_hash,graph_task_id) VALUES(%s,%s,%s,%s,%s,%s,%s)',
             (call_id,request.action,Jsonb(request_value),request_hash,Jsonb(result),digest(result),str(cycle_id) if cycle_id else None))
         return result

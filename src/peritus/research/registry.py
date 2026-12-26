@@ -130,7 +130,7 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
         FROM strategy_trial t JOIN strategy_variant v ON v.id=t.variant_id JOIN research_batch b ON b.id=t.batch_id
         WHERE b.starts_at=%s AND b.policy_hash=%s AND b.program_id IS NOT DISTINCT FROM %s AND NOT v.legacy
           AND research_calculation_hash_v1(v.config)=research_calculation_hash_v1(%s)
-        ORDER BY t.reserved_at,b.id,v.id LIMIT 1''',(begins,policy.digest,batch.get('program_id') if batch else None,Jsonb(spec.model_dump())))).fetchone()
+        ORDER BY t.reserved_at,b.id,v.id LIMIT 1''',(begins,policy.digest,program['id'] if program else None,Jsonb(spec.model_dump())))).fetchone()
     if original:
         await conn.execute('SELECT reserve_research_round_trial(%s,%s)',(original['batch_id'],original['variant_id']))
         return dict(original)
@@ -177,6 +177,47 @@ async def prepare(conn,settings,spec,idea_file=None,now=None):
     # any new compute/source/job can use it.
     await conn.execute('SELECT reserve_research_round_trial(%s,%s)',(batch['id'],variant))
     return {'idea_id':idea_id,'variant_id':variant,'batch_id':batch['id'],'policy_hash':policy.digest}
+
+
+async def reserve_experiment(conn, program_id, registrations, *, edge_proof=None):
+    """Count original trials together across families and follow-ups."""
+    trials=list(registrations)
+    root=trials[0]
+    if edge_proof is not None:
+        root=await (await conn.execute("""SELECT batch_id,variant_id FROM research_run
+            WHERE id=%s AND state='completed' AND kind='factor_screen'
+              AND config->>'cost_model'='independent_native_round_trips_v1'""",(edge_proof['run_id'],))).fetchone()
+        if root is None:
+            raise ValueError('Experiment requires its original counted edge screen')
+        trials.append(root)
+        # Older grounded jobs already reserved their books but have no experiment membership.
+        historical=await (await conn.execute("""SELECT DISTINCT j.batch_id,j.variant_id,v.config FROM research_tool_call a
+            JOIN research_tool_call p ON p.id::text=a.request->>'proposal_id'
+            JOIN research_run screen ON screen.id::text=p.result#>>'{data,research_plan,original_edge_screen,run_id}'
+            JOIN research_run_job j ON j.id::text=a.result#>>'{data,job_id}'
+            JOIN research_batch b ON b.id=j.batch_id AND b.program_id=%s
+            JOIN strategy_variant v ON v.id=j.variant_id
+            WHERE a.action='admit_experiment' AND a.result#>>'{data,state}' IN ('queued','reused_job')
+              AND a.result#>'{data,experiment_allowance}' IS NULL
+              AND screen.variant_id=%s AND v.config->>'kind'='replay_study'""",(program_id,root['variant_id']))).fetchall()
+        if historical:
+            from peritus.engine.study import reference_specs
+            from peritus.research.spec import StudySpec
+            for trial in historical:
+                trials.append(trial)
+                for role,reference in reference_specs(StudySpec.model_validate(trial['config'])).items():
+                    if role=='candidate':
+                        continue
+                    original=await (await conn.execute("""SELECT t.batch_id,t.variant_id FROM research_round_trial t
+                        JOIN research_batch b ON b.id=t.batch_id
+                        WHERE b.program_id=%s AND t.calculation_hash=research_calculation_hash_v1(%s)
+                        ORDER BY t.batch_id,t.variant_id LIMIT 1""",(program_id,Jsonb(reference.model_dump())))).fetchone()
+                    if original is None:
+                        raise ValueError('Original study comparison is missing from the program trial ledger')
+                    trials.append(original)
+    row=await (await conn.execute('SELECT reserve_program_experiment_trials(%s,%s,%s::uuid[],%s::uuid[]) AS used',
+        (program_id,root['variant_id'],[t['batch_id'] for t in trials],[t['variant_id'] for t in trials]))).fetchone()
+    return {'root_variant_id':str(root['variant_id']),'counted_configurations':row['used']}
 
 
 async def original_spec(conn,registration,spec):

@@ -8,7 +8,7 @@ import struct
 from typing import Literal
 from uuid import UUID
 
-from pydantic import model_validator
+from pydantic import Field,model_validator
 
 from peritus.research.files import canonical
 from peritus.research.model_protocol import json_object
@@ -36,14 +36,17 @@ class Reply(Request):
     call_id:UUID
     status:Literal['completed','rejected','unavailable','busy']
     result:dict|None=None
-    code:Literal['request_rejected','policy_rejected','tool_unavailable','tool_busy']|None=None
+    code:Literal['request_rejected','policy_rejected','tool_unavailable','tool_busy','context_too_large']|None=None
+    result_bytes:int|None=Field(default=None,gt=48000,le=2147483647,exclude_if=lambda v:v is None)
 
     @model_validator(mode='after')
     def consistent(self):
+        if (self.code=='context_too_large')!=(self.result_bytes is not None):
+            raise ValueError('Inconsistent context size')
         if self.status=='completed':
             if self.result is None or self.code is not None:raise ValueError('Missing tool result')
         elif self.result is not None or self.code not in {
-            'rejected':('request_rejected','policy_rejected'),
+            'rejected':('request_rejected','policy_rejected','context_too_large'),
             'unavailable':('tool_unavailable',),'busy':('tool_busy',)}[self.status]:
             raise ValueError('Inconsistent tool reply')
         return self

@@ -16,15 +16,20 @@ Python paths in the source maps are relative to `src/peritus/`.
 ## Research runtime
 
 The historical OOS protocol supersedes the global stopping counter for new
-`research_program` records only. Migration128 and source-bound
-`historical_oos_program_v2` implement the operator's 26 November correction:
-latest 21 quality-eligible completed days within 28, older14 development/newer7
-OOS, skipping bad dates. Unseen OOS is protected before development reads;
-previously exposed dates are never relabeled. If fewer than seven unused days
-exist, protect an eligible unused prefix and future data until enough accumulate.
+`research_program` records only. Migrations 128 and 150 implement rolling
+selection for `historical_oos_program_v2`. Start with 28 completed UTC days.
+Take the latest seven eligible test dates with 14 earlier eligible development
+dates. The coordinator and SQL independently derive the split. Both consult
+`research_oos_exclusions` for development, live shadow, legacy disclosures
+and outstanding commitments. Earlier calendar estimates do not consume days.
+Closed historical validation may overlap a later program. The original
+disclosure stays on record. The status field `previously_tested_dates`
+intersects the current dates with actual selected dates from published tests.
+If fewer than seven dates qualify, protect the available dates and future
+collection while development continues.
 `research_program_eligible_plan` appends the upgrade without modifying an original
 program/trial/result. `research_program_oos_selection` permanently seals exactly
-seven eligible unseen dates under the existing serial worker and gates. SQL
+seven eligible dates under the existing serial worker and gates. SQL
 independently checks selection, source, immutable windows, admission and exposure.
 `research_effective_program` preserves legacy readers while supplying the current
 reviewed plan. No cash, trial, attempt, quota or spend counters are reset.
@@ -38,7 +43,7 @@ result, never a fabricated sale or unbounded technical retry. The unchanged winn
 must pass all original financial gates and three future live quote-shadow days.
 Old programs, fixed dates, strict native flags and results remain historical facts.
 Ten configurations bound a complete experiment; legacy rounds retain their caps.
-The dashboard distinguishes total quality-eligible history, unused OOS dates,
+The dashboard distinguishes total quality-eligible history, overlapping OOS dates,
 skipped dates, conditional timing and candidate readiness. It cannot infer
 qualification from a day count. Long job supervision binds its
 heartbeat to the original job ID after source, resource and capture checks.

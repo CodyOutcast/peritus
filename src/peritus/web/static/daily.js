@@ -72,7 +72,7 @@ function collectionSummary(data) {
     else if (receipt && Number.isInteger(receipt.fetch_queue)) notes.push(`Receipts: ${receipt.fetch_queue} pending fetch; ${receipt.retained_unverified} retained for review; ${receipt.exhausted_without_receipt} exhausted without a receipt. Exhausted attempts stay closed.`);
     else notes.push('Detailed receipt queues unavailable.');
   } else notes.push('Current receipt queue status unavailable.');
-  if ([...checks].some(code=>historical.has(code))) notes.push('Historical gaps alone do not stop research. Research readiness is shown separately below.');
+  if ([...checks].some(code=>historical.has(code))) notes.push('Historical gaps alone do not stop research. Check Research for admission status.');
   const needsReview = data.state === 'degraded' || actions.length > 0;
   return {available,collecting,today,yesterday,lastSuccess,seen,resource,metrics,recoveries,
     title:!available ? 'Collection status unavailable' : checks.has('monitor_clock') ? 'Collection timing needs attention'
@@ -116,7 +116,8 @@ function collectionSummary(data) {
   function primary(data) {
     const model = collectionSummary(data);
     verdict.textContent = model.title;root.dataset.state = model.tone;
-    state.textContent = model.label;state.className = model.tone === 'healthy' ? 'badge' : 'badge warning';
+    const backgroundOnly = model.available && model.collecting && model.tone==='warning' && !model.actions.length;
+    state.textContent = backgroundOnly ? 'BACKGROUND WARNINGS' : model.label;state.className = model.tone === 'healthy' ? 'badge' : 'badge warning';
     state.dataset.tone = model.tone === 'critical' ? 'danger' : model.tone;
     actions.replaceChildren();metrics.replaceChildren();comparison.replaceChildren();
     for (const action of model.actions) {
@@ -126,7 +127,7 @@ function collectionSummary(data) {
       row.append(node('strong',action.title),node('p',action.next),evidence);actions.append(row);
     }
     if (!model.actions.length) actions.append(node('p',model.available
-      ? model.tone==='warning' ? 'Keep collection running. Background warnings remain in collection history.' : 'No immediate action needed. Check this summary daily.' : 'Next action: restore the scheduled checks.','daily-next'));
+      ? model.tone==='warning' ? 'Past gaps or overdue checks remain on record.' : 'No collection action needed.' : 'Next action: restore the scheduled checks.','daily-next'));
     const current = model.metrics, floor = model.seen?.headroom?.disk_reserve_bytes;
     const card = (label,value,detail) => {
       const item = node('article','','daily-metric');item.append(node('span',label),node('strong',value),node('small',detail));metrics.append(item);

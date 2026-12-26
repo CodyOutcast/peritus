@@ -42,3 +42,20 @@ def test_preflight_is_key_free_read_only_and_is_wired_before_research(tmp_path):
     unit=Path('deploy/peritus-research.service').read_text()
     assert unit.index('ExecStartPre=')<unit.index('ExecStart=')
     assert 'research-brokers-current.py' in unit
+
+
+def test_planner_yields_successfully_to_serial_worker(monkeypatch):
+    spec=importlib.util.spec_from_file_location('priority',Path('deploy/research-worker-priority.py'))
+    priority=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(priority)
+    monkeypatch.setattr(priority,'load_settings',lambda:None)
+    calls=[]
+    monkeypatch.setattr(os,'execv',lambda path,args:calls.append(args))
+    monkeypatch.setattr(priority,'pending',lambda settings:True)
+    assert priority.main()==0 and not calls
+    unit=Path('deploy/peritus-research.service').read_text()
+    assert 'research-worker-priority.py' in unit.split('ExecStart=',1)[1].splitlines()[0]
+    assert 'ExecCondition=' not in unit
+    monkeypatch.setattr(priority,'pending',lambda settings:False)
+    priority.main()
+    assert len(calls)==1 and calls[0][1:]==['research-step']

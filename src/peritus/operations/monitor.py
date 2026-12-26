@@ -29,7 +29,7 @@ RESEARCH_ACTIVE=('inference.service','research-tools.service','research.timer','
 RESEARCH_JOBS=('research.service','research-job.service')
 HEALTH_CODES={'monitor_'+name for name in SERVICES}|{'monitor_clock','monitor_disk','monitor_memory',
     'monitor_snapshot_minutes','monitor_overdue_archives','monitor_unrecovered_gaps',
-    'monitor_overdue_verifications','monitor_rpc','monitor_collection_integrity','monitor_shadow_runtime','monitor_execution_runtime'}
+    'monitor_overdue_verifications','monitor_verification_fetch','monitor_rpc','monitor_collection_integrity','monitor_shadow_runtime','monitor_execution_runtime'}
 HEALTH_CODES|={'monitor_systemd'}|{'monitor_unit_'+name.replace('.','_') for name in (*REQUIRED_ACTIVE,*REQUIRED_JOBS)}
 HEALTH_CODES|={'monitor_research_supervision'}|{'monitor_unit_'+name.replace('.','_') for name in (*RESEARCH_ACTIVE,*RESEARCH_JOBS)}
 
@@ -153,6 +153,10 @@ def failures(settings,health,services,host,now,*,clock_sample=None):
         if (value<threshold if field=='snapshot_minutes' else value>threshold):
             bad['monitor_'+field]=('warning',summary,
                 'Inspect capture/admission/archive integrity. Elapsed uptime is not accepted research history.')
+    backlog=health.get('verification_backlog')
+    if backlog and backlog['fetchable']:
+        bad['monitor_verification_fetch']=('warning','Overdue graduations still need receipt fetches.',
+            'Inspect the verifier, RPC allowance and oldest waiting receipt. Preserve every attempt and retained artifact.')
     policy=settings.policy['capture']
     if (health['rpc_daily']*10>=policy['rpc_daily_limit']*9
         or health['rpc_monthly']*10>=policy['rpc_monthly_limit']*9):
@@ -296,8 +300,6 @@ async def monitor(settings,*,client=None,host=None):
                             await resolve(pool,'monitor_heartbeat_delivery')
                         report['funded_monitoring_ready']=bool(alerts and heartbeat
                             and report['heartbeat_delivered'] and report['state']=='healthy')
-                        await status(pool,'collection_monitor',report['state'],
-                            'Local collection checks completed; inspect the daily dashboard. History acceptance remains separate.',report)
                         from peritus.operations.daily import record
                         try:await record(pool,settings,report,now)
                         except Exception:

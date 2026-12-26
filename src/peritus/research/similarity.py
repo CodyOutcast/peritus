@@ -13,6 +13,7 @@ import math
 from peritus.engine.screen import rank_ic
 from peritus.operations.evaluation_cache import verify_copy
 from peritus.research.files import canonical,development_scope
+from peritus.research.sandbox import EDGE_DECISIONS_LIMIT,decision_file_limit
 
 MIN_NAMES=5
 MIN_DECISIONS=20
@@ -21,6 +22,7 @@ MIN_COHORT_COVERAGE=.8
 REDUNDANCY=.9
 MAX_LINE=1024**2
 MAX_EXPANDED=256*1024**2
+MAX_EDGE_EXPANDED=512*1024**2
 MAX_FORMATIONS=40000
 
 
@@ -84,13 +86,15 @@ def compare(left,right):
         'independence_established':False,'profitability_established':False,'trading_authorized':False}
 
 
-def observations(path,kind,lookback,begins,ends,*,check=None):
+def observations(path,kind,lookback,begins,ends,*,check=None,expanded_limit=None,intervals=None):
     """Extract only causal scores from an original hash-verified gzip stream."""
+    if expanded_limit is None:
+        expanded_limit=MAX_EXPANDED
     size=count=0;previous=None
     with gzip.open(path,'rb') as source:
         while body:=source.readline(MAX_LINE+1):
             size+=len(body)
-            if len(body)>MAX_LINE or size>MAX_EXPANDED:raise ValueError('Original signal stream exceeds the bounded reader')
+            if len(body)>MAX_LINE or size>expanded_limit:raise ValueError('Original signal stream exceeds the bounded reader')
             if check is not None and size//(4*1024**2)!=(size-len(body))//(4*1024**2):check()
             value=json_value(body)
             if not isinstance(value,dict):raise ValueError('Original signal record must be an object')
@@ -108,6 +112,8 @@ def observations(path,kind,lookback,begins,ends,*,check=None):
             when=clock(value['decision_at'])
             if not begins<=when<ends or previous is not None and when<=previous:
                 raise ValueError('Original signal clock escapes development scope or chronology')
+            if intervals and not any(w['begins_at']<=when<w['ends_at'] for w in intervals):
+                raise ValueError('Original signal clock lies on an excluded development day')
             previous=when;cohort={}
             for point in scores:
                 if not isinstance(point,dict) or not {'mint','score'}<=point.keys():
@@ -122,6 +128,30 @@ def observations(path,kind,lookback,begins,ends,*,check=None):
             yield when,cohort
 
 
+def original_coverage(manifest,begins,ends,assigned):
+    """Compare an audited sample with its actual assigned days. Keep the legacy reader."""
+    coverage=manifest['acceptance']
+    if coverage.get('historical_quality') is not None:
+        from peritus.research.calendar import windows
+        from peritus.research.historical_quality import validate
+        from peritus.research.gates import development_coverage
+        from peritus.research.policy import load_policy
+        validate(manifest)
+        if (not assigned or windows(coverage['evidence_windows'])!=assigned or
+                not assigned[0]['begins_at']<=begins<ends<=assigned[-1]['ends_at']):
+            raise ValueError('Original signal differs from its assigned development days')
+        # A partial original is readable, but cannot establish complete overlap.
+        return (begins==assigned[0]['begins_at'] and ends==assigned[-1]['ends_at']
+            and development_coverage(coverage,load_policy()))
+    quality=coverage.get('quality_counts')
+    expected=int((ends-begins).total_seconds()/60)
+    return (all(type(coverage.get(name)) is int for name in ('rounds','expected_rounds','missing_rounds','unverified_remote_artifacts'))
+        and coverage['rounds']==coverage['expected_rounds']==expected and coverage['missing_rounds']==0
+        and coverage['unverified_remote_artifacts']==0 and not manifest.get('coverage_gaps',[])
+        and isinstance(quality,dict) and not any(quality.get(name,0) for name in
+            ('unobserved_selected_states','unusable_selected_states','unreviewed_selected_states')))
+
+
 async def published(conn,settings,identity):
     """Original report plus manifest and stream; no private table/file fallback."""
     from peritus.research.tools import report,published_run
@@ -132,10 +162,11 @@ async def published(conn,settings,identity):
     batch=await (await conn.execute('SELECT starts_at,development_end FROM research_batch WHERE id=%s',(row['batch_id'],))).fetchone()
     if batch is None:raise ValueError('Original signal needs its counted development batch')
     artifacts={}
+    decision_limit=decision_file_limit(row['config'])
     for name in ('manifest.json','decisions.jsonl.gz'):
         original=await (await conn.execute('SELECT * FROM research_artifact WHERE run_id=%s AND name=%s',(identity,name))).fetchone()
         if original is None:raise ValueError('Original published signal artifact unavailable')
-        maximum=128*1024**2 if name=='manifest.json' else 64*1024**2
+        maximum=128*1024**2 if name=='manifest.json' else decision_limit
         if not 0<original['byte_size']<=maximum:raise ValueError('Original published signal artifact exceeds its bound')
         artifacts[name]=original
     def read():
@@ -154,13 +185,11 @@ async def published(conn,settings,identity):
             raise ValueError('Calibration or out-of-batch signals are not development novelty evidence')
         return manifest,begins,ends
     manifest,begins,ends=await asyncio.to_thread(read)
-    coverage=manifest['acceptance'];quality=coverage.get('quality_counts')
-    expected=int((ends-begins).total_seconds()/60)
-    complete=(all(type(coverage.get(name)) is int for name in ('rounds','expected_rounds','missing_rounds','unverified_remote_artifacts'))
-        and coverage['rounds']==coverage['expected_rounds']==expected and coverage['missing_rounds']==0
-        and coverage['unverified_remote_artifacts']==0 and not manifest.get('coverage_gaps',[])
-        and isinstance(quality,dict) and not any(quality.get(name,0) for name in
-            ('unobserved_selected_states','unusable_selected_states','unreviewed_selected_states')))
+    assigned=None
+    if manifest['acceptance'].get('historical_quality') is not None:
+        from peritus.research.calendar import batch_windows
+        assigned=await batch_windows(conn,row['batch_id'],'development')
+    complete=original_coverage(manifest,begins,ends,assigned)
     if manifest['scope']=='supplied_exposed_development':
         from peritus.research.historical_acceptance import verify_publication
         origin=manifest['supplied_acceptance']
@@ -180,7 +209,8 @@ async def published(conn,settings,identity):
         return verify_copy(settings.data_dir,artifact['relative_path'],artifact,('research/runs/'+str(identity),))
     path=await asyncio.to_thread(signal_path)
     return {'path':path,'kind':row['kind'],'lookback':row['config']['lookback_minutes'],'begins':begins,'ends':ends,
-        'original_coverage_complete':bool(complete),
+        'expanded_limit':MAX_EDGE_EXPANDED if decision_limit==EDGE_DECISIONS_LIMIT else MAX_EXPANDED,
+        'original_coverage_complete':bool(complete),'intervals':assigned,
         'original':{'run_id':str(identity),'variant_id':str(row['variant_id']),'batch_id':str(row['batch_id']),
             'config_hash':row['config_hash'],'source_hash':row['source_hash'],'dataset_hash':row['dataset_hash'],
             'report_sha256':report_hash,'manifest_sha256':artifacts['manifest.json']['sha256'],
@@ -193,7 +223,8 @@ async def compare_published(conn,settings,left_id,right_id):
     left=await published(conn,settings,left_id);right=await published(conn,settings,right_id)
     def calculate():
         def stream(value):
-            return observations(value['path'],value['kind'],value['lookback'],value['begins'],value['ends'],check=lambda:check_resources(settings))
+            return observations(value['path'],value['kind'],value['lookback'],value['begins'],value['ends'],
+                check=lambda:check_resources(settings),expanded_limit=value['expanded_limit'],intervals=value.get('intervals'))
         check_resources(settings)
         return compare(stream(left),stream(right))
     result=await asyncio.to_thread(calculate)

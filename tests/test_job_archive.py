@@ -279,10 +279,16 @@ async def test_input_growth_stops_before_three_copy_budget_is_exhausted_and_neve
             return audit(*args)
     with monkeypatch.context() as patch:
         patch.setattr(jobs,'audit_input',limited)
-        with pytest.raises(RuntimeError,match='disk headroom'):await jobs.work(settings,identity)
+        wait=await jobs.work(settings,identity)
+    assert wait['state']=='waiting' and wait['reason']=='original_input_build_headroom_unavailable'
     stored=rows(settings)
-    assert stored['research_job_assignment'][0]['inputs'] is None and not stored['research_run']
-    assert stored['research_run_job'][0]['error_code']=='WorkerFailure' and len(archives(settings))==2
-    assert len(stored['research_job_assignment'][0]['catalog']['records'])==1
+    assert not stored['research_job_assignment'] and not stored['research_run']
+    assert stored['research_run_job'][0]['attempt']==0 and len(archives(settings))==1
+    root=settings.data_dir/'research/jobs'/str(identity)
+    assert not (root/'input').exists() and not list(root.glob('.input-*'))
+    original=(root/'catalog.json').read_bytes()
+    monkeypatch.setattr(jobs,'catalog',forbidden)
     assert (await jobs.work(settings,identity))['state']=='completed'
-    assert rows(settings)['research_run_job'][0]['attempt']==2
+    assert rows(settings)['research_run_job'][0]['attempt']==1
+    assert (root/'catalog.json').read_bytes()==original
+    assert len(rows(settings)['research_job_assignment'][0]['catalog']['records'])==1

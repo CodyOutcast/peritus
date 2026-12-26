@@ -18,7 +18,7 @@ from peritus.engine.amm import QuoteError
 from peritus.engine.replay import Book
 from peritus.engine.analytics import paired_daily, study_analysis, validate_attribution
 from peritus.engine.screen import index_round, form_decision, evaluate as factor_evaluate
-from peritus.research.files import canonical, checksum, write_json
+from peritus.research.files import canonical, write_json
 from peritus.research.spec import ReplaySpec, ScreenSpec, StudySpec
 
 ROLES=('candidate','simple_momentum','uniform_top_n')
@@ -269,6 +269,12 @@ def validate_study_report(report,spec,manifest):
         raise ValueError('Study evidence scope rejected')
 
 
+def same_history(first,second):
+    # Only the same indexed observations in the same order. Withheld rows
+    # prevent reuse until they leave both deques, including across gaps.
+    return len(first)==len(second) and all(a is b for a,b in zip(first,second))
+
+
 @accounting
 def evaluate(rounds,spec,emit,*,eligible_days=False):
     protocol=plan(spec)
@@ -331,8 +337,13 @@ def evaluate(rounds,spec,emit,*,eligible_days=False):
                 if segment is not None and next_decision>=entry_cutoff(segment[1],spec):
                     next_decision+=timedelta(minutes=spec.decision_minutes)
                     continue
-                decisions={(name,lookback):form_decision(history,next_decision,signal)
-                    for name,history in histories.items() for lookback,signal in signals.items()}
+                normal=histories['normal']
+                stale_history=histories['stale_feed']
+                decisions={('normal',k):form_decision(normal,next_decision,v) for k,v in signals.items()}
+                shared=same_history(normal,stale_history)
+                for k,v in signals.items():
+                    decisions['stale_feed',k]=(decisions['normal',k] if shared else
+                        form_decision(stale_history,next_decision,v))
                 for key,decision in decisions.items():
                     record={'decision_at':decision['decision_at'],'status':decision['status'],'reason':decision['reason'],
                         'eligible_mints':sorted(p['mint'] for p in decision['cohort'])}
@@ -402,16 +413,16 @@ def run(input_dir,output_dir):
     input_dir,output_dir=Path(input_dir),Path(output_dir)
     spec=StudySpec.model_validate_json((input_dir/'spec.json').read_text())
     manifest=json.loads((input_dir/'manifest.json').read_text())
-    if checksum(input_dir/'rounds.jsonl.gz')!=manifest['rounds_sha256']:raise ValueError('Frozen input checksum mismatch')
     if digest({k:v for k,v in manifest.items() if k!='dataset_hash'})!=manifest['dataset_hash']:
         raise ValueError('Dataset manifest identity mismatch')
     from peritus.research.files import development_scope
     if manifest.get('schema_version')!=2 or not development_scope(manifest):
         raise ValueError('Study requires newly audited development input')
-    from peritus.engine.frames import read_frames
-    with (output_dir/'decisions.jsonl.gz').open('xb') as target:
+    from peritus.engine.frames import verified_frames
+    with verified_frames(input_dir/'rounds.jsonl.gz',manifest['rounds_sha256']) as frames, (
+            output_dir/'decisions.jsonl.gz').open('xb') as target:
         with gzip.GzipFile(filename='',fileobj=target,mode='wb',mtime=0) as result:
-            summary=evaluate(read_frames(input_dir/'rounds.jsonl.gz'),spec,
+            summary=evaluate(frames,spec,
                 lambda row:result.write(canonical(row)+b'\n'),
                 eligible_days=manifest['acceptance'].get('historical_quality',{}).get('version')=='historical_native_eligible_days_v2')
     from peritus.research.historical_quality import capture_gate

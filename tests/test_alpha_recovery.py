@@ -87,3 +87,30 @@ async def test_combined_snapshot_keeps_database_and_round_guards_independent(mon
     assert args == (source, auditor)
     assert value == {'original': True, 'expected_auditor_hash': auditor}
     assert reasons == ['graph', 'db', 'research_discovery_guards_unavailable']
+
+
+@pytest.mark.parametrize('fault',['none','suffix','truncated','wrong_digest','replaced','modified'])
+def test_early_boundary_hashes_unread_suffix_without_decoding_it(tmp_path,fault):
+    import gzip
+    from peritus.engine.frames import verified_frames
+    file=tmp_path/'rounds.jsonl.gz'
+    # Incompressible suffix is larger than both gzip and frame read-ahead.
+    import random
+    raw=gzip.compress(b'{"tick":1}\n'+b' '*1200000+b'\n'+random.Random(51).randbytes(1500000),mtime=0)
+    expected=hashlib.sha256(raw).hexdigest()
+    if fault=='wrong_digest':expected='0'*64
+    if fault=='suffix':raw=raw[:-2]+bytes([raw[-2]^1])+raw[-1:]
+    if fault=='truncated':raw=raw[:-10]
+    file.write_bytes(raw)
+    def consume():
+        with verified_frames(file,expected) as frames:
+            assert next(frames)=={'tick':1}
+            if fault=='modified':
+                with file.open('ab') as stream:stream.write(b'\x00')
+            if fault=='replaced':
+                replacement=tmp_path/'replacement'
+                replacement.write_bytes(raw)
+                replacement.replace(file)
+    if fault=='none':consume()
+    else:
+        with pytest.raises(ValueError,match='checksum mismatch'):consume()

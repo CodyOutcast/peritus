@@ -77,6 +77,13 @@ async def test_fresh_atomic_publication_checks_full_staged_hash_and_recovery_rec
     monkeypatch.setattr(jobs,'verify_files',observe)
     receipt=await jobs.work(settings,identity)
     assert receipt['state']=='completed'
+    with psycopg.connect(settings.database_dsn) as conn:
+        facts=conn.execute("""SELECT details FROM activity_log WHERE service='research_job'
+            AND details->>'job_id'=%s AND details ? 'stage_ms'""",(str(identity),)).fetchone()[0]
+    assert facts['attempt']==1 and facts['outcome']=='completed'
+    assert facts['elapsed_ms']==sum(facts['stage_ms'].values())
+    assert {'catalog','prepare_packet','verify_packet','engine','seal','publish','cleanup'}<=facts['stage_ms'].keys()
+    assert min(facts[key] for key in ('catalog_bytes','input_bytes','output_bytes'))>0
     destination=settings.data_dir/'research/runs'/receipt['run_id']
     assert any(p.name=='input' and '.job-publish-' in str(p) for p in checked)
     assert destination/'input' not in checked
@@ -98,6 +105,9 @@ async def test_native_audit_defers_input_preflight_and_can_run_during_packet_bui
         await probe.execute('SELECT pg_advisory_lock(%s)',(CAPTURE_CACHE_LOCK,))
         result=await jobs.work(settings,identity)
         assert result['state']=='waiting' and result['reason']=='native_capture_audit_active'
+        with psycopg.connect(settings.database_dsn) as conn:
+            status=conn.execute("SELECT details FROM service_status WHERE name='research_job'").fetchone()[0]
+        assert result['attempt']==0 and 'engine' not in status['timing']['stage_ms'] and 'timing' not in result
         assert rows(settings)['research_run_job'][0]['attempt']==0
         await probe.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
         build=jobs.audit_input
@@ -842,3 +852,79 @@ async def test_verified_reuse_runs_below_old_three_copy_estimate_without_reaudit
     after=rows(settings)
     assert len(after['strategy_trial'])==2
     assert all(row['attempt']==1 for row in after['research_run_job'])
+
+
+def test_edge_decisions_can_be_sealed_and_verified_above_the_ordinary_limit(tmp_path):
+    from peritus.research.evaluate import file_map
+    from peritus.research.sandbox import command, decision_file_limit, DEFAULT_FILE_LIMIT, EDGE_DECISIONS_LIMIT
+
+    edge={'kind':'factor_screen','cost_model':'independent_native_round_trips_v1'}
+    name='decisions.jsonl.gz'
+    artifact=tmp_path/name
+    with artifact.open('wb') as stream:
+        stream.truncate(DEFAULT_FILE_LIMIT+1)
+    with pytest.raises(ValueError,match='bounded size'):
+        file_map(tmp_path,[name])
+    limit=decision_file_limit(edge)
+    assert limit==EDGE_DECISIONS_LIMIT
+    metadata=file_map(tmp_path,[name],decision_limit=limit)
+    jobs.job_file_verifier({'config':edge})(tmp_path,metadata)
+    constrained=command(tmp_path,tmp_path,tmp_path,file_limit=limit)
+    assert f'--fsize={limit}' in constrained and '--cpu=600' in constrained
+    with pytest.raises(ValueError,match='Unapproved compute file limit'):
+        command(tmp_path,tmp_path,tmp_path,'peritus.engine.study',file_limit=limit)
+    with artifact.open('wb') as stream:
+        stream.truncate(limit+1)
+    with pytest.raises(ValueError,match='bounded size'):
+        jobs.job_file_verifier({'config':edge})(tmp_path,metadata)
+
+
+@pytest.mark.asyncio
+async def test_large_edge_decisions_publish_and_remain_readable(job_settings,monkeypatch):
+    from peritus.research import similarity
+    from peritus.research.sandbox import DEFAULT_FILE_LIMIT
+    from peritus.research.spec import EdgeScreenSpec,ScreenSpec
+
+    settings=job_settings
+    base=ReplaySpec.model_validate_json(Path('config/research/momentum_replay.json').read_text())
+    spec=EdgeScreenSpec.model_validate(base.model_dump(include=set(ScreenSpec.model_fields))|{
+        'minimum_complete_decisions':100})
+    async with make_pool(settings.database_dsn) as pool:
+        async with pool.connection() as conn:
+            candidate=await prepare(conn,settings,spec,now=datetime.now(timezone.utc)-timedelta(days=25))
+            batch=await (await conn.execute('SELECT * FROM research_batch WHERE id=%s',(candidate['batch_id'],))).fetchone()
+        await add_native(settings,{'begins_at':batch['starts_at']+timedelta(minutes=1)})
+        value=await tools.call(pool,settings,uuid.uuid4(),{'action':'submit_run',
+            'variant_id':str(candidate['variant_id']),'batch_id':str(candidate['batch_id']),'period':'development'})
+        compute=jobs.run.compute
+        async def with_gzip_padding(project,input_dir,output_dir,*args,**kwargs):
+            await compute(project,input_dir,output_dir,*args,**kwargs)
+            # Legal gzip padding increases the artifact size without changing the synthetic decisions.
+            with (output_dir/'decisions.jsonl.gz').open('ab') as stream:
+                stream.truncate(DEFAULT_FILE_LIMIT+1)
+        monkeypatch.setattr(jobs.run,'compute',with_gzip_padding)
+        result=await jobs.work(settings,uuid.UUID(value['data']['job_id']))
+        assert result['state']=='completed'
+        async with pool.connection() as conn:
+            original=await similarity.published(conn,settings,uuid.UUID(result['run_id']))
+        assert original['path'].stat().st_size==DEFAULT_FILE_LIMIT+1
+        assert original['expanded_limit']==similarity.MAX_EDGE_EXPANDED
+        assert list(similarity.observations(original['path'],original['kind'],original['lookback'],
+            original['begins'],original['ends'],expanded_limit=original['expanded_limit']))==[]
+
+
+@pytest.mark.parametrize('exc,cause',[(jobs.run.IsolatedChildExit(-9),'child_signal'),
+    (jobs.run.IsolatedChildExit(2),'child_exit'),(TimeoutError('sensitive stderr'),'timeout'),
+    (ValueError('sensitive path'),'invalid_evidence'),(asyncio.CancelledError(),'interrupted'),
+    (jobs.run.IsolatedOutputLimitExceeded(),'output_limit')])
+def test_bounded_job_diagnostics_reconcile_without_child_text(monkeypatch,exc,cause):
+    ticks=iter([10,20,29,34])
+    monkeypatch.setattr(jobs.time,'monotonic_ns',lambda:next(ticks)*1_000_000)
+    timing=jobs.JobTiming()
+    timing.enter('engine')
+    timing.failed(exc)
+    timing.enter('cleanup')
+    result=timing.summary()
+    assert 'sensitive' not in json.dumps(result) and result['cause']==cause
+    assert result['stopped_during']=='engine' and result['elapsed_ms']==24
+    assert result['stage_ms']=={'preflight':10,'engine':9,'cleanup':5}

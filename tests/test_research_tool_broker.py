@@ -246,3 +246,16 @@ async def test_broker_works_with_actual_evaluator_grants_without_table_owner_pri
             assert queued['status']=='rejected'
             proposed=await client.call(uuid.uuid4(),request(hypothesis,memory))
             assert proposed['status']=='completed' and not proposed['result']['data']['compute_admitted']
+
+
+@pytest.mark.asyncio
+async def test_context_overflow_discloses_size_only(address,monkeypatch):
+    async def oversized(*args,**kwargs):
+        raise tools.ContextTooLarge(48188)
+    monkeypatch.setattr(tools,'call',oversized)
+    async with tool_broker.endpoint(None,None,address,os.getuid()):
+        reply=await ToolClient(address,os.getuid()).call(uuid.uuid4(),{'action':'read_research_context'})
+    assert reply['status']=='rejected' and reply['result'] is None
+    assert reply['code']=='context_too_large' and reply['result_bytes']==48188
+    with pytest.raises(ValueError):
+        wire.Reply.model_validate_json(canonical(reply|{'status':'busy','code':'tool_busy'}),strict=True)

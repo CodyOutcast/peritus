@@ -256,7 +256,8 @@ async def test_empty_attempt_is_recorded_once_without_trials_or_an_unchanged_bac
         assert repeat['reason']=='unchanged_backlog_already_processed' and len(model.calls)==1
         async with pool.connection() as conn:
             assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==0
-            next_generation=await ideation.agenda(conn)
+            task=await (await conn.execute('SELECT idea_id FROM research_graph_task WHERE id=%s',(final['task_id'],))).fetchone()
+            next_generation=await ideation.agenda(conn,task['idea_id'])
             assert next_generation['ordinal']==1 and next_generation['mode']=='research_seeded'
 
 
@@ -430,7 +431,7 @@ async def test_ordinal_survives_legacy_source_rollback_and_seeding_uses_usage_an
         {'source_id':unused,'url':'https://one.example/b','claim':'Another retained claim.','excerpt':'Another observation.','sha256':'b'*64},
         {'source_id':other,'url':'https://two.example/c','claim':'An independent retained claim.','excerpt':'Independent observation.','sha256':'c'*64}]
     conn=Connection([{'generation':None},{'generation':{'version':ideation.VERSION,'ordinal':48}},[history],sources])
-    result=await ideation.agenda(conn)
+    result=await ideation.agenda(conn,uuid.uuid4())
     assert result['ordinal']==49 and result['mode']=='research_seeded' and result['review_due']
     assert [s['source_id'] for s in result['brief']['source_observations']]==[unused,other,used]
     assert result['unformalized_drafts'][0]['state']=='unformalized_untested'
@@ -509,3 +510,35 @@ def test_invention_and_experiment_share_supported_horizons_without_silent_ground
         assert ExperimentParameters.model_validate({'feature':'steady_return_fraction','lookback_minutes':15,
             'horizon_minutes':horizon,'top_n':3}).horizon_minutes==horizon
     with pytest.raises(ValueError):ideation.StrategyDraft.model_validate(draft(horizon_minutes=17))
+
+
+@pytest.mark.asyncio
+async def test_full_recent_window_does_not_starve_older_drafts_or_leak_other_ideas(database):
+    from psycopg.types.json import Jsonb
+    idea,other=uuid.uuid4(),uuid.uuid4()
+    async with make_pool(database) as pool,pool.connection() as conn:
+        assert conn.info.dbname=='peritus_test'
+        await conn.execute('''CREATE TEMP TABLE research_note
+            (id uuid,tool_call_id uuid,idea_id uuid,kind text,text text,created_at integer);
+            CREATE TEMP TABLE research_tool_call(id uuid,graph_task_id text,action text,request jsonb,result jsonb)''')
+        old=set()
+        for i in range(34):
+            note,call=uuid.uuid4(),uuid.uuid4()
+            original=draft(question=f'Question {i} about a distinct bounded draft and its prediction.',
+                           reference=f'Original observable reference {i}')
+            text=canonical({'version':'strategy_draft_v1','draft':original}).decode()
+            await conn.execute("INSERT INTO research_note VALUES(%s,%s,%s,'finding',%s,%s)",
+                               (note,call,other if i==9 else idea,text,i))
+            await conn.execute("INSERT INTO research_tool_call VALUES(%s,%s,'record_note',NULL,%s)",
+                               (call,str(uuid.uuid4()),Jsonb({'data':{'note_id':str(note)}})))
+            if i>=10:
+                await conn.execute("INSERT INTO research_tool_call VALUES(%s,NULL,'propose_hypothesis',%s,NULL)",
+                    (uuid.uuid4(),Jsonb({'card':{'invention':{'draft_note_id':str(note)}}})))
+            elif i<9:old.add(str(note))
+        result=await ideation.agenda(conn,idea)
+        choices=result['unformalized_drafts']
+        assert len(choices)==3 and {d['note_id'] for d in choices}<=old
+        assert len({d['core_hash'] for d in choices})==3
+        assert not any(d['question'] in result['brief']['recent_questions'] for d in choices)
+        assert len(result['brief']['recent_questions'])==12
+        assert all(d['question'] not in str(ideation.invention_prompt(result)) for d in choices)

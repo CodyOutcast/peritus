@@ -150,16 +150,23 @@ flowchart TB
     class enable,owner gate
 ```
 
-The historical protocol counts backward from the latest completed UTC day to
-select the latest **21 quality-eligible days within the existing 28-day audit
-horizon**. Skip ineligible calendar dates: the older fourteen are development,
-the newer seven are protected historical OOS. Selection uses data quality and
-prior exposure only, never candidate returns. Protect OOS before development
-reads. Previously disclosed dates cannot be relabeled untouched; when fewer than
-seven unused eligible days exist, protect the unused prefix and collect the
-remainder automatically. Development can continue on its frozen fourteen dates.
-The one unchanged passing candidate then receives three future live quote-shadow
-days; there is no post-OOS optimization.
+The 26 December rolling historical test counts backward from the latest
+completed UTC day. Within the **28-day audit horizon**, select the seven
+latest eligible test dates with fourteen earlier eligible development dates.
+Protect the test period before development reads. Exclude development
+disclosures, live shadow periods, outstanding commitments and legacy disclosures.
+Ignore a retired program's calendar estimate. Historical tests of successive
+programs may overlap. Report previously tested dates because overlapping tests
+share observations and provide less independent evidence.
+
+Select dates by audit quality and data use alone. Freeze the fourteen
+development dates and continue development if additional test days are
+needed. Seal the first seven eligible dates from the protected boundary.
+Once the dates and one passing development candidate are ready, evaluate
+the frozen candidate on the available history as soon as the worker is free.
+Only a recorded evaluation establishes its outcome. Preserve every trial
+and result. The unchanged passing candidate then needs three future live
+quote-shadow days. No optimization follows the historical test.
 
 The 26 November eligible-day version permits segmented formal development and
 OOS. Store exact real UTC intervals, restart feature warmup within each interval,
@@ -722,7 +729,7 @@ days remains. Always report whole-account P&L, inventory, costs and drawdown too
 | Stage | Required frozen rules |
 | --- | --- |
 | 14-day development | SQN ≥3; positive net SOL P&L; ≥100 completed trades across ≥20 mints; DD <40%; complete counted robust study |
-| 7-day validation | Seal untouched historical UTC days before development reads; freeze one development winner before private OOS evaluation; no optimization; SQN ≥3/√2; positive net SOL P&L; ≥50 trades/10 mints; DD <40% |
+| 7-day validation | Withhold the historical UTC dates from development. Freeze one winner before private evaluation. Report overlap with previous tests. No optimization. SQN ≥3/√2, positive net SOL P&L, ≥50 trades/10 mints, DD <40% |
 | New-program shadow handoff | Reuse original 14-day development evidence and the unchanged passing OOS winner; no post-OOS calibration or optimization |
 | Legacy calibration | Older batches retain their frozen 14 + 7 calibration protocol and original shared ten-configuration allowance |
 | 3-day combined untouched shadow | Freeze/arm finalist before three full future UTC days; positive net SOL P&L; ≥20 trades/10 mints; DD <40%; accepted quote-backed execution/operation |

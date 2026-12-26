@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 
 from peritus.research import graph_spec as spec
 from peritus.research.files import canonical
+from peritus.research.planning_tables import columnar_rows,expanded_rows,nested_columns
 from peritus.research.job_fence import planning_fence,RETRYABLE
 from peritus.research.tool_client import ToolClient,ToolUnavailable
 from peritus.research.inference_client import InferenceClient
@@ -99,7 +100,7 @@ def memory_membership(data):
     return {'memory_call_id':data['memory_call_id'],
         'ideas':[{'idea_id':r['idea_id']} for r in data.get('ideas',[])[:10] if isinstance(r,dict) and 'idea_id' in r],
         'notes':[{k:r[k] for k in ('note_id','kind') if k in r} for r in data.get('notes',[])[:10] if isinstance(r,dict)],
-        'development_evidence':[{k:r[k] for k in ('run_id','outcome') if k in r}
+        'development_evidence':[{k:r[k] for k in ('run_id','outcome','matching_measurement','report_sha256') if k in r and (k!='report_sha256' or 'matching_measurement' in r)}
             for r in data.get('development_evidence',[])[:10] if isinstance(r,dict)],
         'sources':[{'source_id':r['source_id']} for r in data.get('sources',[])[:10] if isinstance(r,dict) and 'source_id' in r]}
 
@@ -128,56 +129,6 @@ def draft_alternatives(state):
         if len(alternatives)==3:
             break
     return alternatives
-
-
-def columnar_rows(rows):
-    """Losslessly remove repeated field names from uniform prompt-only rows."""
-    if not isinstance(rows,list) or not rows or not all(isinstance(row,dict) for row in rows):return rows
-    columns=list(rows[0])
-    if any(set(row)!=set(columns) for row in rows):return rows
-    table={'columns':columns,'rows':[[row[key] for key in columns] for row in rows]}
-    return table if len(canonical(table))<len(canonical(rows)) else rows
-
-
-def expanded_rows(value):
-    """Restore our lossless manifest tables before list-based prompt helpers."""
-    if isinstance(value,dict) and set(value)=={'columns','rows'}:
-        return [dict(zip(value['columns'],row,strict=True)) for row in value['rows']]
-    if isinstance(value,dict) and set(value)=={'columns','values','count'}:
-        rows=[{} for _ in range(value['count'])]
-        for key,column in zip(value['columns'],value['values'],strict=True):
-            indices=range(len(rows))
-            if isinstance(column,dict) and set(column)=={'present_rows_zero_based','values'}:
-                indices=column['present_rows_zero_based']
-                if indices!=sorted(set(indices)) or any(type(i) is not int or not 0<=i<len(rows) for i in indices):
-                    raise ValueError('Invalid sparse table row positions')
-                column=column['values']
-            items=([column['repeat']]*len(indices) if isinstance(column,dict) and set(column)=={'repeat'}
-                else expanded_rows(column))
-            for i,item in zip(indices,items,strict=True):rows[i][key]=item
-        return rows
-    return value
-
-
-def nested_columns(rows,*,sparse=False):
-    """Lossless column tables also share repeated nested keys and constants."""
-    rows=expanded_rows(rows)
-    if not isinstance(rows,list) or not rows or not all(isinstance(row,dict) for row in rows):return rows
-    keys=list(rows[0])
-    if any(set(row)!=set(keys) for row in rows):
-        if not sparse:return rows
-        keys=list(dict.fromkeys(key for row in rows for key in row))
-    if not keys:return rows
-    values=[]
-    for key in keys:
-        indices=[i for i,row in enumerate(rows) if key in row]
-        column=[rows[i][key] for i in indices]
-        packed={'repeat':column[0]} if all(item==column[0] for item in column) else nested_columns(column,sparse=sparse)
-        # A missing field and an explicitly unknown (null) metric are
-        # different evidence. Sparse columns retain exact present indices.
-        values.append(packed if len(indices)==len(rows) else {'present_rows_zero_based':indices,'values':packed})
-    table={'columns':keys,'values':values,'count':len(rows)}
-    return table if len(canonical(table))<len(canonical(rows)) else rows
 
 
 def compact_lesson_roles(lessons,*,summarize_older_books=False):
@@ -238,6 +189,10 @@ def related_card_view(reply):
 def expanded_planning(context):
     """Decode only known table paths without changing the sealed task context."""
     result={**context}
+    if 'backlog' in context:
+        backlog=context['backlog']
+        result['backlog']={**backlog,**{key:expanded_rows(backlog[key])
+            for key in ('opportunities','unproposed_hypothesis_cards') if key in backlog}}
     plan=context.get('research_plan')
     if isinstance(plan,dict):
         result['research_plan']={**plan,**{key:expanded_rows(plan[key])
@@ -426,6 +381,15 @@ def admission_manifest(context,health,receipt_id):
         'published_runs':('run_id','outcome')}
     context['backlog']={**backlog,**{name:[{k:v for k,v in row.items() if k in fields}
         for row in backlog.get(name,[])] for name,fields in keys.items()},'background_details_omitted':True}
+    if fits():return manifest
+    # Pending work is owned by the serial admission queue. A typed inventory
+    # suffices here. Its full scope stays in the original immutable receipt.
+    backlog=context['backlog']
+    keys={'opportunities':'proposal_id','unproposed_hypothesis_cards':'note_id',
+        'variants':'variant_id','published_runs':'run_id'}
+    context['backlog']={**backlog,**{name:[{key:row[key]} for row in backlog[name]]
+        for name,key in keys.items() if name in backlog and all(key in row for row in backlog[name])},
+        'pending_details_in_original_receipt':True}
     if fits():return manifest
     return None
 
@@ -714,7 +678,7 @@ class Runtime:
             prompt['shared_memory']=compact(prompt['shared_memory'],4000)
             # Required card bodies fit the normal reply allowance. Removing
             # optional notes/shared summaries must not hide a just-read card.
-            prompt['recent']=[compact(row) for row in recent]
+            prompt['recent']=[compact(row) for row in prompt['recent']]
         if len(canonical(prompt))>spec.MAX_CONTEXT:
             backlog=prompt['backlog']
             prompt['backlog']={**backlog,'variants':backlog.get('variants',[])[:3],
@@ -1460,6 +1424,14 @@ async def step(settings,*,tools=None,inference=None,saver_factory=None):
                 return {'state':'waiting','reason':'original_jobs_require_serial_worker' if discovery['original_jobs']
                     else 'pending_experiments_require_serial_worker','trading_authorized':False}
             revision=(await (await guard.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision']
+            input_hash=digest({'version':spec.VERSION,'source_hash':source_hash,'revision':revision})
+            async def observe_context(outcome,size=None):
+                return (await (await guard.execute('SELECT research_context_status(%s,%s,%s) AS reason',
+                    (input_hash,outcome,size))).fetchone())['reason']
+
+            async def context_wait(reason,size=None):
+                await observe_context(reason,size)
+                return {'state':'waiting','reason':reason,'trading_authorized':False}
             # Engineering identity changes cannot purchase another look at an
             # exhausted round's already-processed facts. New original evidence
             # or an actually eligible next window still gets its normal turn.
@@ -1469,13 +1441,18 @@ async def step(settings,*,tools=None,inference=None,saver_factory=None):
                     AND coalesce(manifest->'context'->'planning_round_allowance'->'remaining',
                         manifest->'context'->'round_allowance'->'remaining')='0'::jsonb) AS processed''',(revision,))).fetchone()
             if capacity['allowance'].get('remaining')==0 and capacity['processed']:
+                await observe_context('idle')
                 return {'state':'waiting','reason':'exhausted_round_unchanged_evidence','trading_authorized':False}
-            input_hash=digest({'version':spec.VERSION,'source_hash':source_hash,'revision':revision})
             old=await (await guard.execute("""SELECT id,result->>'reason' AS reason,finished_at
                 FROM research_graph_task WHERE input_hash=%s""",(input_hash,))).fetchone()
-            if old:return {'state':'waiting','reason':'unchanged_backlog_already_processed','task_id':old['id'],
-                'last_task_reason':old['reason'],'last_task_finished_at':old['finished_at'].isoformat(),
-                'trading_authorized':False}
+            if old:
+                # A terminal engineering stop on these exact facts is not a
+                # scientific conclusion. Report it without rearming paid work.
+                await observe_context(old['reason'] if old['reason'] in
+                    ('model_operation_terminal','scoped_context_exceeds_decision_bound') else 'idle')
+                return {'state':'waiting','reason':'unchanged_backlog_already_processed','task_id':old['id'],
+                    'last_task_reason':old['reason'],'last_task_finished_at':old['finished_at'].isoformat(),
+                    'trading_authorized':False}
             # Only the latest conclusion on these exact substantive facts can
             # suppress a new source's turn. Technical failure or newly reviewed
             # scientific semantics must remain eligible for ordinary recovery.
@@ -1486,29 +1463,38 @@ async def step(settings,*,tools=None,inference=None,saver_factory=None):
                 AND manifest->'context'->>'revision'=%s
                 ORDER BY created_at DESC,id DESC LIMIT 1''',(revision,))).fetchone()
             if spec.processed_frontier(prior,planning_hash):
+                await observe_context('idle')
                 return {'state':'waiting','reason':'unchanged_reviewed_frontier_already_processed',
                     'task_id':prior['id'],'last_task_reason':prior['reason'],
                     'last_task_finished_at':prior['finished_at'].isoformat(),'trading_authorized':False}
             context_id=uuid.uuid5(uuid.NAMESPACE_URL,'peritus/context/'+input_hash)
-            reply=await tools.call(context_id,{'action':'read_research_context'})
-            if reply['status']!='completed':return {'state':'waiting','reason':'scoped_context_unavailable','trading_authorized':False}
+            if delay:=await observe_context('check'):
+                return {'state':'waiting','reason':delay,'trading_authorized':False}
+            try:reply=await tools.call(context_id,{'action':'read_research_context'})
+            except ToolUnavailable:return await context_wait('scoped_context_unavailable')
+            if reply['status']!='completed':
+                reason={'context_too_large':'scoped_context_exceeds_result_bound',
+                    'policy_rejected':'scoped_context_rejected','request_rejected':'scoped_context_rejected',
+                    'tool_busy':'scoped_context_busy'}.get(reply.get('code'),'scoped_context_unavailable')
+                return await context_wait(reason,reply.get('result_bytes'))
             context=reply['result']['data']
             if (context['source_hash']!=source_hash or context['revision']!=revision
                 or context.get('planning_contract_hash')!=planning_hash):
-                return {'state':'waiting','reason':'scoped_context_identity_changed','trading_authorized':False}
+                return await context_wait('scoped_context_identity_changed')
             # A prior failed insert can leave a durable context receipt. Reuse
             # its identity and facts, but never use its old liveness timestamps.
             value,reasons=await readiness(guard.connection,source_hash,expected_auditor)
             if reasons:return {'state':'waiting','reasons':reasons,'trading_authorized':False}
             current=(await (await guard.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision']
-            if current!=revision:return {'state':'waiting','reason':'scoped_context_identity_changed','trading_authorized':False}
+            if current!=revision:return await context_wait('scoped_context_identity_changed')
             manifest=admission_manifest(context,value,context_id)
             if manifest is None:
-                return {'state':'waiting','reason':'scoped_context_exceeds_admission_bound','trading_authorized':False}
+                return await context_wait('scoped_context_exceeds_admission_bound')
             context=manifest['context']
             task_id=str(uuid.uuid5(uuid.UUID(context['idea_id']),input_hash))
             await guard.execute('''INSERT INTO research_graph_task(id,idea_id,source_hash,input_hash,manifest,owner_pid)
                 VALUES(%s,%s,%s,%s,%s,pg_backend_pid())''',(task_id,uuid.UUID(context['idea_id']),source_hash,input_hash,Jsonb(manifest)))
+            await observe_context('admitted')
             row={'id':task_id,'manifest':manifest}
             initial={'task_id':task_id,'idea_id':context['idea_id'],'context':context,'step':0,'deferrals':0,
                 'recent':[],'reviews':[],'job_id':None,'job':None,'status':'new','reason':'admitted',

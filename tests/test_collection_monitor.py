@@ -23,6 +23,7 @@ HOST={'disk_free':20*1024**3,'memory_available':1024**3,'clock_synchronized':Tru
 def healthy(now):
     return {'database_at':now.isoformat(),'snapshot_minutes':60,'future_rounds':False,
         'overdue_archives':0,'unrecovered_gaps':0,'overdue_verifications':0,'rpc_daily':0,'rpc_monthly':0,
+        'verification_backlog':{'retained':0,'missing_signature':0,'exhausted':0,'fetchable':0,'oldest_fetchable_seconds':None},
         'shadow_protection_required':False,'execution_protection_required':False}
 
 
@@ -66,7 +67,9 @@ def test_budget_pause_is_distinguished_from_failed_or_stale_supervision(change,s
 async def seed_health(pool):
     async with pool.connection() as conn:
         now=(await (await conn.execute('SELECT now() AS now')).fetchone())['now']
-        for offset in range(2,62):
+        # Supply the next settling minute too. The database clock can roll
+        # over between seeding and the second independent monitor check.
+        for offset in range(1,62):
             due=now.replace(second=0,microsecond=0)-timedelta(minutes=offset);identity=uuid.uuid4()
             await conn.execute('''INSERT INTO artifact(id,kind,relative_path,sha256,byte_size,row_count,verified_remote_at)
                 VALUES(%s,'fixture',%s,%s,0,0,now())''',(identity,str(identity),'0'*64))
@@ -85,7 +88,7 @@ async def test_actual_aggregate_window_and_guarded_health_do_not_accept_uptime_a
         assert report['health']['snapshot_minutes']==60
         assert report['research_data_accepted'] is False and report['trading_authorized'] is False
         async with pool.connection() as conn:
-            await conn.execute('DELETE FROM snapshot_round WHERE due_at=(SELECT min(due_at) FROM snapshot_round)')
+            await conn.execute("DELETE FROM snapshot_round WHERE due_at=date_trunc('minute',now())-interval '30 minutes'")
         report=await subject.inspect(pool,settings,HOST,datetime.now(timezone.utc))
         assert report['checks_failed']==['monitor_snapshot_minutes']
         async with pool.connection() as conn:
@@ -363,3 +366,28 @@ async def test_heartbeat_failure_is_visible_in_persisted_health_and_recovery_res
                 stored=await (await conn.execute("SELECT state,details FROM service_status WHERE name='collection_monitor'")).fetchone()
                 assert stored['state']=='healthy' and stored['details']==recovered
             assert 'private-token' not in json.dumps(first) and 'private fixture' not in json.dumps(first)
+
+
+@pytest.mark.asyncio
+async def test_overdue_categories_partition_backlog_and_fetch_alert_is_independent(settings):
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        async with pool.connection() as conn:
+            linked=(await (await conn.execute('SELECT id FROM artifact LIMIT 1')).fetchone())['id']
+            for i,(artifact,attempts,signature,minutes) in enumerate([
+                    (linked,8,None,20),(None,8,'seen',20),(None,1,None,24),
+                    (None,1,'seen',21),(None,7,'seen',27),(None,0,'seen',12)],1):
+                await conn.execute("""INSERT INTO market(mint,source,first_seen,last_seen,migration_signature,
+                    verification_artifact,verification_attempts) VALUES(%s,'fixture',now()-%s*interval '1 minute',now(),%s,%s,%s)""",
+                    (str(i)*32,minutes,signature,artifact,attempts))
+        report=await subject.inspect(pool,settings,HOST,datetime.now(timezone.utc))
+        health=report['health'];q=health['verification_backlog']
+        assert health['overdue_verifications']==5==sum(q[k] for k in ('retained','missing_signature','exhausted','fetchable'))
+        assert q['fetchable']==2 and 1620<=q['oldest_fetchable_seconds']<1680
+        assert q['retained']==q['missing_signature']==q['exhausted']==1
+        assert set(report['checks_failed'])=={'monitor_overdue_verifications','monitor_verification_fetch'}
+        async with pool.connection() as conn:
+            await conn.execute("UPDATE market SET verification_attempts=8 WHERE migration_signature IS NOT NULL")
+        report=await subject.inspect(pool,settings,HOST,datetime.now(timezone.utc))
+        assert report['checks_failed']==['monitor_overdue_verifications']
+        assert report['health']['verification_backlog']['oldest_fetchable_seconds'] is None

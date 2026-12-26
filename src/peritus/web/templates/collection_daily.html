@@ -1,18 +1,14 @@
 <section id="collection-daily" class="panel" aria-labelledby="collection-daily-title">
-  <div class="panel-heading"><h2 id="collection-daily-title">Collection health</h2><span id="collection-daily-state" class="badge warning">CHECKING</span></div>
-  <h3 id="collection-daily-verdict" class="daily-verdict" aria-live="polite">Checking collection status…</h3>
-  <p id="collection-daily-freshness" class="daily-updated">Waiting for the latest scheduled check.</p>
-  <div id="collection-daily-actions" class="daily-actions"></div>
+  <div class="panel-heading now-heading"><h2 id="collection-daily-title"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg>Collection health</h2><span id="collection-daily-state" class="badge" data-tone="neutral">CHECKING</span></div>
+  <div class="collection-body">
+    <div class="capture-ring" aria-label="Minutes captured in the last settled hour">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle id="capture-fill" cx="50" cy="50" r="44" pathLength="60" stroke-dasharray="0 60"/></svg>
+      <span><strong id="capture-minutes">—</strong> / 60<small>min · last hour</small></span>
+    </div>
+    <div><h3 id="collection-daily-verdict" class="daily-verdict" aria-live="polite">Checking capture…</h3>
+      <p id="collection-daily-freshness" class="daily-updated">Waiting for a scheduled check.</p>
+      <div id="collection-daily-actions" class="daily-actions"></div>
+    </div>
+  </div>
   <div id="collection-daily-checks" class="daily-checks" aria-label="Evidence safeguards"></div>
-  <div id="collection-daily-metrics" class="daily-metrics"></div>
-  <div id="collection-daily-comparison" class="table-scroll"></div>
-  <details id="collection-daily-details" class="daily-details"><summary>Collection history &amp; diagnostics</summary>
-    <p id="collection-daily-context" class="daily-context"></p>
-    <details class="evidence-details"><summary>Storage cleanup</summary>
-    <p class="muted prose">Recent market data stays local when space permits; verified older originals remain in COS. Active work and unverified evidence stay protected.</p>
-    <div id="cleanup-status" aria-live="polite"><p>Waiting for scheduled cleanup evidence.</p></div>
-    </details>
-    <div id="collection-daily-days"></div>
-    <p class="muted prose">Summary calendar: Asia/Shanghai. Research acceptance uses full UTC days separately. Resource extrema cover observed samples only; unobserved intervals remain unknown. This same-host page is inaccessible during a host outage and provides no independent outage notification.</p>
-  </details>
 </section>

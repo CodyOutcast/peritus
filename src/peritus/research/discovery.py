@@ -131,7 +131,7 @@ async def propose(conn,settings,call_id,request,graph_task_id):
     if graph_task_id:
         task=await (await conn.execute('SELECT manifest FROM research_graph_task WHERE id=%s',(str(graph_task_id),))).fetchone()
         if task:plan['agenda_hash']=task['manifest'].get('context',{}).get('research_plan',{}).get('plan_hash')
-    preflight=await learning.preflight(conn,health,calculation,slots) if not blockers else None
+    preflight=await learning.preflight(conn,health,calculation,slots,policy.digest) if not blockers else None
     if preflight:
         return {'version':'research_experiment_disposition_v1','proposal_id':str(call_id),
             'purpose':request.purpose,

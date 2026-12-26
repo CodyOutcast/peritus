@@ -214,3 +214,69 @@ async def test_prompt_with_large_original_card_keeps_financial_diagnostics_insid
     if isinstance(lessons,dict):
         lessons=[dict(zip(lessons['columns'],row)) for row in lessons['rows']]
     assert all(row['observed_diagnostics']['books']['candidate']['negative_observed_pnl'] is True for row in lessons)
+
+
+def test_all_stability_books_and_observed_day_support_survive_lessons():
+    from peritus.engine.study import ROLES,NEIGHBORS
+    books={role:{'metrics':{'account_currency':'SOL'}} for role in (*ROLES,*NEIGHBORS)}
+    assert learning.diagnostics({'books':books})['books'].keys()==books.keys()
+    value=json.loads((Path(__file__).parent/'fixtures/research_activity_imbalance_learning_digest.json').read_text())
+    assert learning.lesson(value)['edge_evidence']['roles']['candidate']['positive_observed_days']==0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('measurement',['residual_momentum',['steady_return_fraction','momentum']])
+async def test_frozen_draft_retrieves_matching_original_in_one_scoped_receipt(settings,measurement):
+    from peritus.research import memory,ideation
+    from test_strategy_creation import draft
+    settings=local_settings(settings);task=uuid.uuid4()
+    async with make_pool(settings.database_dsn) as pool, pool.connection() as conn:
+        blend=isinstance(measurement,list)
+        run,_,_=await original(conn,settings,summary={'modeled_net_pnl_account':'-1'},
+            components=list(reversed(measurement)) if blend else None)
+        if blend:
+            for _ in range(4):
+                await original(conn,settings,components=['price_reversal','price_path_efficiency'])
+        await conn.commit()  # The immutable learning digest is published after commit.
+        anchor=(await (await conn.execute("SELECT idea_id FROM strategy_variant LIMIT 1")).fetchone())['idea_id']
+        async def retain(name,body):
+            result=await tools.call(pool,settings,uuid.uuid5(task,name),{'action':'record_note',
+                'idea_id':str(anchor),'kind':'finding','text':canonical(body).decode()})
+            return str(result['data']['note_id'])
+        chosen=ideation.StrategyDraft.model_validate(draft(measurement=measurement))
+        identity=await retain('draft/1',{'draft':chosen.model_dump()})
+        await retain('draft/manifest',{'selected_index':1,'draft_note_ids':[str(uuid.uuid4()),identity]})
+        scoped=await memory.retrieve(conn,'Why does this price path change?',5,draft_baseline=anchor,draft_task=task)
+        item=scoped['development_evidence'][0]
+        assert item['run_id']==run and item['matching_measurement']==measurement
+        assert item['report_sha256'] and len({r['run_id'] for r in scoped['development_evidence']})==len(scoped['development_evidence'])
+        assert scoped['experiment_admission'] is False
+        ordinary=await memory.retrieve(conn,'[residual_momentum] Why does this price path change?',5)
+        assert all('matching_measurement' not in r for r in ordinary['development_evidence'])
+
+
+@pytest.mark.parametrize('measurement',['rank_blend',['momentum','momentum'],['momentum','rank_blend']])
+def test_draft_requires_explicit_distinct_simple_blend_terms(measurement):
+    from peritus.research import ideation
+    from test_strategy_creation import draft
+    with pytest.raises(ValueError):ideation.StrategyDraft.model_validate(draft(measurement=measurement))
+
+
+def test_measured_questions_break_tie_without_erasing_technical_debits():
+    coverage={'price_reversal':(1,0,1,1),'momentum':(1,0,1,0)}
+    plan=learning.agenda({'data':{'development_data_ready':True}},{'remaining':1},[],list(coverage),coverage)
+    assert [q['feature'] for q in plan['questions']]==['momentum','price_reversal']
+    assert plan['breadth_coverage']['rows']==[['momentum',1,0,1,0],['price_reversal',1,0,1,1]]
+
+
+def test_nonexclusive_screen_failures_keep_unknowns_and_comparisons_separate():
+    from peritus.engine.edge import support_failures
+    value=json.loads((Path(__file__).parent/'fixtures/research_activity_imbalance_learning_digest.json').read_text())
+    roles=value['edge_diagnostic']['roles']
+    reasons=support_failures(roles,'observed_activity_imbalance')
+    assert {'nonpositive_complete_net','positive_days_below_60_percent'}<=set(reasons)
+    roles['candidate'].update(complete_net_return=None,net_per_reserved_lamport=None)
+    roles['uniform_top_n']['net_per_reserved_lamport']=None
+    reasons=support_failures(roles,'observed_activity_imbalance')
+    assert {'unknown_complete_net','uniform_top_n_incomplete','positive_days_below_60_percent'}<=set(reasons)
+    assert not any('did_not_beat' in r for r in reasons)

@@ -5,7 +5,10 @@ or experiment is created by proposing an explanation. All empirical references
 are original published development evidence, never private future periods.
 """
 import hashlib
+import json
 import uuid
+
+from psycopg.types.json import Jsonb
 
 from peritus.research.files import canonical
 from peritus.research import registry
@@ -17,7 +20,24 @@ SCOPE='untrusted_hypothesis_card'
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 
 
-async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None):
+async def frozen_measurement(conn,task):
+    # Only the deterministic current-task draft/memory operation reaches this
+    # lookup. No parsing of free text or model-provided retrieval instructions.
+    manifest=uuid.uuid5(task,'draft/manifest')
+    slots=[uuid.uuid5(task,'draft/'+str(i)) for i in range(3)]
+    rows=await (await conn.execute("""SELECT id,tool_call_id,text FROM research_note
+        WHERE kind='finding' AND tool_call_id=ANY(%s)""",([manifest,*slots],))).fetchall()
+    notes={row['tool_call_id']:row for row in rows}
+    if manifest not in notes:return None
+    batch=json.loads(notes[manifest]['text'])
+    index=batch['selected_index']
+    if type(index) is not int or not 0<=index<len(slots):return None
+    chosen=notes.get(slots[index])
+    if not chosen or str(chosen['id'])!=batch['draft_note_ids'][index]:return None
+    return json.loads(chosen['text'])['draft'].get('measurement')
+
+
+async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None,draft_task=None):
     # A planner can recover the exact original named by a scoped lesson even
     # after newer unrelated results have filled the bounded recent menu.
     try:target_run=uuid.UUID(query.strip())
@@ -60,6 +80,27 @@ async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None):
         AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
       ORDER BY row_number() OVER (PARTITION BY v.idea_id ORDER BY r.finished_at DESC,r.id),r.finished_at DESC,r.id LIMIT %s''',(target_run,target_run,ids,patterns,patterns,candidates))).fetchall()
     runs=diverse(runs,limit,lambda row:row['idea_id'])
+    measurement=await frozen_measurement(conn,draft_task) if draft_task else None
+    if measurement:
+        components=sorted(measurement) if isinstance(measurement,list) else []
+        feature='rank_blend' if components else measurement
+        # Only the post-invention broker read uses this path. Keep exact
+        # report identities and let the author decide which originals to cite.
+        related=await (await conn.execute("""SELECT r.id AS run_id,r.variant_id,v.idea_id,r.batch_id,
+            r.kind,r.state,r.outcome,r.config_hash,r.source_hash,r.dataset_hash,r.finished_at,
+            a.sha256 AS report_sha256,%s::jsonb AS matching_measurement
+            FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id
+            JOIN research_artifact a ON a.run_id=r.id AND a.name='report.json'
+            JOIN research_learning_digest d ON d.run_id=r.id
+            WHERE r.state='completed' AND r.kind IN ('factor_screen','portfolio_replay','replay_study')
+              AND r.config->>'feature'=%s AND r.config->>'signal_currency'='SOL'
+              AND (%s<>'rank_blend' OR
+                (SELECT jsonb_agg(c->'feature' ORDER BY c->>'feature')
+                 FROM jsonb_array_elements(r.config->'components') c)=%s::jsonb)
+            ORDER BY d.recorded_at DESC,d.run_id LIMIT 3""",
+            (Jsonb(measurement),feature,feature,Jsonb(components)))).fetchall()
+        pinned={row['run_id'] for row in related}
+        runs=(related+[row for row in runs if row['run_id'] not in pinned])[:limit]
     failures=await (await conn.execute('''SELECT r.id AS run_id,v.idea_id,r.variant_id,r.batch_id,r.kind,r.state,
       r.config_hash,r.source_hash,r.dataset_hash,left(r.error_type,100) AS error_type,r.finished_at
       FROM research_run r JOIN strategy_variant v ON v.id=r.variant_id JOIN alpha_idea i ON i.id=v.idea_id

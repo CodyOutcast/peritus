@@ -1442,8 +1442,15 @@ BEGIN
       OR (NOT EXISTS(SELECT FROM schema_migration WHERE name='137_daily_monitor_identity_projection.sql')
         AND position('a.id<>s.id' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0)
       OR (EXISTS(SELECT FROM schema_migration WHERE name='137_daily_monitor_identity_projection.sql')
-        AND (position('public.collection_round_identity(s.id)' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
-          OR NOT EXISTS(SELECT FROM schema_migration WHERE name='136_native_round_identity_projection.sql'))) THEN
+        AND NOT EXISTS(SELECT FROM schema_migration WHERE name='136_native_round_identity_projection.sql'))
+      OR (EXISTS(SELECT FROM schema_migration WHERE name='137_daily_monitor_identity_projection.sql')
+        AND NOT EXISTS(SELECT FROM schema_migration WHERE name='148_daily_guard_once.sql')
+        AND position('public.collection_round_identity(s.id)' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0)
+      OR (EXISTS(SELECT FROM schema_migration WHERE name='148_daily_guard_once.sql')
+        AND (NOT EXISTS(SELECT FROM schema_migration WHERE name='137_daily_monitor_identity_projection.sql')
+          OR position('SELECT public.native_round_identity_guard_epoch_v1() AS value' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
+          OR position('p.round_id=s.id AND p.guard_epoch=epoch.value' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0
+          OR position('coalesce(p.input_hash,public.collection_round_identity_exact_v1(s.id))' IN pg_get_functiondef('public.collection_daily_evidence(date)'::regprocedure))=0)) THEN
       RAISE EXCEPTION 'Daily collection identity proof projection is missing';
     END IF;
   END IF;

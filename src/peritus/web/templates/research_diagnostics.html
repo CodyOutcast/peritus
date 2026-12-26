@@ -1,0 +1,29 @@
+{% set work=data.research_diagnostics %}
+<details id="research-supervision" class="evidence-details"><summary>Worker and planner history</summary>
+  <p id="research-watchdog" class="section-note">{{ work.watchdog_line }}</p>
+  <p id="research-last-planner" class="section-note">{{ work.planner_line }}</p>
+  <p id="research-current-worker" class="section-note">{{ work.worker_line }}</p>
+</details>
+<details class="evidence-details">
+  <summary>Technical failures <span id="research-failure-count">({{ work.failure_count }})</span></summary>
+  <p class="section-note">Attempt counts and reasons come from the original worker records.</p>
+  <p id="research-failure-empty" class="section-note"{% if work.failures %} hidden{% endif %}>No technical failures in this program or round.</p>
+  <div class="table-scroll" id="research-failure-table"{% if not work.failures %} hidden{% endif %}>
+    <table><thead><tr><th scope="col">Research job</th><th scope="col">Queued</th><th scope="col">Failed</th><th scope="col">Attempts used</th><th scope="col">Recorded reason</th></tr></thead>
+      <tbody id="research-failures">{% for job in work.failures %}<tr>
+        <th scope="row">{{ job.feature|replace('_',' ') }} · {{ job.kind|replace('_',' ') }}<br><small>{{ job.id }}</small>{% if job.run_id %}<br><a href="/research/{{ job.run_id }}">Run evidence</a>{% endif %}</th>
+        <td>{{ job.created_display }}</td><td>{{ job.finished_display }}</td><td>{{ job.attempt }} / 2</td><td>{{ job.reason_display }}</td>
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <p id="research-failure-limit" class="section-note"{% if work.failure_count <= 50 %} hidden{% endif %}>Showing the latest 50 failures.</p>
+</details>
+<details class="evidence-details">
+  <summary>Blocked opportunities and reviews <span id="research-held-count">({{ work.held|length }})</span></summary>
+  <div id="research-held">{% for item in work.held %}
+    <article class="service"><div><h3>{{ (item.feature or 'Feature unavailable')|replace('_',' ') }} · {{ item.state|replace('_',' ') }}</h3>
+      <p>{{ item.hold_display }}</p><small>{{ item.created_display }}{% if item.updated_display %} · updated {{ item.updated_display }}{% endif %} · {{ item.proposal_id }}</small>
+      {% if item.run_id %}<br><a class="quiet-link" href="/research/{{ item.run_id }}">Original development evidence</a>{% endif %}
+    </div></article>
+  {% else %}<p class="section-note">No blocked or review-required opportunities in the current scope.</p>{% endfor %}</div>
+</details>

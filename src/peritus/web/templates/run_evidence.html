@@ -1,18 +1,102 @@
-  {% if run %}
-  <section class="panel"><div class="panel-heading"><h2>Run evidence</h2><span class="tag">{{ run.state|upper }}</span></div><h3>{{ run.search_family|replace('_',' ') }}</h3><p class="muted prose">{{ run.config.mechanism }}</p><p class="muted prose">Falsifier: {{ run.config.falsifier }}</p>
-  {% set screen=run.summary.get('screen',{}) %}{% set quality=run.summary.get('data',{}) %}
+{% if run %}
+<section class="panel run-evidence">
+  {% set screen=run.summary.get('screen') or {} %}
+  {% set quality=run.summary.get('data') or {} %}
+  {% set edge=screen.get('edge_diagnostic') %}
+  <div class="panel-heading">
+    <h2>{{ (run.config.get('title') or run.config.get('feature') or run.search_family)|replace('_',' ')|capitalize }}</h2>
+    <span class="tag">{{ run.kind|replace('_',' ')|capitalize }} · {{ run.state|replace('_',' ') }}</span>
+  </div>
+  {% if run.error_type %}<p class="value-negative">{{ run.error_type }}</p>{% endif %}
   {% if run.kind=='replay_study' %}{% include 'study_metrics.html' %}{% elif run.kind=='portfolio_replay' %}{% include 'replay_metrics.html' %}{% else %}
+
+  {% if edge %}
+    {% macro rate(v) %}{{ '%.2f%%'|format(v*100) if v is number else '—' }}{% endmacro %}
+    <h3 class="screen-decision">{{ 'Supports a matching development study only' if edge.screen_supports_portfolio_study else 'Does not support advancement to a portfolio study' }}</h3>
+    <p class="muted prose">The screen compares overlapping opportunities. It does not measure portfolio returns or SQN.</p>
+    {% set candidate=edge.roles.get('candidate') %}
+    {% if candidate %}
+    <div class="research-metrics">
+      <div><span>Observed net return</span><strong>{{ rate(candidate.observed_net_return) }}</strong><small>After explicit costs</small></div>
+      <div><span>Complete net return</span><strong>{{ rate(candidate.complete_net_return) }}</strong><small>{{ 'All outcomes' if candidate.complete_net_return is number else 'Incomplete evidence' }}</small></div>
+      <div><span>Unavailable exits</span><strong>{{ candidate.counts.get('exit_unavailable',0) }}</strong><small>{{ candidate.counts.get('observed',0) }} observed outcomes</small></div>
+      <div><span>Positive days</span><strong>{{ candidate.get('positive_observed_days','—') }} / {{ candidate.get('observed_utc_days','—') }}</strong><small>Observed UTC days</small></div>
+    </div>
+    {% endif %}
+    {% set scale=namespace(limit=0) %}
+    {% for role,m in edge.roles.items() if m.observed_net_return is number %}
+      {% set scale.limit=[scale.limit,m.observed_net_return|abs]|max %}
+    {% endfor %}
+    <div class="screen-comparison">
+      <section aria-labelledby="return-title"><h3 id="return-title">Observed net return</h3>
+      {% for role,m in edge.roles.items() %}
+        {% set net=m.observed_net_return %}
+        {% set width=net|abs*98/scale.limit if net is number and scale.limit else 0 %}
+        <div class="return-row"><span>{{ role|replace('_',' ')|capitalize }}</span>
+          <svg viewBox="0 0 200 22" preserveAspectRatio="none" aria-hidden="true">
+            <line x1="100" y1="0" x2="100" y2="22"/>
+            {% if net is number %}<rect class="{{ 'value-negative' if net < 0 else 'value-positive' }}" x="{{ 100-width if net < 0 else 100 }}" y="5" width="{{ width }}" height="12" rx="3"/>{% endif %}
+          </svg>
+          <strong>{{ rate(net) }}</strong>
+        </div>
+      {% endfor %}
+      <small>Zero at center · Net return uses observed entry notional</small></section>
+      <section><h3>{{ 'Study checks that failed' if run.get('screen_failures') else 'Study checks' }}</h3>
+      {% if run.get('screen_failures') %}<ul>{% for reason in run.screen_failures %}<li>{{ reason|replace('_',' ')|capitalize }}</li>{% endfor %}</ul>
+      {% else %}<p class="muted prose">No component failures recorded.</p>{% endif %}</section>
+    </div>
+    <details class="evidence-details"><summary>All comparison metrics and missing outcomes</summary>
+    <h3>Independent cost-aware edge diagnostic</h3>
+    <p class="muted prose">Original 14-day coverage {{ 'complete' if edge.original_coverage_complete else 'insufficient' }}. {{ edge.abstained_decisions }} of {{ edge.formed_decisions }} formed decisions abstained.</p>
+  <div class="table-scroll"><table>
+    <thead><tr><th>Diagnostic role</th><th>Observed gross return</th><th>Observed net return</th>
+      <th>Complete net return</th><th>Costs / entry notional</th><th>Observed outcomes</th>
+      <th>Distinct mints</th><th>Repeat share</th><th>Unavailable exits</th><th>Positive / observed UTC days</th></tr></thead>
+    <tbody>{% for role,m in edge.roles.items() %}<tr>
+      <th>{{ role|replace('_',' ') }}</th><td>{{ rate(m.observed_gross_reference_return) }}</td>
+      <td>{{ rate(m.observed_net_return) }}</td><td>{{ rate(m.complete_net_return) }}</td>
+      <td>{{ rate(m.explicit_cost_over_entry_notional) }}</td><td>{{ m.counts.get('observed',0) }}</td>
+      <td>{{ m.get('distinct_observed_mints','—') }}</td>
+      <td>{{ rate(1-m.distinct_observed_mints/m.counts.observed) if m.counts.get('observed') and m.get('distinct_observed_mints') is number else '—' }}</td>
+      <td>{{ m.counts.get('exit_unavailable',0) }}</td>
+      <td>{{ m.get('positive_observed_days','—') }} / {{ m.observed_utc_days }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="muted prose">Gross averages reference returns. Net and costs use observed entry notional. Unknown exits withhold the complete return. Repeat share counts observations after the first for each mint, divided by all observed outcomes. These observations can overlap.</p>
+  {% for role,m in edge.roles.items() %}
+    {% if m.counts.get('entry_unavailable') or m.counts.get('exit_unavailable') or m.counts.get('right_censored') %}
+    <details><summary>{{ role|replace('_',' ') }} · {{ m.counts.get('entry_unavailable',0) }} unavailable entries · {{ m.counts.get('exit_unavailable',0) }} unavailable exits · {{ m.counts.get('right_censored',0) }} censored</summary>
+    {% for day,d in m.get('daily',{}).items()|sort %}
+      {% if d.get('entry_unavailable') or d.get('exit_unavailable') or d.get('right_censored') %}
+      <p>{{ day }} UTC{% for key,count in d.items()|sort if key.startswith('reason_') or key=='right_censored' %} · {{ key|replace('reason_','')|replace('_',' ') }} {{ count }}{% endfor %}</p>
+      {% endif %}
+    {% endfor %}</details>
+    {% endif %}
+  {% endfor %}
+    </details>
+    <details class="evidence-details"><summary>Sample coverage and formation rules</summary>
+  {% endif %}
   <p class="muted prose">{% if run.config.get('direction')=='long_only' %}Long-only · top {{ run.config.top_n }} selection · {{ run.config.horizon_minutes }}-minute label horizon. This screen's overlapping cohorts are diagnostics, not a simulated position book.{% else %}Legacy exploratory configuration. This run predates the fixed top-N long-only contract; its evidence remains unchanged.{% endif %}</p>
   <div class="metrics"><article><span>Audited data hours</span><strong>{{ '%.2f'|format(quality.get('span_hours',0)) }}</strong><small>Seven-day capture gate {{ 'passed' if quality.get('capture_seven_day_gate') else 'pending' }}</small></article><article><span>Complete horizon decisions</span><strong>{{ screen.get('complete_decisions',0) }}</strong><small>Fixed formation cohorts</small></article><article><span>Missing matured outcomes</span><strong>{{ screen.get('missing_matured_outcomes',0) }}</strong><small>Retained in evidence</small></article><article><span>Descriptive rank IC</span><strong>{{ '%.3f'|format(screen.descriptive_mean_rank_ic) if screen.get('descriptive_mean_rank_ic') is not none else '—' }}</strong><small>No statistical acceptance claim</small></article></div>
-  {% if screen.get('edge_diagnostic') %}{% set edge=screen.edge_diagnostic %}
-  <h3>Independent cost-aware edge diagnostic</h3>
-  <p class="muted prose">{{ 'Supports a matching development study only' if edge.screen_supports_portfolio_study else 'Does not support advancement to a portfolio study' }}. Original 14-day coverage {{ 'complete' if edge.original_coverage_complete else 'insufficient' }}. {{ edge.abstained_decisions }} of {{ edge.formed_decisions }} formed decisions abstained. These are dependent fixed-reservation opportunity labels, never a portfolio NAV or SQN.</p>
-  <div class="table-scroll"><table><thead><tr><th>Diagnostic role</th><th>Observed gross return</th><th>Observed net return</th><th>Complete net return</th><th>Observed outcomes</th><th>Unavailable exits</th><th>UTC days</th></tr></thead><tbody>{% for role,metrics in edge.roles.items() %}<tr><th>{{ role|replace('_',' ') }}</th><td>{{ '%.2f%%'|format(metrics.observed_gross_reference_return*100) if metrics.observed_gross_reference_return is not none else '—' }}</td><td>{{ '%.2f%%'|format(metrics.observed_net_return*100) if metrics.observed_net_return is not none else '—' }}</td><td>{{ '%.2f%%'|format(metrics.complete_net_return*100) if metrics.complete_net_return is not none else '—' }}</td><td>{{ metrics.counts.get('observed',0) }}</td><td>{{ metrics.counts.get('exit_unavailable',0) }}</td><td>{{ metrics.observed_utc_days }}</td></tr>{% endfor %}</tbody></table></div>
-  <p class="muted prose">Unavailable exits are not omitted from complete return; “—” remains unknown. The full report retains modeled fees, no-fills, zero-recovery stress and daily evidence.</p>
+  {% if edge %}</details>{% endif %}
   {% endif %}
+  <details class="evidence-details"><summary>Hypothesis, dates and run identifiers</summary>
+    <h3>{{ run.search_family|replace('_',' ') }}</h3>
+    <p class="muted prose">{{ run.config.mechanism }}</p>
+    <p class="muted prose">Falsifier: {{ run.config.falsifier }}</p>
+    <p class="muted prose">{{ run.dates_display }}</p>
+    <p class="muted prose">Run {{ run.id }}<br>Dataset {{ run.dataset_hash }}<br>Configuration {{ run.config_hash }}<br>Source {{ run.source_hash }}</p>
+  </details>
+  {% if run.sensitivity %}<details class="evidence-details"><summary>Daily contribution analysis</summary>
+  {% set s=run.sensitivity %}
+  <h3>Dependence on individual days</h3>
+  <p class="muted prose">Across {{ s.days }} recorded UTC days, the largest contribution was {{ s.best }} SOL on {{ s.best_day }}.
+    Subtracting each day in turn leaves {{ s.low }} to {{ s.high }} SOL from a total of {{ s.total }} SOL.
+    {% if screen.get('edge_diagnostic') %}These are overlapping hypothetical opportunity contributions.{% else %}These are changes between observed daily NAV boundaries.{% endif %}
+    The recorded path stays fixed. This calculation has no effect on qualification.</p></details>
   {% endif %}
   <p class="muted prose">Trading is disabled. This exposed development dataset cannot become untouched holdout data. Qualified execution comparisons, unseen tests and quote-backed shadow remain outstanding.</p>
   {% if quality.get('token_review_reasons') is not none %}<p class="muted prose">{{ quality.get('quality_counts',{}).get('unreviewed_controls',0) }} observations have unsupported or missing token controls. Metadata-only extensions are reviewed from captured bytes; unknown transfer semantics remain excluded. Token checks do not establish executable performance.</p>{% endif %}
   {% if run.state=='completed' %}<div class="steps"><a href="/reports/{{ run.id }}/report.json">Full diagnostic report ↗</a><a href="/reports/{{ run.id }}/acceptance.json">Data acceptance ↗</a><a href="/reports/{{ run.id }}/manifest.json">Frozen manifest ↗</a></div>{% else %}<p class="muted prose">{{ 'Technical failure: no result was published. Retained evidence is available for operator inspection.' if run.state=='technical_failure' else 'This task is still running. Reports appear after successful publication.' }}</p>{% endif %}
-  <p class="muted prose">Run {{ run.id }}<br>Dataset {{ run.dataset_hash }}<br>Configuration {{ run.config_hash }}<br>Source {{ run.source_hash }}</p></section>
+</section>
   {% endif %}

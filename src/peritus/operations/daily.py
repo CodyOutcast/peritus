@@ -1,10 +1,14 @@
 """One bounded operational projection; no research, model or provider work."""
 from datetime import datetime,timedelta,timezone
+import asyncio
 import copy
 import subprocess
 from zoneinfo import ZoneInfo
 
+from psycopg.errors import QueryCanceled
 from psycopg.types.json import Jsonb
+
+from peritus.operations.records import status_on
 
 ZONE=ZoneInfo('Asia/Shanghai')
 VERSION='collection_daily_v1'
@@ -94,8 +98,27 @@ async def incidents(conn,start,end):
 
 
 async def record(pool,settings,report,now):
+    """One fresh transaction after a confirmed PostgreSQL statement timeout.
+
+    A canceled transaction has rolled back, including the provisional monitor
+    status. Never repeat delivery, capture or a cancellation by the operator.
+    """
+    try:
+        await _record_once(pool,settings,report,now)
+    except QueryCanceled as exc:
+        if exc.diag.message_primary!='canceling statement due to statement timeout':
+            raise
+        report['daily_projection_retry']='statement_timeout'
+        await asyncio.sleep(.25)
+        await _record_once(pool,settings,report,now)
+
+
+async def _record_once(pool,settings,report,now):
     today=now.astimezone(ZONE).date();yesterday=today-timedelta(days=1)
     async with pool.connection() as conn:
+        # Never publish a fresh all-clear before the daily evidence commits.
+        await status_on(conn,'collection_monitor',report['state'],
+            'Local collection checks completed; inspect the daily dashboard. History acceptance remains separate.',report)
         prior=await (await conn.execute("SELECT details FROM service_status WHERE name='collection_daily' FOR UPDATE")).fetchone()
         previous=prior['details'] if prior and prior['details'].get('version')==VERSION else {}
         history={day['date']:day for day in previous.get('days',[]) if str(today-timedelta(days=DAYS-1))<=day['date']<=str(today)}

@@ -387,3 +387,25 @@ async def test_post_activity_real_context_fits_initial_and_later_grounding_phase
             assert [row[key] for row in view['card']['evidence'][section]]==[
                 row[key] for row in original_card['card']['evidence'][section]]
         assert view['input_review']['data_availability_accepted'] is False
+
+
+@pytest.mark.asyncio
+async def test_prompt_compaction_keeps_follow_up_receipt_without_reinserting_refusal():
+    fixture=Path(__file__).parent/'fixtures/research_program_grounded_context.json'
+    state=json.loads(fixture.read_text())
+    card=state['working_card']['data']
+    receipt={'memory_call_id':str(uuid.uuid4()),'development_evidence':[{'run_id':str(uuid.uuid4())}]}
+    state['follow_up_refusals']=[{'card_id':card['note_id'],'experiment_request_key':'original',
+        'original':receipt['development_evidence'][0],'receipt':receipt,
+        'correction':'Use the original retrieved receipt for the corrected card.'}]
+    prior={'action':'read_notes','data':{'notes':[{'note_id':str(uuid.uuid4()),'text':'Different retained evidence'}]}}
+    state['recent']=[prior,{'action':'tool_rejected','data':{'experiment_request_key':'original',
+        'input':list(range(5000))}}]
+    before=copy.deepcopy(state)
+    inference=Inference()
+    result=await graph.Runtime(None,inference,Guard(),None).propose(state)
+    assert result['reason']=='labelled_no_provider_fixture'
+    assert state==before and len(canonical(inference.prompt))<=graph_spec.MAX_CONTEXT
+    assert inference.prompt['recent']==[prior]
+    assert inference.prompt['follow_up_correction']['receipt']==receipt
+    assert inference.prompt['working_card']==before['working_card']

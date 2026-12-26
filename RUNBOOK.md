@@ -1,12 +1,96 @@
 # Peritus operations
 
-Updated **11 December 2026**. Product rules and workflow are in
+Updated **26 December 2026**. Product rules and workflow are in
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
 review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
+
+The 26 December rolling historical validation release was approved at
+revision 266 and enabled through the dashboard at revision 267 on source
+`8a59df895d40780bb2c05be1c7cc99d1a0e711fd6b664c5ad516c7b82647df08`.
+All 150 migration hashes matched. The native auditor and collector stayed
+unchanged. Funded execution remains disabled. The [release checks](local_work/rolling-oos-20261226/notes.md)
+include the date-by-date audit and tests of overlapping historical windows.
+
+### Earlier maintenance release
+
+Research resumed on 26 December at authenticated revision 265 on reviewed source
+`a8eacec72045f080ebcb1a87c477a097224cf867876c7f50f8eae97bb0a5e8b7`.
+There are 149 migrations. The native auditor is unchanged. Funded execution
+remains disabled. The prior and reviewed bytes, approval receipts and verified
+backup are under `/opt/peritus/recovery/maintenance-20261226/`.
+[Review and measurements](local_work/maintenance-20261226/evidence.md).
+
+On **Overview**, read the worker or planner state alongside the admission
+badge. Clear admission allows work to proceed. The progress monitor reports
+what it observed on its last check and can lag a job transition. A missing
+heartbeat cannot confirm progress. The capture ring counts the last 60 settled
+minutes. Historical warnings stay visible separately from current failures.
+The expanded **Service health & collection evidence** panel refreshes the
+full-history totals. Allow one refresh after opening it. A dash means the
+counts were omitted from a lightweight poll. A database statement timeout
+shows **Unavailable** for these totals. Neither state means zero. The
+authenticated `/api/status` response still includes counts by default.
+
+The monitor records its status and daily evidence in the same transaction.
+After a confirmed statement timeout it retries that transaction once and
+records `daily_projection_retry=statement_timeout`. The retry never sends
+alerts or heartbeats again. If it fails, check `monitor_daily_summary` and
+database pressure. A previous green observation cannot clear the current
+failure. Keep the native identity guard and exact fallback in place.
+
+The daily summary separates completed factor screens from portfolio replays
+and revalidations. A ≥ sign marks a lower bound when the activity feed reaches
+its five-event limit. On **Research**, select a calendar date for its UTC
+assignment and audit coverage. Expand worker history or technical failures
+for original reasons. A completed screen can still fail the study checks.
+
+The planner records a blocked context before task creation in the existing
+research progress view. A repeated size failure on unchanged inputs waits
+two minutes between probes. Check the reported boundary, observed size
+when available, first observation and last success. Preserve the original
+receipt and fix the projection. Never clear the ledger to force a retry.
+A change of source or research evidence gets an immediate fresh check.
+
+**Planning stopped** means the last task on these same inputs exhausted
+its model operation or exceeded the decision input limit. Check the last
+task reason and its original receipts before intervening. An empty worker
+queue alone is inconclusive. The watchdog records `research_no_progress`
+without reopening any model operation. A new task can proceed only through
+normal source, evidence and admission checks.
+
+If all 24 recent drafts already reached proposal, the planner checks up to
+12 older unused records for the same idea and offers up to three pointers.
+A failed invention consumes its first decision. The planner can retrieve
+an original draft and use its remaining decisions to evaluate it. The
+original note, current retrieval receipt, novelty checks and experiment
+limits still apply. Never reset a trial to unstick planning.
+
+For a slow job, compare phase timings by job and attempt across worker
+invocations. Wait time before an invocation is separate. Peak memory
+counters are process-lifetime high-water marks. A terminated process can
+lack a final measurement. The original assignment, staged checksums, worker
+fence and sealed output determine recovery.
+
+If the watchdog says a fresh worker heartbeat is unavailable, the current
+worker previously reported this job but that observation is now stale. The
+watchdog keeps the same eight-minute stall deadline if the worker exits.
+An older invocation cannot prove progress on a new one.
+
+Operations splits overdue verification into retained receipts, missing
+signatures, exhausted requests and fetchable work. The separate fetch alert
+covers only live overdue work. Look at the oldest age and the verifier's
+status before investigating a stalled queue. Preserve prior attempts and
+all unknown marks. Historical gaps and the aggregate backlog remain visible.
+
+### Earlier deployments
+
+Revision 263 used `cbf2f773c48acbcb7502116584a0be83713f5f1e7d9a40cbe6b717edda1235fa`
+and 147 migrations. Its [review](local_work/robustness-20261226/steps.md)
+and `/opt/peritus/recovery/robustness-20261226/` retain the earlier evidence.
 
 Research was authenticated at revision 248 on reviewed source
 `277833b69ad9d81697c75ecab14bc0e0d72c78ef9a49f552f5a2a36895b7d3f1`.
@@ -304,21 +388,26 @@ continued without a collector restart. Live status remains the dashboard's job.
 New sealed programs run continuous exploration within existing spending, provider,
 CPU, memory and queue limits. Ten configurations bound each complete experiment;
 the historical rounds retain their original ten-slot caps and every counted trial.
-A program protects seven unseen test days before any development read, optimizes
+A program protects the test period before any development read, optimizes
 only on fourteen historical development days, freezes one unchanged winner for
 the seven-day historical test, then hands a passing winner to three future live
 quote-shadow days. There is no post-OOS optimization stage or funded activation.
 
-Selection counts backward from the latest completed UTC day for 21 quality-eligible
-days inside the existing 28-day audit horizon. Skip bad dates; assign the older
-14 to development and newer seven to historical OOS. Exposed dates cannot become
-untouched OOS. Protect the unused prefix and future collection until seven eligible
-unused days are ready. The serial worker seals those seven dates once; financial
-results cannot cause replacement. Bad dates before sealing are skipped, not a
-reason to retire or restart the whole research program. Development continues.
+Selection counts backward through the last 28 completed UTC days. Select the
+latest seven eligible test dates with 14 earlier development days. Closed
+historical tests may overlap. The dashboard marks dates from previously
+published tests. Overlapping observations provide less independent evidence.
+Development disclosures, live shadow periods, legacy disclosures and outstanding
+commitments stay excluded. Collection fills missing test days while development
+continues. The worker seals the seven dates once. Outcomes cannot replace them.
+
+With seven dates ready and a passing candidate, the scheduled worker can run
+the historical test that day. Inspect the actual evaluation release before
+claiming a result. The scheduler does not repeat an identical closed split
+on the next tick. It checks automatically for a changed audited window.
 
 Read the live dashboard for the program's exact development/OOS intervals,
-eligible unused day count and current blockers. These change as collection and
+eligible test day count and current blockers. These change as collection and
 auditing progress; a conditional earliest close is not a promised qualification
 date. The original 26 November selection and day counts remain in
 [the dated rollout evidence](local_work/eligible-day-program-20261126/handoff.json)
@@ -633,9 +722,10 @@ requests for known archived objects from each evidence class. An anonymous
 denial describes current access. An audit of past access needs retained access
 logs or other historical evidence.
 
-The archive service uses a 76 GiB market cache target from `deploy/cleanup.toml`
-on the expanded disk. Targets do not cap PostgreSQL/WAL, backups or all filesystem
-allocations. For each research
+The archive service uses a 42 GiB market cache target from `deploy/cleanup.toml`
+on this host. The operator's desired free space is 20–40 GB. The target
+leaves space for PostgreSQL, backups and backtests at the measured workload.
+It cannot guarantee a particular free-space reading. For each research
 window, inventory original local/restorable artifacts and budget frozen copies,
 compression/output/scratch plus ongoing capture reserve. The recorded fifteen-day
 original set was about 35.5 GB. Old 49-GiB-host projections are historical, not
@@ -651,9 +741,23 @@ with their existing identities. `peritus-scratch-cleanup.timer` runs daily at
 11:40 Asia/Shanghai as ubuntu under the shared test lock. No model/search
 requests, source approval, research enablement or funded activation are involved.
 
-- Market target: 30 days subject to the 76 GiB deployed cache target,
+- Market target: 30 days subject to the 42 GiB deployed cache target,
   eight-day protected minimum, reader locks and disk reserve. A target is not a
   capacity guarantee. Verified COS originals and permanent records have no TTL.
+- The archive timer runs roughly every minute. Its market retention check
+  processes at most 1,000 files per hour. Under pressure it gradually evicts
+  eligible local copies beginning with the oldest. Changing the timer alone
+  does not accelerate this check.
+- The daily evaluator maintenance service also retires duplicate job upload
+  files in `job-archive/objects`. It requires a file older than a day, exact
+  verified COS receipts for every job reference, terminal jobs, and matching
+  checksums for the upload copy and a retained original. It excludes shared
+  private export and shadow objects. It checks receipts and file identities
+  again under the upload lock. It stops starting new files after 45 seconds.
+  The ordinary 28-day research retention rule for original packets is unchanged.
+  Inspect `upload_files_removed` and `upload_bytes_reclaimed` in the
+  `cleanup_research` status. A missing transport copy can be normal after
+  a verified upload or deduplication.
 - Local dumps: keep at least seven recent successful copies, seven available
   daily recovery points and the latest restore-tested dump. At most eight older dumps per run can be
   removed only after local checksum and complete COS dump/manifest readback.
@@ -674,10 +778,18 @@ requests, source approval, research enablement or funded activation are involved
   existing package log rotation and application 7/14/30-day retention continue.
 
 Overview → **Storage cleanup** shows fresh/missing/failed checks, last removal
-counts/bytes, protected reasons and disk headroom. Research bulk byte counts are
-unknown because its original task records file counts only. Cleanup receipts
+counts/bytes, protected reasons and disk headroom. Total research bytes remain
+unknown when the original retention pass reports only a file count. Cleanup receipts
 use existing `service_status`/`activity_log`; monitor checks mark missing or stale
 cleanup evidence unavailable. The whole page still depends on this host.
+
+For a failed monitor unit, check both the collection check and the cleanup
+health step. A successful collection check can precede a failed cleanup
+publication. Large scratch and temporary inventories stay in the original
+handoff or command output. The database receives totals, protected reasons,
+candidate count and a digest of the inventory. A bad scratch summary marks
+that scope unavailable while the other checks continue. Never repeat a
+removal just to republish its receipt.
 
 For historical market data, first inventory all required artifacts and total
 research copy/output/capture headroom. Then use the root-only bounded helper:
@@ -701,10 +813,11 @@ registered identities, budgets the complete restore and replay scratch, yields t
 the native audit and records verified transfers in resumable batches. The serial
 worker checks the original packet before claiming an execution attempt. If
 publication is waiting for disk, it resumes from the sealed result.
-When free space approaches the collection floor before a job is queued, this
-timer can reclaim older verified copies outside live program and job windows.
-When an enabled planner or ready original development job needs capacity, the
-timer also reserves space ahead of packet preparation. It budgets three copies
+When free space falls below the collection floor plus 1 GiB, the enabled
+recovery timer can reclaim older verified copies outside protected windows
+even if there is no job. A planner turn alone requests no packet space.
+For a selected, supported development job, the timer also reserves space
+ahead of packet preparation. It budgets three copies
 of the recently measured compressed packet, with the existing initial estimate
 and collection reserve as lower bounds. Reclamation protects upcoming audited
 dates as well as active programs and unfinished jobs. The worker still enforces
@@ -752,6 +865,23 @@ acceptance/hydration is in
 
 ## Backup, restore and rollback
 
+The rolling validation release retains the verified backup, reviewed and
+previous bytes, prior function definitions, hashes and approval receipts in
+`/opt/peritus/recovery/rolling-oos-20261226/`. Pause and drain research before
+rollback. Keep migration 150 and every original selection, disclosure and
+result. Any SQL repair requires a new migration. Check the Python and SQL
+selectors together and renew source approval and authenticated enablement.
+
+The 26 December maintenance release retains `previous/`, `reviewed/`,
+`release.json`, a verified dump and control receipts under
+`/opt/peritus/recovery/maintenance-20261226/`. The independent cleanup fix
+and its prior bytes are in `cleanup/` there. Verify the manifests before
+restoring files. Pause research through authenticated controls and drain
+work first. Keep all applied migrations and the restore checker that
+recognizes migration 148. Renew source approval, refresh the two research
+brokers and dashboard, and check the installed identity and gates before
+authenticated enablement. Preserve every attempt, charge and trial.
+
 The throughput rollout retains exact rollback bytes and the verified fresh
 backup in `/opt/peritus/recovery/research-throughput-20261203/`. Its
 `rollout.py --check` checks both source copies and the migration checksum.
@@ -765,7 +895,7 @@ An actual rollback requires an authenticated pause and idle research, followed
 by renewed source approval and authenticated enablement. The saved manifest
 identifies the checksum-verified backup restored into `peritus_test`.
 
-The latest rollback script is
+The 2 December publication rollback script is
 `/opt/peritus/recovery/research-publish-audit-20261202/deploy.py`.
 Run it as root through the installed Peritus Python with `--check` to verify
 the exact prior source bytes. The `rollback` action requires an authenticated

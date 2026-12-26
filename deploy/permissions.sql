@@ -241,6 +241,7 @@ GRANT EXECUTE ON FUNCTION research_search_quota() TO peritus_model,peritus_evalu
 GRANT EXECUTE ON FUNCTION research_prepared_search(uuid,text) TO peritus_model;
 
 GRANT EXECUTE ON FUNCTION research_graph_revision() TO peritus_agent,peritus_evaluator;
+GRANT EXECUTE ON FUNCTION research_context_status(text,text,integer) TO peritus_agent;
 REVOKE ALL ON FUNCTION research_hypothesis_pending(uuid)
  FROM peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_collector,peritus_check,peritus_model;
 GRANT EXECUTE ON FUNCTION research_hypothesis_pending(uuid) TO peritus_evaluator;
@@ -370,3 +371,4 @@ GRANT INSERT ON research_program_oos_selection TO peritus_evaluator;
 GRANT EXECUTE ON FUNCTION research_effective_program(uuid),research_program_validation_windows(uuid),research_windows_dates(jsonb),research_dates_windows(jsonb)
  TO peritus_lab,peritus_research,peritus_agent,peritus_evaluator,peritus_check;
 GRANT EXECUTE ON FUNCTION research_program_oos_available(uuid) TO peritus_evaluator;
+GRANT SELECT ON research_oos_exclusions TO peritus_evaluator;

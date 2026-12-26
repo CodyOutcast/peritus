@@ -25,6 +25,117 @@ PROGRAM_EXPLANATIONS = {
 }
 
 
+
+SHANGHAI = ZoneInfo('Asia/Shanghai')
+RESEARCH_REASONS = {
+    'scoped_context_exceeds_result_bound': 'Planner input exceeded the tool response limit',
+    'scoped_context_exceeds_admission_bound': 'Planner input exceeded the task storage limit',
+    'scoped_context_unavailable': 'Planner input could not be retrieved',
+    'scoped_context_rejected': 'Planner input was rejected by the tool broker',
+    'scoped_context_busy': 'Planner input is waiting for the tool broker',
+    'scoped_context_identity_changed': 'Planner inputs changed during retrieval',
+    'stale_context_check': 'Planner input check is stale',
+    'scoped_context_exceeds_decision_bound': 'Planning context exceeded the decision limit',
+    'no_worthwhile_admissible_opportunity': 'No distinct admissible opportunity',
+    'awaiting_next_development_window': 'This split has already closed. Waiting for a different audited window.',
+    'no_eligible_work': 'No eligible job, proposal or planner task',
+    'development_expired': 'the development window aged out of the 28-day audit horizon',
+    'nearby_follow_up_requires_original_run_reference': 'A related follow-up must cite the original run',
+    'original_technical_attempts_exhausted': 'The original job exhausted its technical attempts',
+    'original_input_cache_unavailable': 'Waiting for verified input files to be restored',
+    'original_input_build_headroom_unavailable': 'Waiting for disk space to build the verified input packet',
+    'original_input_copy_headroom_unavailable': 'Waiting for disk space to copy the verified input packet',
+    'original_result_publication_headroom_unavailable': 'Waiting for disk space to publish the sealed result',
+    'native_capture_audit_active': 'Waiting for the native data audit to finish',
+    'WorkerFailure': 'Worker failure',
+    'OutputLimitExceeded': 'Isolated research output reached its file limit',
+    'IsolatedOutputLimitExceeded': 'Isolated research output reached its file limit',
+    'InvalidEvidence': 'Input or result evidence failed verification',
+    'ResourcePreempted': 'Research yielded to resource protection',
+    'Interrupted': 'Worker was interrupted',
+}
+
+
+def local_time(value):
+    instant=timestamp(value)
+    return instant.astimezone(SHANGHAI).strftime('%d %b %Y %H:%M:%S Shanghai') if instant else ''
+
+
+def run_dates(run):
+    dates=['Started '+local_time(run['created_at'])]
+    if run['finished_at']:
+        dates.append('finished '+local_time(run['finished_at']))
+    observed=run['summary'].get('data',{})
+    if observed.get('period_start') and observed.get('period_end'):
+        dates.append(f"data {observed['period_start'][:10]} through {observed['period_end'][:10]} UTC")
+    if run.get('program_id'):
+        dates.append(f"program {run['program_id']}")
+    return ' · '.join(dates)
+
+
+def reason_text(value):
+    return RESEARCH_REASONS.get(value,value.replace('_',' ')) if value else ''
+
+
+def diagnostics(value, services, now):
+    result=dict(value)
+    watch=next((s for s in services if s['name']=='research_progress_monitor'),None)
+    planner=value.get('planner')
+    result['planner_line']=(f"Previous planner task finished {local_time(planner['finished_at'])} · "
+        f"{reason_text(planner['reason']) or reason_text(planner['state'])}." if planner else 'No finished planner task recorded.')
+    if watch:
+        observed=local_time(watch['updated_at'])
+        fresh=0<=(now-watch['updated_at']).total_seconds()<=150
+        details=watch['details']
+        recovery=' · input recovery needs attention' if fresh and details.get('recovery_failed') else ''
+        context=details.get('context',{})
+        if fresh and context.get('result_bytes') and context.get('limit_bytes'):
+            recovery+=f" · {context['result_bytes']:,} of {context['limit_bytes']:,} bytes"
+        result['watchdog_line']=(f"Watchdog {reason_text(watch['state'])} · {reason_text(details.get('reason'))}{recovery} · checked {observed}."
+            if fresh else f'Watchdog status is stale · last checked {observed}.')
+    else:
+        result['watchdog_line']='Watchdog status unavailable.'
+    worker=value.get('worker')
+    result['worker_line']=''
+    if worker and (worker['job_id'] or worker['reason']) and worker['state'] in ('waiting','checking','running'):
+        observed=timestamp(worker['observed_at'])
+        if observed and 0<=(now-observed).total_seconds()<=150:
+            description=reason_text(worker['reason'] or worker['stage'] or worker['state'])
+            attempts=f" · {worker['attempt']} of 2 attempts used" if worker['attempt'] is not None else ''
+            job=f" · job {worker['job_id']}" if worker['job_id'] else ''
+            result['worker_line']=f"Worker · {description}{attempts}{job} · checked {local_time(observed)}."
+    for item in result['held']:
+        reasons=[reason_text(reason) for reason in (item['blockers'] or [])]
+        if item['admission_reason']:
+            reasons.append(item['admission_reason'])
+        if item['state']=='review_required':
+            reasons.append(f"{reason_text(item['error_code'])} ({item['error_code']}) · {item['attempt']} of 2 attempts used")
+        item['hold_display']=' · '.join(dict.fromkeys(reasons)) or 'No reason recorded'
+        item['created_display']=local_time(item['created_at'])
+        item['updated_display']=local_time(item['finished_at'] or item['decided_at'])
+    for job in result['failures']:
+        job['reason_display']=f"{reason_text(job['error_code'])} ({job['error_code']})"
+        if job['detail'] and job['detail']!=job['error_code']:
+            job['reason_display']+=f" · {reason_text(job['detail'])}"
+        if job['failure_phase']:
+            job['reason_display']+=f" · {reason_text(job['failure_phase'])}"
+        job['created_display']=local_time(job['created_at'])
+        job['finished_display']=local_time(job['finished_at'])
+    cache=value['cache']
+    result['cache_line']='No verified research cache reclamation is recorded.'
+    if cache['day']:
+        protected=cache['protected_files_pruned']
+        protection=('Protected-date removal counts unavailable.' if protected is None else
+            f"{protected:,} recorded cache files removed from the current program's protected test dates.")
+        result['cache_line']=(f"Verified research cache reclaimed on {cache['day']} Shanghai · "
+            f"{cache['bytes']:,} bytes ({cache['bytes']/1024**3:.2f} GiB) across {cache['files']:,} files. {protection}")
+    previous=value.get('previous_program')
+    result['previous_program_line']=(f"Previous program {previous['id']} retired {local_time(previous['retired_at'])} because "
+        f"{reason_text(previous['reason'])}. Its initial test window was {previous['nominal_test_start']} through "
+        f"{previous['nominal_test_last_day']} UTC." if previous else '')
+    return result
+
+
 def describe_program(value):
     if not value:return None
     result=dict(value,explanation=PROGRAM_EXPLANATIONS.get(value['state'],'Current program status needs review.'))
@@ -45,18 +156,34 @@ def describe_program(value):
         excluded={day:[EXCLUSIONS.get(r,r.replace('_',' ')) for r in reasons]
             for day,reasons in value.get('excluded_validation_dates',{}).items()}
         result['excluded_validation_dates_display']=excluded
+        repeated=value.get('previously_tested_dates',[])
         result['selection_explanation']=(
-            f'{total} quality-eligible days exist in the latest 28 completed UTC days. '
-            'Count backward for 21 eligible days: older 14 for development, newer 7 for OOS; skip ineligible dates. '
-            'Dates already used by research cannot become untouched OOS. '
-            f'This program has {ready} of 7 eligible, unused OOS days ready. '
-            'Previously exposed history stays recorded; collection adds the remaining unused days automatically.')
+            f'{total} quality-eligible days in the last 28 completed UTC days. '
+            f'{ready} of 7 test days ready. The 14 earlier development days stay separate. '
+            'Dates already used for development are excluded. Closed historical tests may overlap. ')
+        if repeated:
+            result['selection_explanation']+=(
+                'Previously tested dates (UTC) are '+', '.join(repeated)+'. '
+                'These dates do not provide independent evidence.')
         result['validation_dates_display']=', '.join(value['validation_dates_ready']) or 'None yet'
         result['validation_timing_explanation']=('Conditional estimate: assumes each remaining day passes its audits and archives. Outages or audit delays move this estimate; the scheduler checks automatically.'
             if value.get('validation_end_is_estimate') else 'All seven selected UTC dates are fixed; the candidate and normal admission gates determine when testing runs.')
-        result['explanation']=(('Collecting additional eligible, unused test days. Bad dates are skipped; development can continue. '
+        result['explanation']=(('Collecting additional eligible test days. Bad dates are skipped; development can continue. '
             if value['state']=='validation_data_collecting' else PROGRAM_EXPLANATIONS.get(value['state'],'Current program status needs review.')+' ')
             +result['development_qualification_reason'])
+    result['development_dates_display']=', '.join(value.get('development_dates') or [])
+    if not result['development_dates_display'] and value.get('development_begins_at') and value.get('development_ends_at'):
+        first=timestamp(value['development_begins_at']).date()
+        last=timestamp(value['development_ends_at']).date()-timedelta(days=1)
+        result['development_dates_display']=f'{first} through {last}'
+    if value.get('program_id'):
+        result['calendar_display']=(f"Program {value['program_id']} · opened {local_time(value.get('sealed_at'))}. "
+            f"Development UTC dates · {result['development_dates_display'] or 'unavailable'}.")
+        if value.get('shadow_begins_at') and value.get('shadow_ends_at'):
+            shadow_start=timestamp(value['shadow_begins_at']).date()
+            shadow_last=timestamp(value['shadow_ends_at']).date()-timedelta(days=1)
+            result['calendar_display']+=f' Quote shadow UTC dates · {shadow_start} through {shadow_last}.'
+
     end=timestamp(value['validation_ends_at'])
     result['earliest_test_display']=end.astimezone(ZoneInfo('Asia/Shanghai')).strftime('%d %b %Y after %H:%M Shanghai')
     return result
@@ -143,7 +270,7 @@ def progress(readiness, control, allowance, facts, jobs, worker, now, *, program
         reason='Exploration uses the frozen 14-day development dataset within the existing spending and compute limits. Every configuration remains counted; there is no global ten-slot stop. '
         if program_status['state']=='validation_data_collecting':
             if program_status.get('eligible_days_protocol'):
-                reason+=f'The separate historical OOS test has {ready_days} of 7 eligible, unused days ready. Bad dates are skipped. Earliest possible completion: {end.strftime("%d %b %Y at %H:%M")} Shanghai, if each remaining day passes its checks. '
+                reason+=f'The separate historical OOS test has {ready_days} of 7 eligible days ready. Bad dates are skipped. Earliest possible completion: {end.strftime("%d %b %Y at %H:%M")} Shanghai, if each remaining day passes its checks. '
             else:reason+=f'The separate seven-day out-of-sample block has {ready_days} of 7 audited days ready and ends {end.strftime("%d %b %Y at %H:%M")} Shanghai. '
         elif program_status['state']=='awaiting_passing_development_candidate':
             reason+='The seven-day historical out-of-sample block is ready; it awaits a development candidate that passes all original gates. '

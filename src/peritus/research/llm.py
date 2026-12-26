@@ -284,10 +284,13 @@ class ModelRouter:
                         continue
                     selected_messages=correction_messages if correction is not None else contract.messages(messages)
                     if length_limited and correction is None:
+                        from peritus.research.ideation import StrategyDrafts
+                        focus=('Choose at most one hypothesis. Use one short clause per field and no alternatives. '
+                               'If none is coherent, return empty hypotheses with a specific no_idea_reason. '
+                               if contract.model is StrategyDrafts else 'Choose one next action and omit repeated evidence. ')
                         selected_messages=[*selected_messages,{'role':'system','content':
                             'The previous response reached its output limit. Return one concise JSON object '
-                            'matching the required schema. Choose one next action, keep explanations brief, '
-                            'and omit repeated evidence. Do not reproduce or continue the previous response.'}]
+                            'matching the required schema. '+focus+'Do not reproduce or continue the previous response.'}]
                     body = request_body(self.settings,provider,profile,selected_messages,max_tokens)
                     await admission_check()
                     identity = await self.reserve(provider,profile,body,task_id,route_slot=attempt+1)

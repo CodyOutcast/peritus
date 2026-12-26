@@ -28,6 +28,7 @@ from peritus.research.evaluation_spec import EvaluationSpec
 from peritus.research.files import canonical,checksum,write_json,private_artifact
 from peritus.research.finalists import window_lock
 from peritus.research.run import compute,check_resources,wait_task
+from peritus.research.sandbox import DEFAULT_FILE_LIMIT
 from peritus.research.source import restore_bundle
 
 INPUTS=('catalog.json','manifest.json','rounds.jsonl.gz','source.tar.gz','spec.json')
@@ -79,20 +80,21 @@ def cold_checksum(path):
     return digest.hexdigest()
 
 
-def file_map(directory,names,*,cold_bulk=False):
+def file_map(directory,names,*,cold_bulk=False,decision_limit=DEFAULT_FILE_LIMIT):
     result={}
     for name in names:
         path=directory/name
         if path.is_symlink() or not path.is_file():raise ValueError('Evaluation artifact is not a regular file')
         size=path.stat().st_size
-        limit=8*1024**3 if name=='rounds.jsonl.gz' else 16*1024**2 if name=='report.json' else 64*1024**2
+        limit={'rounds.jsonl.gz':8*1024**3,'report.json':16*1024**2,
+            'decisions.jsonl.gz':decision_limit}.get(name,DEFAULT_FILE_LIMIT)
         if size>limit:raise ValueError('Evaluation artifact exceeds its bounded size')
         result[name]={'sha256':cold_checksum(path) if cold_bulk and name=='rounds.jsonl.gz' else checksum(path),'byte_size':size}
     return result
 
 
-def verify_files(directory,expected):
-    if file_map(directory,expected)!=expected:raise ValueError('Frozen evaluation artifact changed')
+def verify_files(directory,expected,*,decision_limit=DEFAULT_FILE_LIMIT):
+    if file_map(directory,expected,decision_limit=decision_limit)!=expected:raise ValueError('Frozen evaluation artifact changed')
 
 
 def audit_paths(project):

@@ -5,6 +5,7 @@ import json
 
 from peritus.research import registry,graph_spec,run
 from peritus.research.files import canonical,checksum
+from peritus.research.planning_tables import columnar_rows,nested_columns
 from peritus.research.policy import load_policy
 from peritus.operations.integrity import auditor_hash
 
@@ -74,9 +75,23 @@ def bounded_context(value,maximum=47000):
     # expands this exact reference before using either projection.
     plan=result.get('research_plan')
     brief=result.get('idea_generation',{}).get('brief',{})
-    if isinstance(plan,dict) and 'sample_profile' in brief and plan.get('sample_profile')==brief['sample_profile']:
+    if isinstance(plan,dict) and 'sample_profile' in brief and canonical(plan.get('sample_profile'))==canonical(brief['sample_profile']):
         result['research_plan']={**plan,'sample_profile':{
             'projection_ref':'idea_generation.brief.sample_profile','mode':'full_agenda'}}
+    if fits(result):return result
+    # Compress before the receipt is sealed. The graph expands these exact
+    # paths before admission. The final wire check includes the reply wrapper.
+    plan=result.get('research_plan')
+    if isinstance(plan,dict):
+        result['research_plan']={**plan,**{name:nested_columns(plan[name],sparse=True)
+            for name in ('questions','lessons') if name in plan}}
+    feasibility=brief.get('experiment_feasibility')
+    if feasibility and 'questions' in feasibility:
+        result['idea_generation']={**result['idea_generation'],'brief':{**brief,
+            'experiment_feasibility':{**feasibility,'questions':columnar_rows(feasibility['questions'])}}}
+    if not fits(result):
+        result['backlog']={**result['backlog'],**{key:nested_columns(result['backlog'][key],sparse=True)
+            for key in ('recent_development_jobs','opportunities','unproposed_hypothesis_cards') if key in result['backlog']}}
     return result
 
 
@@ -127,7 +142,7 @@ async def research_context(conn,settings):
     shared={**shared,'notes':[{k:v for k,v in row.items() if k!='text'} for row in shared.get('notes',[])],
         'note_bodies_omitted':True,'note_retrieval':'read_research_memory then read_notes/read_hypothesis_card'}
     from peritus.research.ideation import agenda
-    generation=await agenda(conn)
+    generation=await agenda(conn,identity)
     primitive_review=json.loads((settings.config_file.parent/'research/feature_review.json').read_text())
     from peritus.research import learning
     round_allowance=(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value']
@@ -175,27 +190,27 @@ async def research_context(conn,settings):
             for row in research_plan['questions']],
         'scope':'Reviewed availability and cost; questions ordered by counted mechanism coverage, not performance or admission authority.'}
     if window:
-        from psycopg.types.json import Jsonb
-        from peritus.research.spec import ReplaySpec
-        base=ReplaySpec.model_validate_json((settings.config_file.parent/'research/momentum_replay.json').read_text())
-        rows=await (await conn.execute('''SELECT v.config->>'feature' AS feature,
-                (v.config->>'lookback_minutes')::int AS lookback_minutes,
-                (v.config->>'horizon_minutes')::int AS horizon_minutes,(v.config->>'top_n')::int AS top_n
+        from peritus.research.calendar import development_batches
+        from peritus.research.job_fence import RETRYABLE
+        matching=await development_batches(conn,window,health,load_policy(settings.config_file.parent).digest)
+        # The actual registered calculation includes its warm-up, costs, blend
+        # and opportunity rule. No speculative rebuild from a replay template.
+        rows=await (await conn.execute(f"""SELECT research_calculation_hash_v1(v.config) AS calculation_hash,
+                v.config->>'feature' AS feature,v.config->'components' AS components,
+                v.config->'lookback_minutes' AS lookback_minutes,v.config->'horizon_minutes' AS horizon_minutes,
+                v.config->'top_n' AS top_n,v.config->'warmup_minutes' AS warmup_minutes,
+                v.config->'opportunity_policy' AS opportunity_policy,
+                CASE WHEN j.state<>'completed' THEN j.state
+                     WHEN {learning.MEASURED_SCREEN} THEN 'measured' ELSE 'insufficient' END AS state
             FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id
-            JOIN research_batch b ON b.id=j.batch_id
-            WHERE j.period='development' AND b.starts_at=%s AND b.development_end=%s
-              AND (j.state IN ('completed','queued','running') OR (j.state='technical_failure' AND j.attempt>=2))
-              AND v.config->>'feature'=ANY(%s)
-              AND research_calculation_hash_v1(v.config)=
-                  research_calculation_hash_v1(%s::jsonb||jsonb_build_object('feature',v.config->'feature',
-                    'lookback_minutes',v.config->'lookback_minutes','horizon_minutes',v.config->'horizon_minutes',
-                    'top_n',v.config->'top_n','warmup_minutes',greatest(%s,(v.config->>'lookback_minutes')::int)))
-            GROUP BY 1,2,3,4 ORDER BY bool_or(j.state='technical_failure') DESC,max(j.created_at) DESC,1,2,3,4 LIMIT 8''',
-            (window['begins_at'],window['ends_at'],
-            [f for f in primitive_review['primitives'] if f not in ('rank_blend','depth_deficit_avoidance')],
-            Jsonb(base.model_dump()),base.warmup_minutes))).fetchall()
+            LEFT JOIN research_learning_digest d ON d.run_id=j.run_id
+            WHERE j.period='development' AND j.batch_id=ANY(%s)
+              AND v.config->>'cost_model'='independent_native_round_trips_v1'
+              AND (j.state IN ('completed','queued','running') OR
+                (j.state='technical_failure' AND (j.attempt>=2 OR j.error_code<>ALL(%s))))
+            ORDER BY j.created_at DESC,j.id LIMIT 8""",(matching,list(RETRYABLE)))).fetchall()
         if rows:
-            generation['brief']['experiment_feasibility']['unavailable_replay_slots']=rows
+            generation['brief']['experiment_feasibility']['unavailable_screen_slots']=nested_columns(rows)
     generation['brief']['constraints'].append('Planning capacity (requires trusted admission): '+str(planning_allowance.get('remaining'))+
         '; mandatory comparison books must fit together. Unsupported or unaffordable drafts may be retained but not computed.')
     if planning_allowance.get('program_id'):

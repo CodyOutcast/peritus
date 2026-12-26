@@ -96,9 +96,18 @@ async def planning_fence(dsn):
             if not marker['held']:
                 yield None,False
                 return
-        # The planning connection owns both locks when the worker is idle.
-        # Closing it releases the original lock as well as the planning lock.
-        yield guard,not original
+        try:
+            yield guard,not original
+        finally:
+            # An idle planner borrowed the worker lock. Wait for PostgreSQL
+            # to release it before returning to the scheduler. A client close
+            # alone leaves a race with the next worker's nonblocking claim.
+            if original and not conn.closed:
+                try:
+                    async with asyncio.timeout(2):
+                        await conn.execute('SELECT pg_advisory_unlock(%s)',(LOCK,))
+                except (psycopg.Error,TimeoutError):
+                    await conn.close()
 
 
 @asynccontextmanager

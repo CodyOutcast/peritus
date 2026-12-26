@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, File
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from psycopg import Error as DatabaseError
+from psycopg.errors import QueryCanceled
 from psycopg_pool import PoolTimeout
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -22,9 +23,9 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from peritus.db import make_pool
 from peritus.engine.money import current_report
-from peritus.web.evidence import performance,lifecycle
+from peritus.web.evidence import performance,lifecycle,contribution_sensitivity
 from peritus.web.workspace import account, percent, strategies, strategy_rows
-from peritus.web.research_progress import progress as research_progress
+from peritus.web.research_progress import describe_program, diagnostics, local_time, progress as research_progress, run_dates
 from peritus.settings import Settings, get_settings
 from peritus.research.policy import load_policy
 from peritus.web.auth import (
@@ -54,7 +55,7 @@ async def small_form(request: Request) -> dict[str, str]:
     return dict(pairs)
 
 
-async def snapshot(pool,config=None,identities=None) -> dict:
+async def snapshot(pool,config=None,identities=None,*,include_counts=True) -> dict:
     async with pool.connection() as conn:
         control = await (await conn.execute('''SELECT singleton,research_running,execution_mode,authorized_capital,
             updated_at,research_engineering_hash,research_revision FROM control WHERE singleton''')).fetchone()
@@ -68,7 +69,6 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         search_quota=(await (await conn.execute('SELECT research_search_quota() AS value')).fetchone())['value']
         round_status=(await (await conn.execute('SELECT research_round_status() AS value')).fetchone())['value']
         program_status=(await (await conn.execute('SELECT research_program_status() AS value')).fetchone())['value']
-        from peritus.web.research_progress import describe_program
         program_status=describe_program(program_status)
         discovery_status=(await (await conn.execute('SELECT research_discovery_status(%s,%s) AS value',identities)).fetchone())['value']
         from peritus.research.search_contract import load as search_contract
@@ -82,14 +82,27 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         published=(await (await conn.execute('SELECT research_published_status() AS value')).fetchone())['value']
         services = await (await conn.execute("SELECT * FROM service_status ORDER BY name")).fetchall()
         issues = await (await conn.execute("SELECT * FROM issue WHERE resolved_at IS NULL ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, first_seen")).fetchall()
-        counts = await (await conn.execute('SELECT * FROM capture_health_counts()')).fetchone()
+        # Only the expanded collection details need full-history counts.
+        # Keep a timeout here isolated from current monitor and control data.
+        counts = None
+        if include_counts:
+            try:
+                async with conn.transaction():
+                    counts = await (await conn.execute('SELECT * FROM capture_health_counts()')).fetchone()
+            except QueryCanceled as exc:
+                if exc.diag.message_primary != 'canceling statement due to statement timeout':
+                    raise
         spend = await (await conn.execute("""SELECT
             coalesce(sum(coalesce(cost_usd,reserved_usd)) FILTER(WHERE created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0) AS today_usd,
             coalesce(sum(coalesce(cost_usd,reserved_usd)),0) AS month_usd,
             count(*) FILTER(WHERE cost_usd IS NULL) AS unsettled_requests
             FROM llm_request WHERE created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'""")).fetchone()
-        runs=await (await conn.execute('''SELECT id,kind,state,outcome,search_family,config_hash,source_hash,dataset_hash,
-            created_at,finished_at,error_type FROM research_run ORDER BY created_at DESC LIMIT 10''')).fetchall()
+        runs=await (await conn.execute('''SELECT r.id,r.kind,r.state,r.outcome,r.search_family,r.config_hash,r.source_hash,r.dataset_hash,
+            r.created_at,r.finished_at,r.error_type,b.program_id FROM research_run r LEFT JOIN research_batch b ON b.id=r.batch_id
+            ORDER BY r.created_at DESC LIMIT 10''')).fetchall()
+        work=(await (await conn.execute('SELECT research_work_diagnostics(%s,%s,%s,%s) AS value',
+            (identities[0],program_status['program_id'] if program_status else None,
+             round_status.get('starts_at'),round_status.get('development_end')))).fetchone())['value']
         variants=await strategy_rows(conn,history.get('active_release'))
         progress_facts=await (await conn.execute('''SELECT
             (SELECT count(*) FROM strategy_variant) AS registered_configurations,
@@ -132,10 +145,13 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         original=next((r for r in published['records']['development'] if r['id']==str(run['id'])),None)
         run['summary']=current_report(original['summary']) if original else {}
         run['summary_available']=original is not None
+        run['dates_display']=run_dates(run)
     for item in finalists:
         session=next((s for s in published['sessions'] if s['finalist_id']==str(item['id'])),None)
         item['armed_at']=session['armed_at'] if session else None
     now = datetime.now(timezone.utc)
+    for item in discovery_status['recent']:
+        item['created_display']=local_time(item['created_at'])
     for service in services:
         age = (now-service["updated_at"]).total_seconds()
         service["stale"] = (service["name"] in ("collector","chain_verifier") and age > 90) or (service["name"]=='snapshot_collector' and age>150) or (service["name"]=='discovery_reconciliation' and age>1200) or (service["name"] == "backup" and age > 129600)
@@ -161,7 +177,7 @@ async def snapshot(pool,config=None,identities=None) -> dict:
         stages[0].update(state=progress['state'],reason=progress['reason'])
     return {"control": control, 'execution':execution,"services": services, "issues": issues, "counts": counts,
             'data_readiness':data_readiness,'research_control':research_control,'research_search':search_status,
-            'research_round':round_status,'research_program':program_status,'research_discovery':discovery_status,'research_plan':research_plan,'research_progress':progress,'published':published,'lifecycle':stages,
+            'research_round':round_status,'research_program':program_status,'research_discovery':discovery_status,'research_plan':research_plan,'research_progress':progress,'research_diagnostics':diagnostics(work,services,now),'published':published,'lifecycle':stages,
             "spend":spend,'research_runs':runs,'evaluations':evaluations,'strategy_library':{'ideas':ideas,'variants':variants,'batches':batches,
                 'finalists':finalists,'latest_review':review,'qualified':published['qualified'],'qualification_scope':'original_assessments_only','scope':'research_only','policy':load_policy(config).model_dump()},
             'activity':activity,"as_of": now.isoformat(), "phase": stages[0]['state'],
@@ -328,8 +344,8 @@ def create_app(settings: Settings | None = None, pool=None) -> FastAPI:
         return RedirectResponse('/research',status_code=303)
 
     @app.get("/api/status")
-    async def status():
-        return await snapshot(pool,settings.config_file.parent,app.state.research_identities)
+    async def status(counts: bool = True):
+        return await snapshot(pool,settings.config_file.parent,app.state.research_identities,include_counts=counts)
 
     @app.get('/api/collection-summary')
     async def collection_summary():
@@ -360,13 +376,21 @@ def create_app(settings: Settings | None = None, pool=None) -> FastAPI:
         return JSONResponse(receipt,headers={'Cache-Control':'no-store'})
 
     async def page(request: Request, name: str,run_id=None):
-        data = await snapshot(pool,settings.config_file.parent,app.state.research_identities)
+        data = await snapshot(pool,settings.config_file.parent,app.state.research_identities,include_counts=name=='overview')
         selected=None
         if run_id:
             async with pool.connection() as conn:
-                selected=await (await conn.execute('SELECT * FROM research_run WHERE id=%s',(run_id,))).fetchone()
+                selected=await (await conn.execute('''SELECT r.*,b.program_id FROM research_run r
+                    LEFT JOIN research_batch b ON b.id=r.batch_id WHERE r.id=%s''',(run_id,))).fetchone()
             if selected is None:raise HTTPException(404,'Research run not found')
             selected['summary']=current_report(selected['summary'])
+            selected['dates_display']=run_dates(selected)
+            selected['sensitivity']=contribution_sensitivity(selected['summary'])
+            edge=(selected['summary'].get('screen') or {}).get('edge_diagnostic')
+            if edge:
+                from peritus.engine.edge import support_failures
+                try:selected['screen_failures']=support_failures(edge['roles'],selected['config']['feature'])
+                except (KeyError,TypeError):selected['screen_failures']=['component_checks_unavailable']
         return templates.TemplateResponse(request, "dashboard.html", {
             "page": name, "data": data,'run':selected, "control_request_id":str(uuid4()), "csrf": digest(settings, "csrf:"+request.cookies[COOKIE]),
             'execution_request_id':str(uuid4()),'execution_source_hash':app.state.execution_identity,

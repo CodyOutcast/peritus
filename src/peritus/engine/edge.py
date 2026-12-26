@@ -16,13 +16,33 @@ ROLES=('candidate','simple_momentum','uniform_top_n')
 UNIFORM_SEED='peritus-uniform-reference-v1'
 
 
+def support_failures(books,feature):
+    """All failed component checks. Original coverage is a separate input gate."""
+    candidate=books['candidate']
+    left=candidate['counts']
+    failures=[]
+    if left.get('observed',0)<100:failures.append('fewer_than_100_observations')
+    if candidate['distinct_observed_mints']<20:failures.append('fewer_than_20_mints')
+    if candidate['observed_utc_days']<3:failures.append('fewer_than_3_days')
+    if candidate['positive_observed_days']*5<candidate['observed_utc_days']*3:failures.append('positive_days_below_60_percent')
+    if candidate['complete_net_return'] is None:failures.append('unknown_complete_net')
+    elif candidate['complete_net_return']<=0:failures.append('nonpositive_complete_net')
+    if candidate['net_per_reserved_lamport'] is None:failures.append('unknown_candidate_reservation_return')
+    for role in ROLES[1:]:
+        if feature=='momentum' and role=='simple_momentum':continue
+        other=books[role]
+        if other['net_per_reserved_lamport'] is None:
+            failures.append(role+'_incomplete')
+        elif candidate['net_per_reserved_lamport'] is not None:
+            # Same fixed reservation. Preserve strict comparisons at lamport precision.
+            right=other['counts']
+            if left['net_pnl_lamports']*right['selected_opportunities']<=right.get('net_pnl_lamports',0)*left['selected_opportunities']:
+                failures.append('did_not_beat_'+role)
+    return failures
+
+
 def supports(books,feature):
-    candidate=books['candidate'];refs=[books[role] for role in ROLES[1:] if not (feature=='momentum' and role=='simple_momentum')]
-    return (candidate['counts'].get('observed',0)>=100 and candidate['distinct_observed_mints']>=20 and
-        candidate['observed_utc_days']>=3 and candidate['positive_observed_days']*5>=candidate['observed_utc_days']*3 and
-        candidate['complete_net_return'] is not None and candidate['complete_net_return']>0 and
-        candidate['net_per_reserved_lamport'] is not None and
-        all(other['net_per_reserved_lamport'] is not None and candidate['net_per_reserved_lamport']>other['net_per_reserved_lamport'] for other in refs))
+    return not support_failures(books,feature)
 
 
 def assign(decision):

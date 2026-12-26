@@ -198,3 +198,52 @@ def test_receipt_reference_decoded_before_manifest_narrowing_with_original_recei
     assert manifest is not None
     assert manifest['context_receipt']=={'tool_call_id':identity,'context_sha256':graph.digest(receipt)}
     assert graph.expanded_planning(manifest['context'])['research_plan']==learning.prompt_agenda(original['research_plan'],minimal=True)
+
+
+def test_large_receipt_expands_exactly_and_fits_wire_before_admission():
+    from peritus.research import graph,tool_wire
+    original=json.loads((Path(__file__).parent/'fixtures/research_context_memory_growth.json').read_text())
+    original['research_plan']['lessons'][0]['observed_diagnostics']['scope']+='测量'*1150
+    before=copy.deepcopy(original)
+    value=bounded_context(original)
+    assert original==before
+    assert len(canonical(value))<=47000
+    decoded=graph.expanded_planning(value)
+    for section in ('idea_generation','research_plan','health'):
+        assert canonical(decoded[section])==canonical(original[section])
+    reply={'action':'read_research_context','data':value,'as_of':datetime.now(timezone.utc).isoformat(),
+        'trading_authorized':False,'qualification_eligible':False}
+    assert len(canonical(reply))<=MAX_RESULT
+    wire=tool_wire.Reply.model_validate_json(canonical(dict(call_id='00000000-0000-0000-0000-000000000002',
+        status='completed',result=reply)),strict=True)
+    assert len(canonical(wire.model_dump(mode='json')))<=tool_wire.REPLY_LIMIT
+
+
+def test_shared_column_encoding_preserves_json_scalar_types_and_missing_values():
+    from peritus.research import graph
+    rows=[{'a_long_common_field_name':n,'longer_repeating_value':'same unchanged value'*3}
+        for n in [1,True,1.0,None]*4]
+    rows.append({'longer_repeating_value':rows[0]['longer_repeating_value']})
+    packed=graph.nested_columns(rows,sparse=True)
+    assert len(canonical(packed))<len(canonical(rows))
+    assert canonical(graph.expanded_rows(packed))==canonical(rows)
+    numbers=[{'field_which_is_repeated':n} for n in [1,True,1.0]*4]
+    assert canonical(graph.expanded_rows(graph.nested_columns(numbers)))==canonical(numbers)
+
+
+def test_eight_pending_items_keep_typed_identities_and_the_full_receipt():
+    import uuid
+    from peritus.research import graph
+    original=program_context();backlog=original['backlog']
+    backlog['opportunities']=[dict(proposal_id=str(uuid.uuid4()),hypothesis_card_id=str(uuid.uuid4()),
+        config_hash=uuid.uuid4().hex*2,feature='observed_activity_intensity',purpose='exploration',
+        state='waiting_data',lookback_minutes=60,horizon_minutes=30) for _ in range(8)]
+    backlog['unproposed_hypothesis_cards']=[dict(note_id=str(uuid.uuid4()),
+        original_tool_result_hash=uuid.uuid4().hex*2,created_at='2026-12-25T00:00:00+00:00') for _ in range(8)]
+    receipt=bounded_context(original)
+    result=graph.admission_manifest(receipt,receipt['health'],str(uuid.uuid4()))
+    assert result and len(json.dumps(result).encode())<=32768
+    assert result['context_receipt']['context_sha256']==graph.digest(receipt)
+    for name,key in [('opportunities','proposal_id'),('unproposed_hypothesis_cards','note_id')]:
+        assert graph.expanded_rows(receipt['backlog'][name])==backlog[name]
+        assert [r[key] for r in result['context']['backlog'][name]]==[r[key] for r in backlog[name]]

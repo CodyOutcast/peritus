@@ -36,6 +36,8 @@ class Broker(LocalServer):
                     async with asyncio.timeout(30):
                         result=await tools.call(self.pool,self.settings,envelope.call_id,envelope.request.model_dump(mode='json'),cycle_id=envelope.cycle_id)
                     reply.update(status='completed',result=result,code=None)
+                except tools.ContextTooLarge as exc:
+                    reply.update(status='rejected',code='context_too_large',result_bytes=exc.size)
                 except (ValueError,psycopg.errors.CheckViolation,psycopg.errors.RaiseException,
                     psycopg.errors.ForeignKeyViolation):
                     reply.update(status='rejected',code='policy_rejected')

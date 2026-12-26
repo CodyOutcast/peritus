@@ -219,3 +219,33 @@ async def test_stability_entrypoint_cannot_silently_fall_back_to_base_study(sett
     async with make_pool(settings.database_dsn) as pool:
         async with pool.connection() as conn:
             assert (await (await conn.execute('SELECT count(*) AS n FROM strategy_trial')).fetchone())['n']==0
+
+
+def test_formation_sharing_ends_at_fault_and_preserves_every_event(monkeypatch):
+    from peritus.engine import study
+    from peritus.research.files import canonical
+    spec=stability_spec();source=varied_data(minutes=155)
+    original=study.form_decision
+    calls=[]
+    def counted(history,when,signal):
+        calls.append((when,signal.lookback_minutes))
+        return original(history,when,signal)
+    monkeypatch.setattr(study,'form_decision',counted)
+    fast=[]
+    optimized=study.evaluate(source,spec,fast.append)
+    shared_count=len(calls)
+    assert len(set(calls))<shared_count # Fault and retained history require two distinct calculations.
+    calls.clear()
+    monkeypatch.setattr(study,'same_history',lambda first,second:False)
+    separate=[]
+    prior=study.evaluate(source,spec,separate.append)
+    assert shared_count<len(calls)
+    assert canonical([fast,optimized])==canonical([separate,prior])
+
+
+def test_formation_cannot_share_equal_but_distinct_rows_or_reordered_history():
+    from peritus.engine.study import same_history
+    a,b={},{}
+    assert same_history([a,b],[a,b])
+    assert not same_history([a,b],[b,a])
+    assert not same_history([a],[a,b])

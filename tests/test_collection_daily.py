@@ -222,3 +222,38 @@ d.days=[];m=summarize(d);assert.equal(m.label,'UNAVAILABLE');
     node=Path('/home/ubuntu/peritus/local_work/runtime/node24/node-v24.22.1-linux-x64/bin/node')
     result=subprocess.run([str(node),str(script)],capture_output=True,text=True,timeout=10)
     assert result.returncode==0,result.stderr
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('failure,attempts,available',[
+    ('transient',2,True),('persistent',2,False),('canceled',1,False),('invalid',1,False)])
+async def test_daily_timeout_retries_only_a_rolled_back_projection(settings,monkeypatch,failure,attempts,available):
+    original=daily.incidents
+    seen=[]
+    async with make_pool(settings.database_dsn) as pool:
+        await seed_health(pool)
+        await status(pool,'collection_monitor','unavailable','Previous unavailable check')
+        async def inject(conn,start,end):
+            if not seen or failure=='persistent':
+                # Check isolation through a separate connection before allowing a
+                # successful retry. Neither a partial report nor a healthy status
+                # may escape from the canceled transaction.
+                async with pool.connection() as observer:
+                    assert (await (await observer.execute("SELECT state FROM service_status WHERE name='collection_monitor'")).fetchone())['state']=='unavailable'
+                seen.append('attempt')
+                if failure=='invalid':raise ValueError('permanent fixture error')
+                if failure=='canceled':raise psycopg.errors.QueryCanceled('operator cancellation')
+                await conn.execute("SET LOCAL statement_timeout='10ms'")
+                await conn.execute("SELECT pg_sleep(0.2)")
+            if len(seen)==1:seen.append('retry')
+            return await original(conn,start,end)
+        monkeypatch.setattr(daily,'incidents',inject)
+        report=await monitor.monitor(settings,host=HOST)
+        data=await daily.read(pool)
+        assert len(seen)==attempts and data['available']==available
+        assert ('monitor_daily_summary' in report['checks_failed'])!=available
+        assert (report.get('daily_projection_retry')=='statement_timeout')==(attempts==2)
+        if available:
+            assert report['state']=='healthy' and data['days'][0]['resources']['observed_minutes']==1
+        else:
+            assert report['state']=='unavailable' and not report['funded_monitoring_ready']

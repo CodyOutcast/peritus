@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import time
 import tomllib
 
 POLICY = Path(__file__).with_name('cleanup.toml')
@@ -92,6 +93,18 @@ def skip(report, reason, count=1):
     report['skipped'][reason] = report['skipped'].get(reason, 0) + count
 
 
+def published_report(report):
+    """Keep bulk path inventories in the original handoff and command output."""
+    if report['scope'] not in ('scratch', 'temporary') or not report.get('candidates'):
+        return report
+    details = report.copy()
+    candidates = details.pop('candidates')
+    details['candidate_count'] = len(candidates)
+    encoded = json.dumps(candidates, sort_keys=True, separators=(',', ':')).encode()
+    details['candidates_sha256'] = hashlib.sha256(encoded).hexdigest()
+    return details
+
+
 def publish(settings, scope, report, state='healthy'):
     import psycopg
     from psycopg.rows import dict_row
@@ -109,12 +122,13 @@ def publish(settings, scope, report, state='healthy'):
         else:
             report['last_successful_removal'] = {key: report[key] for key in ('files_removed', 'bytes_reclaimed')}
         report['disk_free_bytes'] = shutil.disk_usage(settings.data_dir).free
+        details = published_report(report)
         summary = (f"{scope.replace('_', ' ').capitalize()} cleanup {state}: "
                    f"{report['files_removed']} files removed; "
                    f"{sum(report['skipped'].values())} skipped/protected observations.")
         conn.execute('''INSERT INTO service_status(name,state,summary,details) VALUES(%s,%s,%s,%s)
             ON CONFLICT(name) DO UPDATE SET state=excluded.state,summary=excluded.summary,
-            details=excluded.details,updated_at=now()''', (name, state, summary, Jsonb(report)))
+            details=excluded.details,updated_at=now()''', (name, state, summary, Jsonb(details)))
         code = name + '_failure'
         if state == 'failed':
             conn.execute('''INSERT INTO issue(code,severity,summary,action) VALUES(%s,'warning',%s,%s)
@@ -125,7 +139,7 @@ def publish(settings, scope, report, state='healthy'):
         if state != 'waiting':
             conn.execute('''INSERT INTO activity_log(importance,service,message,details,issue_code)
                 VALUES(%s,%s,%s,%s,%s)''', ('error' if state == 'failed' else 'routine', name, summary,
-                                          Jsonb(report), code if state == 'failed' else None))
+                                          Jsonb(details), code if state == 'failed' else None))
 
 
 def write_scratch_report(report, state):
@@ -170,6 +184,10 @@ def read_scratch_report():
             raise ValueError('Invalid scratch status clock')
     if not isinstance(value.get('skipped'),dict) or any(type(v) is not int or v < 0 for v in value['skipped'].values()):
         raise ValueError('Invalid scratch skipped counts')
+    # Leave room for the monitor's completion and disk fields in the 8 KiB
+    # activity row. Reject an oversized handoff before the health scan.
+    if not isinstance(value.get('candidates'),list) or len(json.dumps(published_report(value))) > 6144:
+        raise ValueError('Invalid scratch summary')
     return value
 
 
@@ -521,21 +539,107 @@ def check_health(settings):
                 conn.execute('UPDATE issue SET resolved_at=now() WHERE code=%s AND resolved_at IS NULL', (code,))
 
 
+def release_upload_copies(settings, apply, config, report):
+    """Retire duplicate job transport files. Never prune the working packets."""
+    import psycopg
+    from psycopg.rows import dict_row
+    from peritus.operations.job_archive import LOCK, PREFIX, local
+    from peritus.research.evaluate import cold_checksum
+    now = datetime.now(timezone.utc)
+    deadline = time.monotonic() + 45
+    report.update(upload_files_removed=0, upload_bytes_reclaimed=0)
+    with psycopg.connect(settings.database_dsn, row_factory=dict_row, autocommit=True) as conn:
+        # The normal retention pass still owns private exports, shadow files
+        # and old originals. Only handle the redundant upload spool here.
+        def eligible(sha):
+            return conn.execute("""SELECT max(a.byte_size) AS bytes,
+                min(a.relative_path) FILTER (WHERE a.original_pruned_at IS NULL) AS original
+                FROM research_job_archive a JOIN research_run_job j ON j.id=a.job_id
+                WHERE a.sha256=%s
+                HAVING bool_or(a.stage_pruned_at IS NULL) AND min(a.byte_size)=max(a.byte_size)
+                  AND bool_and(a.verified_remote_at IS NOT NULL AND a.remote_key IS NOT DISTINCT FROM %s
+                      AND j.state IN ('completed','technical_failure'))
+                  AND NOT EXISTS(SELECT FROM shadow_artifact WHERE sha256=%s)
+                  AND NOT EXISTS(SELECT FROM historical_artifact WHERE sha256=%s)""",
+                (sha,PREFIX+sha,sha,sha)).fetchone()
+
+        rows = conn.execute("""SELECT sha256 FROM research_job_archive
+            WHERE stage_pruned_at IS NULL GROUP BY sha256
+            HAVING bool_and(verified_remote_at IS NOT NULL)
+            ORDER BY min(created_at),sha256 LIMIT %s""", (config['batch_files'],)).fetchall()
+        for row in rows:
+            if time.monotonic() >= deadline:
+                skip(report, 'upload_cleanup_time_limit')
+                break
+            sha = row['sha256']
+            packet = eligible(sha)
+            if not packet or not packet['original']:
+                skip(report, 'pinned_upload')
+                continue
+            target = local(settings,'job-archive/objects/'+sha)
+            present = target.exists()
+            if present:
+                info = target.stat()
+                if info.st_mtime >= (now-timedelta(days=1)).timestamp():
+                    skip(report, 'recent_upload')
+                    continue
+                original = local(settings,packet['original'])
+                if not original.is_file():
+                    skip(report, 'missing_original')
+                    continue
+                source = original.stat()
+                if (not target.is_file() or info.st_nlink != 1 or info.st_mode & 0o222
+                        or info.st_size != packet['bytes'] or source.st_size != info.st_size
+                        or cold_checksum(original) != sha or cold_checksum(target) != sha):
+                    raise ValueError('Upload copy or original failed verification')
+
+            # No multi-GB reads under the uploader lock. Revalidate the
+            # receipts, file identities and change times at the point of use.
+            key = int.from_bytes(bytes.fromhex(sha)[:4], signed=True)
+            with conn.transaction():
+                if not conn.execute('SELECT pg_try_advisory_xact_lock(%s,%s) held', (LOCK,key)).fetchone()['held']:
+                    skip(report, 'upload_in_progress')
+                    continue
+                if eligible(sha) != packet or target.exists() != present:
+                    skip(report, 'upload_changed')
+                    continue
+                if present:
+                    for path,prior in ((target,info),(original,source)):
+                        current = path.lstat()
+                        if not os.path.samestat(prior,current) or current.st_ctime_ns != prior.st_ctime_ns:
+                            raise ValueError('Upload copy changed during verification')
+                    if not apply:
+                        report['candidates'].append({'sha256':sha, 'bytes':info.st_size})
+                        continue
+                    target.unlink()
+                    sync_directory(target.parent)
+                    report['upload_files_removed'] += 1
+                    report['upload_bytes_reclaimed'] += info.st_blocks*512
+                if apply:
+                    # Also reconcile shared receipts and a crash after unlink.
+                    conn.execute("""UPDATE research_job_archive SET stage_pruned_at=clock_timestamp()
+                        WHERE sha256=%s AND stage_pruned_at IS NULL""", (sha,))
+
+
 def maintenance_report(settings, apply, config):
-    """Observe the existing maintenance job; never run research from cleanup."""
+    """Observe the maintenance job and release verified duplicate upload copies."""
     import psycopg
     from psycopg.rows import dict_row
     report = report_base(settings, 'research', apply)
+    release_upload_copies(settings, apply, config, report)
+    report['files_removed'] = report['upload_files_removed']
+    report['bytes_reclaimed'] = report['upload_bytes_reclaimed']
     with psycopg.connect(settings.database_dsn, row_factory=dict_row) as conn:
         row = conn.execute("""SELECT created_at,details FROM activity_log WHERE service='maintenance'
             ORDER BY created_at DESC LIMIT 1""").fetchone()
     if not row or not 0 <= (datetime.now(timezone.utc)-row['created_at']).total_seconds() <= 129600:
         skip(report, 'maintenance_did_not_complete_or_research_active')
         return report, 'waiting'
-    report['files_removed'] = row['details'].get('bulk_cache_evicted', 0)
+    report['files_removed'] += row['details'].get('bulk_cache_evicted', 0)
     report['completed_at'] = row['created_at'].isoformat()
     report['activity_expired'] = row['details'].get('activity_expired', 0)
-    report['bytes_reclaimed'] = None  # Existing task records counts, not sizes.
+    if row['details'].get('bulk_cache_evicted'):
+        report['bytes_reclaimed'] = None  # The older pass records counts only.
     return report, 'healthy'
 
 

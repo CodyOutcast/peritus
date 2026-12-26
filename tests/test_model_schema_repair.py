@@ -343,3 +343,27 @@ async def test_length_failures_exhaust_only_original_routes_and_never_reopen_ter
         assert conn.execute('SELECT count(*) AS n FROM llm_request').fetchone()['n']==3
         assert conn.execute("SELECT sum(coalesce(cost_usd,reserved_usd)) AS cost FROM llm_request").fetchone()['cost']>0
         assert conn.execute('SELECT count(*) AS n FROM model_schema_repair').fetchone()['n']==0
+
+
+@pytest.mark.asyncio
+async def test_draft_truncation_keeps_route_budget_and_uses_draft_specific_retry(settings,monkeypatch):
+    from peritus.research.ideation import StrategyDrafts
+    from test_strategy_creation import batch
+    settings=configured(settings);requests=[]
+    async def no_delay(_):pass
+    monkeypatch.setattr(llm.asyncio,'sleep',no_delay)
+    def respond(request):
+        if request.method=='GET':return reply(settings,request,{})
+        requests.append(json.loads(request.content))
+        payload=json.loads(reply(settings,request,batch()).content)
+        if len(requests)==1:
+            payload['choices'][0].update(finish_reason='length',message={'content':'DISCARD_PARTIAL'})
+        return httpx.Response(200,json=payload)
+    async with make_pool(settings.database_dsn) as pool,httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        result=await llm.ModelRouter(settings,pool,client).complete(MESSAGES,response_model=StrategyDrafts,operation_id=uuid.uuid4())
+    assert result['result']==batch()
+    first,second=requests
+    assert second['messages'][:-1]==first['messages'] and 'DISCARD_PARTIAL' not in json.dumps(second)
+    assert 'at most one hypothesis' in second['messages'][-1]['content']
+    assert second['messages'][-1]['role']=='system'
+    assert {k:v for k,v in second.items() if k!='messages'}=={k:v for k,v in first.items() if k!='messages'}

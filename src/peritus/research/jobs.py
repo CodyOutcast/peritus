@@ -2,13 +2,16 @@
 import asyncio
 import errno
 from datetime import datetime,timezone
+from functools import partial
 import hashlib
 import json
 import os
 from pathlib import Path
+import resource
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 
 import psycopg
@@ -25,6 +28,7 @@ from peritus.research.dataset import freeze,stamp
 from peritus.research.catalog import catalog
 from peritus.research.evaluate import audit_compatible,durable,file_map,verify_files,fsync_dir
 from peritus.research.files import canonical,checksum,write_json
+from peritus.research.sandbox import DEFAULT_FILE_LIMIT,decision_file_limit
 from peritus.research.job_fence import singleton,compute_lookahead,RETRYABLE,CAPTURE_CACHE_LOCK
 from peritus.research.policy import load_policy
 from peritus.research.spec import ReplaySpec,StudySpec,EdgeScreenSpec
@@ -58,10 +62,10 @@ async def input_unlock(guard):
         await guard.connection.execute('SELECT pg_advisory_unlock(%s)',(CAPTURE_CACHE_LOCK,))
 
 
-async def audit_wait(pool,settings,job):
+async def audit_wait(pool,settings,job,timing):
     value={'state':'waiting','reason':'native_capture_audit_active','job_id':str(job['id']),
         'attempt':job['attempt'],'trading_authorized':False}
-    await status(pool,'research_job','waiting','Native capture audit finishes before bulk packet verification.',value)
+    await status(pool,'research_job','waiting','Native capture audit finishes before bulk packet verification.',value|{'timing':timing})
     return value
 
 
@@ -267,6 +271,8 @@ async def original_assignment(pool,guard,settings,job,*,register=True,metadata_o
                 return {'job_id':job['id'],'catalog_hash':identity.sha256,'catalog_byte_size':identity.byte_size,
                         'dataset_hash':None,'inputs':None}
         value=read_json(assignment,CATALOG_LIMIT)
+        from peritus.research.packet import packet_measure
+        identity,size=packet_measure(value)
     else:
         hours=336 if job['period']=='development' else 504
         actual={}
@@ -281,15 +287,13 @@ async def original_assignment(pool,guard,settings,job,*,register=True,metadata_o
             'begins_at':job['begins_at'],'ends_at':job['ends_at'],'source_hash':job['source_hash'],
             'config_hash':job['config_hash'],'records':records,'gaps':gaps,**actual})
         del records,gaps
-        from peritus.research.packet import packet_measure,write_manifest
-        if packet_measure(value)[1]>CATALOG_LIMIT:raise ValueError('Original job catalog exceeds bound')
+        from peritus.research.packet import write_manifest
         # Atomic rename is the assignment point even if the later DB insert
         # crashes. A surviving packet is verified/adopted, never refreshed.
         with tempfile.TemporaryDirectory(prefix='.catalog-',dir=base) as scratch:
-            temporary=Path(scratch)/'catalog.json';write_manifest(temporary,value)
+            temporary=Path(scratch)/'catalog.json'
+            identity,size=write_manifest(temporary,value,limit=CATALOG_LIMIT)
             os.replace(temporary,assignment);fsync_dir(base)
-    from peritus.research.packet import packet_measure
-    identity,size=packet_measure(value)
     if not register:
         row={'job_id':job['id'],'catalog_hash':identity,'catalog_byte_size':size,'dataset_hash':None,'inputs':None}
         return row if metadata_only else row|{'catalog':value}
@@ -620,7 +624,8 @@ async def bind_run(guard,settings,job,spec,manifest):
 
 
 async def seal(guard,settings,job,spec,manifest,output):
-    metadata=file_map(output,run.OUTPUTS);report=read_json(output/'report.json')
+    metadata=file_map(output,run.OUTPUTS,decision_limit=decision_file_limit(job['config']))
+    report=read_json(output/'report.json')
     validate_output(report,spec,manifest,job['source_hash'])
     if report.get('qualification_eligible') is not False:raise ValueError('Job cannot qualify financial evidence')
     durable(output);fsync_dir(output.parent);await guard.check()
@@ -628,6 +633,11 @@ async def seal(guard,settings,job,spec,manifest,output):
         await guard.connection.execute('''INSERT INTO research_job_result(job_id,run_id,report,report_hash,outputs,ordinal)
             VALUES(%s,%s,%s,%s,%s,%s)''',(job['id'],job['run_id'],Jsonb(report),digest(report),Jsonb(metadata),job['attempt']))
         await archive_register(guard.connection,settings,job['id'],'output',run.OUTPUTS)
+
+
+def job_file_verifier(job):
+    limit=decision_file_limit(job['config'])
+    return verify_files if limit==DEFAULT_FILE_LIMIT else partial(verify_files,decision_limit=limit)
 
 
 async def reuse_published(pool,guard,settings,job,assignment,output):
@@ -644,13 +654,14 @@ async def reuse_published(pool,guard,settings,job,assignment,output):
     if assignment['inputs']!=expected:raise ValueError('Queued duplicate inputs differ from original published evidence')
     stopped=threading.Event()
     async def io(function,*args):return await threaded(function,pool,guard,settings,stopped,*args)
+    verify=job_file_verifier(job)
     for name,row in by_name.items():
         folder='input' if name in run.INPUTS else 'output'
         if row['relative_path']!=original['relative_path']+'/'+folder+'/'+name:raise ValueError('Original duplicate artifact path changed')
-        await io(verify_files,path(settings,original['relative_path']+'/'+folder),{name:metadata[name]})
+        await io(verify,path(settings,original['relative_path']+'/'+folder),{name:metadata[name]})
     for name in run.OUTPUTS:
         target=output/name
-        if target.exists():await io(verify_files,output,{name:metadata[name]})
+        if target.exists():await io(verify,output,{name:metadata[name]})
         else:await io(shutil.copyfile,path(settings,by_name[name]['relative_path']),target)
     await io(durable,output);await guard.check()
     request={'action':'reuse_experiment_evidence','job_id':str(job['id'])}
@@ -676,7 +687,8 @@ async def publish(pool,guard,settings,job,assignment,result,*,lookahead=False):
         assignment.pop('catalog')
     else:
         await io(validate_catalog_file,path(settings,base+'/catalog.json'),job,assignment)
-    await io(verify_files,output,result['outputs'])
+    verify=job_file_verifier(job)
+    await io(verify,output,result['outputs'])
     report=read_json(output/'report.json')
     if report!=result['report'] or digest(report)!=result['report_hash']:raise ValueError('Sealed report changed')
     spec=job_spec(job)
@@ -705,7 +717,7 @@ async def publish(pool,guard,settings,job,assignment,result,*,lookahead=False):
             freshly_verified={}
             for folder,metadata in (('input',assignment['inputs']),('output',result['outputs'])):
                 before=file_stamps(staged/folder,metadata)
-                await io(verify_files,staged/folder,metadata)
+                await io(verify,staged/folder,metadata)
                 if file_stamps(staged/folder,metadata)!=before:
                     raise ValueError('Publication file changed during verification')
                 freshly_verified[folder]=before
@@ -718,7 +730,7 @@ async def publish(pool,guard,settings,job,assignment,result,*,lookahead=False):
         # path; any changed stamp or pre-existing recovery gets the original
         # independent full checksum. No proof survives a process boundary.
         if freshly_verified is None or file_stamps(current,metadata)!=freshly_verified[folder]:
-            await io(verify_files,current,metadata)
+            await io(verify,current,metadata)
     if job['state']!='completed':await health(guard,settings)
     await guard.check();conn=guard.connection
     # Publication runs on the SAME backend holding the singleton. Connection
@@ -779,6 +791,39 @@ async def selected(guard,identity=None):
         AND (state='queued' OR (state='technical_failure' AND attempt<2 AND error_code=ANY(%s)))
         ORDER BY (run_id IS NOT NULL) DESC,(period='revalidation') DESC,created_at,id LIMIT 1''',(list(RETRYABLE),))).fetchone()
     return await load_job(guard.connection,row['id']) if row else None
+
+
+class JobTiming:
+    """One supervised invocation. Never infer worker time from gaps between polls."""
+    def __init__(self):
+        self.phase='preflight'
+        self.last=time.monotonic_ns()//1_000_000
+        self.stages={}
+        self.facts={}
+
+    def enter(self,phase):
+        now=time.monotonic_ns()//1_000_000
+        self.stages[self.phase]=self.stages.get(self.phase,0)+now-self.last
+        self.last=now
+        self.phase=phase
+
+    def failed(self,exc):
+        self.facts['stopped_during']=self.phase
+        if isinstance(exc,run.IsolatedChildExit):
+            self.facts.update(child_returncode=exc.returncode,
+                cause='child_signal' if exc.returncode<0 else 'child_exit')
+        elif isinstance(exc,run.IsolatedOutputLimitExceeded):self.facts['cause']='output_limit'
+        elif isinstance(exc,TimeoutError):self.facts['cause']='timeout'
+        elif isinstance(exc,asyncio.CancelledError):self.facts['cause']='interrupted'
+        elif isinstance(exc,ResourceUnavailable):self.facts['cause']='resources'
+        elif isinstance(exc,INVALID):self.facts['cause']='invalid_evidence'
+        else:self.facts['cause']='worker_failure'
+
+    def summary(self):
+        self.enter(self.phase)
+        return self.facts|{'stage_ms':self.stages.copy(),'elapsed_ms':sum(self.stages.values()),
+            'supervisor_lifetime_peak_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            'largest_child_lifetime_peak_kib':resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss}
 
 
 async def work(settings,identity=None,*,scheduled=False):
@@ -852,6 +897,25 @@ async def work(settings,identity=None,*,scheduled=False):
             return {'job_id':str(job['id']),'state':'technical_failure','reason':'exhausted_or_invalid_evidence'}
         stopped=threading.Event();cache_locked=False
         preparing=False
+        timing=JobTiming()
+        outcome='interrupted'
+
+        async def verified_inputs():
+            await allow_native_audit()
+            timing.enter('verify_packet')
+
+        async def publish_original(assignment,result,**options):
+            nonlocal outcome
+            timing.enter('publish')
+            timing.facts['output_bytes']=sum(item['byte_size'] for item in result['outputs'].values())
+            receipt=await publish(pool,guard,settings,job,assignment,result,**options)
+            outcome='completed'
+            return receipt
+
+        async def wait_for_audit():
+            nonlocal outcome
+            outcome='waiting'
+            return await audit_wait(pool,settings,job,timing.summary())
 
         async def start_attempt():
             nonlocal job
@@ -870,7 +934,7 @@ async def work(settings,identity=None,*,scheduled=False):
             # I/O on the existing audit/cache fence, retaining every hash and
             # original freshness/resource gate. A busy fence spends no attempt.
             cache_locked=await input_lock(guard)
-            if not cache_locked:return await audit_wait(pool,settings,job)
+            if not cache_locked:return await wait_for_audit()
             await health(guard,settings)
             previous=await (await guard.execute("SELECT details FROM service_status WHERE name='research_job' AND state='waiting'")).fetchone()
             wait=previous['details'] if previous else {}
@@ -884,9 +948,10 @@ async def work(settings,identity=None,*,scheduled=False):
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
             assignment=None
             if result:
+                timing.enter('recover_sealed')
                 assignment=await publication_assignment(guard,settings,job)
                 await allow_native_audit()
-                return await publish(pool,guard,settings,job,assignment,result)
+                return await publish_original(assignment,result)
             if job['state']=='running':
                 # Adopt complete original output before consuming the retry.
                 previous=path(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
@@ -897,16 +962,18 @@ async def work(settings,identity=None,*,scheduled=False):
                     spec=job_spec(job)
                     assignment.pop('catalog',None)
                     await allow_native_audit()
+                    timing.enter('verify_packet')
                     manifest,_=await verify_packet(pool,guard,settings,job,spec,
                         path(settings,'research/jobs/'+str(job['id'])+'/input'),assignment['inputs'],assignment['dataset_hash'])
                     cache_locked=await input_lock(guard)
-                    if not cache_locked:return await audit_wait(pool,settings,job)
+                    if not cache_locked:return await wait_for_audit()
+                    timing.enter('recover_output')
                     await seal(guard,settings,job,spec,manifest,previous)
                     await allow_native_audit()
                     result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
                     del manifest,assignment
                     assignment=await publication_assignment(guard,settings,job)
-                    return await publish(pool,guard,settings,job,assignment,result)
+                    return await publish_original(assignment,result)
                 await guard.execute("UPDATE research_run_job SET state='technical_failure',error_code='Interrupted' WHERE id=%s",(job['id'],))
                 if job['run_id']:
                     await guard.execute("UPDATE research_run SET state='technical_failure',error_type='Interrupted',finished_at=now() WHERE id=%s AND state='running'",(job['run_id'],))
@@ -914,17 +981,21 @@ async def work(settings,identity=None,*,scheduled=False):
                 job=await load_job(guard.connection,job['id'])
             del assignment
             preparing=True
+            timing.enter('catalog')
             if await threaded(checksum,pool,guard,settings,stopped,path(settings,job['source_path']))!=job['source_hash']:
                 raise ValueError('Original queued source checksum differs')
             assignment=await original_assignment(pool,guard,settings,job,register=False,metadata_only=True)
+            timing.facts['catalog_bytes']=assignment['catalog_byte_size']
+            timing.enter('inventory')
             reuse_plan,inventory=await input_plan(pool,guard,settings,job,assignment,stopped)
             if reuse_plan is None and (inventory.get('missing_artifacts') or inventory.get('copy_headroom_unavailable')):
+                outcome='waiting'
                 headroom=inventory.get('copy_headroom_unavailable') is True
                 receipt={'state':'waiting','reason':'original_input_copy_headroom_unavailable' if headroom else 'original_input_cache_unavailable','job_id':str(job['id']),
                     'attempt':job['attempt'],**inventory,'trading_authorized':False}
                 await status(pool,'research_job','waiting',
                     'Verified original packet awaits copy/output headroom; no execution attempt consumed.' if headroom else
-                    'Original input cache is unavailable; no execution attempt consumed.',receipt)
+                    'Original input cache is unavailable; no execution attempt consumed.',receipt|{'timing':timing.summary()})
                 return receipt
             required_free=inventory.get('required_free_bytes')
             if required_free and shutil.disk_usage(settings.data_dir).free<required_free:
@@ -935,14 +1006,19 @@ async def work(settings,identity=None,*,scheduled=False):
             if specification_hash(spec)!=job['config_hash'] or job['policy_hash']!=load_policy(settings.config_file.parent).digest:
                 raise ValueError('Queued source/configuration/policy differs from the frozen batch')
             base=directory(settings,'research/jobs/'+str(job['id']))
+            timing.enter('restore_kernel')
             async with run.pinned_kernel(settings.config_file.parent.parent,path(settings,job['source_path']),job['source_hash'],base) as frozen:
                 audit_compatible(settings.config_file.parent.parent.resolve(),frozen)
                 # The frozen catalog and the research singleton protect original
                 # bytes against eviction. Let native audits refresh admission
                 # during a first-time build as well as during packet reuse.
                 await allow_native_audit()
+                timing.enter('prepare_packet')
+                timing.facts['packet_reuse_planned']=reuse_plan is not None
                 original,manifest,metadata=await inputs(pool,guard,settings,job,assignment,spec,frozen,stopped,
-                    reuse_plan=reuse_plan,before_verification=allow_native_audit,**lookahead)
+                    reuse_plan=reuse_plan,before_verification=verified_inputs,**lookahead)
+                timing.facts['input_bytes']=sum(item['byte_size'] for item in metadata.values())
+                timing.enter('bind')
                 preparing=False
                 await start_attempt()
                 assignment=await original_assignment(pool,guard,settings,job,metadata_only=True)
@@ -954,39 +1030,48 @@ async def work(settings,identity=None,*,scheduled=False):
                 output=directory(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
                 await guard.check()
                 assignment=await (await guard.execute('SELECT job_id,dataset_hash,inputs FROM research_job_assignment WHERE job_id=%s',(job['id'],))).fetchone()
+                timing.enter('check_reuse')
                 reused=await reuse_published(pool,guard,settings,job,assignment,output) if not isinstance(spec,RevalidationSpec) else False
+                timing.facts['result_reused']=bool(reused)
                 if not reused:
+                    timing.enter('engine')
                     # The serial worker still owns its original lease. Give
                     # native audit and planning a turn during isolated work.
                     await allow_native_audit()
                     await run.compute(frozen,original,output,pool,guard,settings,kind=spec.kind,**lookahead)
+                timing.enter('seal')
                 if not cache_locked:
                     # A complete output is adopted on the next call without a
                     # new attempt if an audit currently owns publication I/O.
                     cache_locked=await input_lock(guard)
-                    if not cache_locked:return await audit_wait(pool,settings,job)
+                    if not cache_locked:return await wait_for_audit()
                 await guard.check();await seal(guard,settings,job,spec,manifest,output)
                 # Publication reads only the sealed job packet. Large checksum
                 # passes must not block the audit that keeps admission fresh.
                 await allow_native_audit()
+                timing.enter('kernel_cleanup')
+            timing.enter('publication_checks')
             # Publication revalidates the durable catalog itself. Release the
             # input manifest before loading that catalog and its own manifest.
             del manifest,assignment
             assignment=await publication_assignment(guard,settings,job)
             result=await (await guard.execute('SELECT * FROM research_job_result WHERE job_id=%s',(job['id'],))).fetchone()
-            receipt=await publish(pool,guard,settings,job,assignment,result,**lookahead)
+            receipt=await publish_original(assignment,result,**lookahead)
             await resolve(pool,'research_job_failure')
             await status(pool,'research_tools','completed','Original queued research result published; no qualification or trading.',receipt)
             await status(pool,'research_job','completed','Original queued research result published; no qualification or trading.',receipt)
             return receipt
         except BaseException as exc:
+            timing.failed(exc)
+            outcome='failed'
             stopped.set()
             if isinstance(exc,ResourceUnavailable) and not guard.lost and (job['state']!='running'
                     or exc.reason=='original_result_publication_headroom_unavailable'):
+                outcome='waiting'
                 receipt={'state':'waiting','reason':exc.reason,'job_id':str(job['id']),
                     'attempt':job['attempt'],'trading_authorized':False}
                 if exc.required_free_bytes is not None:receipt['required_free_bytes']=exc.required_free_bytes
-                await status(pool,'research_job','waiting','Original research waits for resources; no new attempt was started.',receipt)
+                await status(pool,'research_job','waiting','Original research waits for resources; no new attempt was started.',receipt|{'timing':timing.summary()})
                 return receipt
             if guard.lost:
                 # Record the original interruption without changing stale job
@@ -1009,16 +1094,38 @@ async def work(settings,identity=None,*,scheduled=False):
                     previous=path(settings,'research/jobs/'+str(job['id'])+'/attempts/'+str(job['attempt'])+'/output')
                     complete_output=job['run_id'] is not None and all((previous/name).is_file() for name in run.OUTPUTS)
                     if not sealed and (not complete_output or isinstance(exc,INVALID)):
-                        code='InvalidEvidence' if isinstance(exc,INVALID) else ('Interrupted' if isinstance(exc,asyncio.CancelledError) else 'WorkerFailure')
-                        await guard.execute("UPDATE research_run_job SET state='technical_failure',error_code=%s WHERE id=%s AND state='running'",(code,job['id']))
-                        if job['run_id']:
-                            await guard.execute("UPDATE research_run SET state='technical_failure',error_type=%s,finished_at=now() WHERE id=%s AND state='running'",(code,job['run_id']))
+                        if isinstance(exc,run.IsolatedOutputLimitExceeded):
+                            code='OutputLimitExceeded'
+                        elif isinstance(exc,INVALID):
+                            code='InvalidEvidence'
+                        elif isinstance(exc,asyncio.CancelledError):
+                            code='Interrupted'
+                        else:
+                            code='WorkerFailure'
+                        from peritus.operations.records import activity
+                        async with guard.connection.transaction():
+                            await guard.execute("UPDATE research_run_job SET state='technical_failure',error_code=%s WHERE id=%s AND state='running'",(code,job['id']))
+                            if job['run_id']:
+                                await guard.execute("UPDATE research_run SET state='technical_failure',error_type=%s,finished_at=now() WHERE id=%s AND state='running'",(code,job['run_id']))
+                            await activity(guard.connection,'error','research_job','Original research attempt failed.',
+                                {'job_id':str(job['id']),'attempt':job['attempt'],'error_type':type(exc).__name__,
+                                 'phase':'input_preparation' if preparing else 'execution_or_publication'})
                     await issue(pool,'research_job_failure','Queued research waits for recovery',
                             'Original source, catalog and input identity are retained. Error type: '+type(exc).__name__+
                             ('. Reason: '+exc.reason if isinstance(exc,ResourceUnavailable) else ''))
                 except Exception:pass
             raise
         finally:
+            timing.enter('cleanup')
             if cache_locked and not guard.connection.closed:
                 try:await input_unlock(guard)
                 except BaseException:await guard.connection.close()
+            # Pure observability. An unavailable log may never fail or retry a
+            # completed publication. Repeated waits use the single status row.
+            if outcome!='waiting':
+                from peritus.operations.records import activity
+                try:
+                    details=timing.summary()|{'job_id':str(job['id']),'attempt':job['attempt'],'outcome':outcome}
+                    async with asyncio.timeout(3),pool.connection() as conn:
+                        await activity(conn,'routine','research_job','Research job stage timings.',details)
+                except Exception:pass

@@ -1,5 +1,139 @@
 # Implementation status and verification
 
+## Rolling historical validation, 26 December 2026 Shanghai
+
+The scheduled worker sealed seven eligible historical dates at 18:39.
+An earlier program's estimate had incorrectly excluded December 17.
+Migration 150 permits overlap across closed historical programs and reports
+previously tested dates. The current seven had no earlier published test.
+The 14 development dates, all trials and the original qualification gates
+stayed intact. Research is enabled at revision 267 with no admission blockers.
+The calendar is ready and awaits a passing development candidate.
+
+The [release record](local_work/rolling-oos-20261226/notes.md) includes 404
+passing tests, 5,000 synthetic calendar checks, two overlapping synthetic
+evaluations, installation hashes and the production calendar checks.
+
+## Local storage and COS, 26 December 2026 Shanghai
+
+The [storage measurements and checks](local_work/headroom-20261226/notes.md)
+record 22.3 GB free after cleanup, up from 13.3 GB. Daily maintenance now
+retires verified duplicate upload files. The first pass released 9.13 GB
+across 121 files, with 224 matching COS references and zero original
+research packets pruned. A second preview found no eligible files. The
+hourly market cleanup now targets 42 GiB with the eight-day minimum and
+reader locks intact. The backtest waiting for disk space started on its
+first attempt. All 40 targeted tests passed on the deployed build. Research
+source and auditor identities, control revision 265, validation windows
+and database migrations were unchanged.
+
+## Operational maintenance, 26 December 2026 Shanghai
+
+The [maintenance review](local_work/maintenance-20261226/evidence.md)
+records the incidents, measurements, tests and remaining risks. The
+installed release passed 517 distinct tests across the main, dashboard
+and cleanup suites, plus eight local browser checks. The collector kept
+its process ID throughout installation. All 149 migration hashes matched.
+Migration 148 evaluates the identity guard once per daily statement and
+keeps the exact fallback. In one database snapshot both daily payloads
+matched their originals apart from the excluded physical database size.
+Migration 149 permits two additional planner stop reasons.
+
+The monitor now commits status and daily evidence together. A confirmed
+statement timeout gets one retry. The dashboard omits whole-history counts
+from routine polls unless collection details are open. Cleanup publishes a
+digest and count for bulk scratch and temporary inventories. The scheduled
+health check published today's 142 removals once, preserving their actual
+completion time. Subsequent checks succeeded without duplicating the event.
+
+Approval at revision 264 and authenticated enablement at 265 left execution
+disabled with zero authorized capital. The scheduler admitted task
+`c5bb3ee7` at 15:05:47 with three retained draft pointers. Its first response
+was incomplete. The original second route returned a valid response, and
+the planner recorded notes and retrieved earlier evidence. The retained
+draft fallback was exercised in tests and read-only replay. No extra route,
+trial reset or paid engineering test was used.
+
+## Dashboard readability, 26 December 2026 Shanghai
+
+The live dashboard now separates admission, observed progress, collection
+warnings and strategy outcomes. The research calendar displays existing
+program date assignments. Screen reports compare observed net returns and
+keep missing exits and incomplete returns explicit. Full evidence remains
+available in expandable sections and the original report downloads.
+
+The [143 focused tests](local_work/dashboard-clarity-20261226/pytest.log),
+[20 local browser cases](local_work/dashboard-clarity-20261226/checked.log)
+and [12 authenticated browser cases](local_work/dashboard-clarity-20261226/live.log)
+passed. The release changed 13 template and static files. Verified prior
+bytes, the new-file manifest and reviewed copies are retained under
+`/opt/peritus/recovery/dashboard-clarity-20261226/`. The database backup
+checksum and remote verification receipt were checked before installation.
+Research source, auditor, control revision and service configuration stayed
+unchanged. No worker restart or database migration was needed.
+
+## Strategy research and validation, 26 December 2026 Shanghai
+
+The [implementation record](local_work/robustness-20261226/steps.md) covers all
+[19 proposals](local_work/strategy-review-20261226/review.md). The reviewed
+release includes 1–15, 18 and 19. Capture changes 16–17 remain an isolated
+pilot. Changing the auditor would require a fresh review of archived originals
+beyond current free space. Existing capture, audit proofs and gates remain intact.
+
+The planner now packs repeated content before the tool boundary. It records
+pre-task failures separately from idle work. New ideas are drafted before
+looking up comparable original results. Proposals and reuse checks share the
+eligible development calendar. A screen must reconcile its per-day, role,
+coverage and SOL amounts before promotion. Evidence views identify missing
+comparisons, repeated mints and sensitivity to individual days. Original
+trial charges, winner selection and all four prior screen verdicts stand.
+
+The exact release passed 316 integration tests after a planner lock handoff
+fix. The earlier 583-pass suite's one Node-dependent skip passed with pinned
+Node. Replaying public planner data produced a 43,587-byte result within the
+48,000-byte limit. This is independent of the protected validation data.
+
+Migrations 146 and 147 preserve all 145 earlier hashes. The collector stayed
+running throughout. Revision 262 approved the verified source while paused.
+Authenticated enablement reached revision 263 with no blockers, execution
+disabled and zero authorized capital. The normal scheduler admitted task
+`f73770c3` at 13:30:47 on the first attempt with a 31,991-byte stored manifest.
+Historical gaps and overdue verifications remain visible.
+
+The first proposal cleared its checks in four planner decisions. Job
+`183b1e74` published development run `386e6d60` on attempt one in 15 minutes
+34 seconds. The 59th trial remains counted. The exploratory result did
+not support a study. A subsequent task was admitted 40 seconds after
+publication. These timings verify operation for one cycle only.
+
+During this cycle a stale heartbeat briefly looked like a queued job.
+The monitor now distinguishes unavailable current worker progress while
+retaining the original stall deadline. The regression reproduced before
+the fix and all 96 follow-up tests passed. Research and native identities
+did not change. The original and updated monitor scripts are retained
+under `/opt/peritus/recovery/robustness-20261226/monitor-followup/`.
+
+## Sealed experiment admission, 25 December 2026 Shanghai
+
+Migration 145 distinguishes the candidate configuration from the joined
+root configuration in the development job guard. The ambiguous reference
+had aborted admission before the job and trial could commit. The planner
+now yields with a successful service result when an admissible proposal
+needs the serial worker. Broker freshness still runs before the planner.
+
+The 66 targeted tests passed, including a real sealed-program admission
+and a repeated poll that retained the original job. All 144 earlier migration
+hashes matched. The installed research and auditor identities matched the
+pre-update identities. Research continued at revision 261.
+
+At 10:55:30 the original proposal `9c284d2b-08dd-5d7c-9283-3676c60b4acd`
+produced job `3bb30cbc-d813-562d-988f-6b679e76bf4d` with one counted root.
+The cumulative trial count rose from 56 to 57. The research admission
+blocker list was empty with 60 settled capture minutes. The monitor still
+reported historical gaps and overdue verification. The verified backup,
+prior SQL function and exact service and script bytes are retained under
+`/opt/peritus/recovery/research-guard-20261225/`.
+
 ## Local-only research watchdog, 20 December 2026 Shanghai
 
 Removed outbound delivery and its receiver configuration from the research

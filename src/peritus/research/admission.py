@@ -148,7 +148,7 @@ async def review(conn,settings,proposal):
         (current_source,value['calculation_hash']))).fetchone()
     if duplicate:
         return spec,body,proof,[{'state':'original_calculation_evidence_available','run_id':str(duplicate['id']),
-            'source_hash':current_source,'actual_input_identity_requires_serial_worker':True,'fresh_family_allowance':False}],current_source,follow_up
+            'source_hash':current_source,'actual_input_identity_requires_serial_worker':True,'fresh_family_allowance':False}],current_source,follow_up,edge_proof
     definition=signal_definition(spec.model_dump())
     clauses=' AND '.join("r.config->'"+name+"' IS NOT DISTINCT FROM %s::jsonb" for name in definition)
     original=await (await conn.execute("""SELECT r.id FROM research_run r WHERE r.state='completed'
@@ -176,7 +176,7 @@ async def review(conn,settings,proposal):
         comparisons.append(measured)
     if any(row.get('incremental_prediction_required') for row in comparisons) and len(request.incremental_prediction.strip())<30:
         raise ValueError('Measured redundant signal requires an explicit incremental prediction')
-    return spec,body,proof,comparisons,current_source,follow_up
+    return spec,body,proof,comparisons,current_source,follow_up,edge_proof
 
 
 def development_window(health,latest,*,now=None):
@@ -233,8 +233,12 @@ async def one(guard,settings):
     source=graph_spec.identity(settings.config_file.parent.parent)
     health,reasons=await readiness(conn,source,auditor_hash(settings.config_file.parent.parent))
     if reasons:return {'state':'waiting','reason':'discovery_not_admitted','reasons':reasons,'trading_authorized':False}
-    from peritus.research.program import ensure
+    from peritus.research.program import ensure,policy
     program=await ensure(conn,settings,source,health['expected_auditor_hash'])
+    if program is None and policy(settings.config_file.parent) and await (
+            await conn.execute('SELECT 1 FROM research_program_end LIMIT 1')).fetchone():
+        # A closed split cannot fall through to legacy round admission.
+        return {'state':'waiting','reason':'awaiting_next_development_window','trading_authorized':False}
     if program and health['data'].get('program_id')!=str(program['id']):
         return {'state':'waiting','reason':'program_development_audit_pending','trading_authorized':False}
     # A queued future request/recoverable failure retains priority too.
@@ -259,35 +263,47 @@ async def one(guard,settings):
             try:
                 async with conn.transaction():
                     if value['policy_hash']!=load_policy(settings.config_file.parent).digest:raise ValueError('Original policy no longer current')
-                    spec,body,proof,comparisons,current_source,follow_up=await review(conn,settings,proposal)
+                    spec,body,proof,comparisons,current_source,follow_up,edge_proof=await review(conn,settings,proposal)
                     batch=await target_batch(conn,settings,health)
+                    from peritus.research.calendar import development_batches
+                    window={'begins_at':batch['starts_at'],'ends_at':batch['development_end']}
+                    batches=await development_batches(conn,window,health,value['policy_hash'])
+                    if batch['id'] not in batches:raise ValueError('Assigned development dates differ from reviewed sample')
                     # A source/name refresh is not a recovery of an exhausted
                     # unchanged failed calculation on the same observations.
                     failed=await (await conn.execute('''SELECT j.id FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id
-                        JOIN research_batch b ON b.id=j.batch_id WHERE b.starts_at=%s AND b.development_end=%s
+                        WHERE j.batch_id=ANY(%s) AND j.period='development'
                           AND research_calculation_hash_v1(v.config)=%s AND j.state='technical_failure'
                           AND (j.attempt>=2 OR j.error_code<>ALL(%s)) LIMIT 1''',
-                        (batch['starts_at'],batch['development_end'],value['calculation_hash'],list(jobs.RETRYABLE)))).fetchone()
+                        (batches,value['calculation_hash'],list(jobs.RETRYABLE)))).fetchone()
                     if failed:raise ValueError('Unchanged failed calculation requires original recovery or new admissible observations')
-                    rejected=await (await conn.execute('''SELECT r.id FROM research_run r JOIN research_batch b ON b.id=r.batch_id
-                        WHERE b.starts_at=%s AND b.development_end=%s AND r.state='completed'
+                    rejected=await (await conn.execute('''SELECT r.id FROM research_run r
+                        WHERE r.batch_id=ANY(%s) AND r.state='completed'
                           AND r.kind IN ('portfolio_replay','replay_study') AND research_calculation_hash_v1(r.config)=%s
                           AND (r.summary->'replay'->'numeric_gate'->>'outcome' IN ('rejected','insufficient_evidence')
                             OR r.summary->'study'->'numeric_gate'->>'outcome' IN ('rejected','insufficient_evidence'))
                           AND r.source_hash<>%s LIMIT 1''',
-                        (batch['starts_at'],batch['development_end'],value['calculation_hash'],current_source))).fetchone()
+                        (batches,value['calculation_hash'],current_source))).fetchone()
                     if rejected:raise ValueError('Unchanged failed development requires new admissible observations or evidence addressing its original failure')
                     idea_file=settings.config_file.parent/'research/momentum_idea.json'
                     registration=await registry.prepare(conn,settings,spec,idea_file)
                     spec=await registry.original_spec(conn,registration,spec)
+                    registrations=[registration]
                     if isinstance(spec,StudySpec):
                         from peritus.engine.study import reference_specs
                         for role,reference in reference_specs(spec).items():
-                            if role!='candidate':await registry.prepare(conn,settings,reference,idea_file)
+                            if role!='candidate':registrations.append(await registry.prepare(conn,settings,reference,idea_file))
+                    if any(item['batch_id'] not in batches for item in registrations):
+                        # Registering a genuinely new mechanism can create a sibling
+                        # batch in this transaction. Verify its exact calendar too.
+                        batches=await development_batches(conn,window,health,value['policy_hash'])
+                        if any(item['batch_id'] not in batches for item in registrations):
+                            raise ValueError('Calculation registration escaped assigned development days')
                     # The source-owned anchor owns lineage/registry identity;
                     # the original grounded card owns the distinct prediction.
                     submitted=await tools.execute(conn,settings,uuid.uuid4(),SubmitRun(action='submit_run',
-                        variant_id=registration['variant_id'],batch_id=registration['batch_id']),engineering_hash=source)
+                        variant_id=registration['variant_id'],batch_id=registration['batch_id']),engineering_hash=source,
+                        experiment_trials=registrations,edge_proof=edge_proof)
                     binding=await (await conn.execute('SELECT * FROM research_round_trial WHERE batch_id=%s AND variant_id=%s',
                         (registration['batch_id'],registration['variant_id']))).fetchone()
                     result=base|{'state':'queued' if submitted['new_job_created'] else 'reused_job','job_id':str(submitted['job_id']),
@@ -300,6 +316,8 @@ async def one(guard,settings):
                         'signal_review':'original_development_only' if comparisons else 'no_observed_candidate_signal_conservative_lineage',
                         'incremental_prediction':value['incremental_prediction'],'unresolved_question':value['unresolved_question'],
                         'fallback_other_purpose':value['purpose']!=order['preferred_purpose']}
+                    if 'experiment_allowance' in submitted:
+                        result['experiment_allowance']=submitted['experiment_allowance']
                     await receipt(conn,proposal,result)
                 return result
             except (DevelopmentNotReady,OriginalEvidenceUnavailable) as exc:

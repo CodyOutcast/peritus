@@ -45,6 +45,26 @@ async def batch_windows(conn,batch_id,period):
     return windows(row['windows'],336 if period=='development' or row['program'] else 504)
 
 
+async def development_batches(conn,window,health,policy_hash):
+    """Exact ordered days, policy and program for reuse, hints and reservations."""
+    from psycopg.types.json import Jsonb
+    data=health['data']
+    begin,end=window['begins_at'],window['ends_at']
+    if begin==utc(data['development_begins_at']):
+        dates=data.get('development_dates')
+    else:
+        # Only a continuous historical round can be inferred from its bounds.
+        dates=[(begin+timedelta(days=i)).date().isoformat() for i in range(14)] if end-begin==timedelta(days=14) else None
+    if not dates or len(dates)!=14:return []
+    rows=await (await conn.execute("""SELECT b.id FROM research_batch b
+        WHERE b.starts_at=%s AND b.development_end=%s AND b.policy_hash=%s
+          AND b.program_id IS NOT DISTINCT FROM %s AND b.calendar_version='prospective_v2'
+          AND research_windows_dates(coalesce(b.development_windows,
+            jsonb_build_array(jsonb_build_object('begins_at',b.starts_at,'ends_at',b.development_end))))=%s""",
+        (begin,end,policy_hash,data.get('program_id'),Jsonb(dates)))).fetchall()
+    return [row['id'] for row in rows]
+
+
 def entry_cutoff(end,spec):
     return utc(end)-timedelta(minutes=spec.horizon_minutes,
         seconds=max(spec.entry_delay_seconds,30)+getattr(spec,'order_timeout_seconds',0)+

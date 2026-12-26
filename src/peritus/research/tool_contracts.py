@@ -160,7 +160,8 @@ class RegisterCandidate(Request):
 class ExperimentParameters(Parameters):
     feature:ReviewedFeature
     components:tuple[BlendComponent,...]|None=Field(default=None,min_length=2,max_length=3,exclude_if=lambda value:value is None)
-    lookback_minutes:Literal[5,10,15,20,30,60,120,240]
+    lookback_minutes:Literal[5,10,15,20,30,60,120,240]=Field(
+        description='For edge screens use 10,15,20,30,60,120. Five is diagnostic only. 240 is legacy replay only.')
     horizon_minutes:PlanningHorizon
     opportunity_policy:OpportunityPolicy|None=Field(default=None,exclude_if=lambda value:value is None)
 
@@ -191,6 +192,20 @@ class ProposeExperiment(Request):
 
     @model_validator(mode='after')
     def neighbors(self):
+        if self.analysis=='edge_screen':
+            p=self.parameters
+            if p.lookback_minutes+5>240:
+                raise ValueError('Edge screen warm-up exceeds the reviewed limit')
+            if (p.feature in ('low_volatility','downside_resilience') and p.opportunity_policy
+                    and p.opportunity_policy.individual_condition=='positive_signal'):
+                raise ValueError('Nonpositive path scores cannot pass a strict positive signal gate')
+            # Both ranks use the same cohort and tie handling. A difference of
+            # equal weights is identically zero, even when division rounds.
+            weights={c.feature:c.weight for c in p.components or ()}
+            if 'momentum' in weights and 'price_reversal' in weights:
+                net=weights['momentum']-weights['price_reversal']
+                if not net or len(weights)==2:
+                    raise ValueError('Inverse ranks reduce this blend to fewer than two independent components')
         if self.analysis=='replay_stability' and not 6<=self.parameters.lookback_minutes<=235:
             raise ValueError('Stability requires both five-minute neighbors')
         if (self.analysis=='replay_depth_match') != (self.parameters.feature=='depth_deficit_avoidance'):

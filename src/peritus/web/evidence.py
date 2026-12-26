@@ -141,3 +141,35 @@ def lifecycle(batches,finalists,published,readiness,enabled,now):
                 else 'Fourteen usable, audited development days are required.',
             'research_paused':not enabled,'trading_authorized':False})
     return result
+
+
+def contribution_sensitivity(summary):
+    """Descriptive subtraction on the published path only. Never refit or replay."""
+    edge=summary.get('screen',{}).get('edge_diagnostic')
+    try:
+        if edge:
+            candidate=edge['roles']['candidate']
+            daily=candidate['daily']
+            if (not edge.get('original_coverage_complete') or candidate.get('complete_net_return') is None
+                    or len(daily)!=candidate['observed_utc_days'] or len(daily)!=14):
+                return None
+            if any(not d.get('observed') or d.get('exit_unavailable') or d.get('right_censored') for d in daily.values()):
+                return None
+            days={k:Decimal(v['net_pnl_lamports'])/10**9 for k,v in daily.items()}
+        else:
+            book=summary.get('replay') or summary['study']['cases']['baseline']['books']['candidate']['summary']
+            if book.get('account_currency')!='SOL':return None
+            rows=book['attribution']['boundary_days']
+            if any(d.get('capture_complete') is not True for d in rows):return None
+            days={d['utc_date']:Decimal(d['change_account']) for d in rows}
+            if len(days)!=len(rows):return None
+        if not 2<=len(days)<=31 or any(not x.is_finite() or abs(x)>=10**20 for x in days.values()):return None
+        for day in days:datetime.strptime(day,'%Y-%m-%d')
+        with localcontext() as ctx:
+            ctx.prec=48
+            total=sum(days.values())
+            best=max(days,key=days.get)
+            return {'days':len(days),'best_day':best,'best':format(days[best],'f'),'total':format(total,'f'),
+                'low':format(total-days[best],'f'),'high':format(total-min(days.values()),'f')}
+    except (KeyError,AttributeError,TypeError,ValueError,InvalidOperation):
+        return None

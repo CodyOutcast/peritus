@@ -1,0 +1,10 @@
+<div class="panel-heading now-heading">
+  <h2 id="pipeline-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Research progress</h2>
+  {% if page=='overview' %}<a class="quiet-link" href="/research">View research →</a>{% else %}<a class="quiet-link" href="#strategy-workspace">Strategy library ↓</a>{% endif %}
+</div>
+<div class="now-status">
+  <h3 id="pipeline-state" class="pipeline-verdict" aria-live="polite">{{ data.lifecycle[0].state|replace('_',' ')|capitalize }}</h3>
+  <span class="badge" id="admission-state" data-tone="neutral">Stored snapshot</span>
+</div>
+<p id="pipeline-summary" class="pipeline-reason">{{ data.lifecycle[0].reason.split('. ')[0].rstrip('.') }}.</p>
+<ul class="live-blockers" id="live-blockers" hidden></ul>

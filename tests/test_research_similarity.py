@@ -104,11 +104,15 @@ def test_parser_refuses_invalid_original_clock_or_score(tmp_path,change):
     with pytest.raises(ValueError):list(similarity.observations(path,'portfolio_replay',15,START,START+timedelta(days=2)))
 
 
-async def original(conn,settings,top_n=1,*,calibration=False,finished=True,supplied=False,span_days=2,summary=None,complete_coverage=False):
+async def original(conn,settings,top_n=1,*,calibration=False,finished=True,supplied=False,span_days=2,summary=None,complete_coverage=False,components=None):
     """Synthetic published originals in peritus_test; never real market evidence."""
     assert conn.info.dbname=='peritus_test'
     spec=ReplaySpec.model_validate_json(Path('config/research/momentum_replay.json').read_text()).model_copy(update={'top_n':top_n})
-    registration=await registry.prepare(conn,settings,spec,now=START-timedelta(minutes=1))
+    if components:
+        spec=ReplaySpec.model_validate(spec.model_dump()|{'feature':'rank_blend',
+            'components':[{'feature':feature,'weight':1} for feature in components]})
+    registration=await registry.prepare(conn,settings,spec,now=START-timedelta(minutes=1),
+        idea_file=Path('config/research/momentum_idea.json') if components else None)
     ends=START+timedelta(days=15) if calibration else START+timedelta(days=span_days)
     manifest={'schema_version':2,'scope':'development_observed_cohort','source_hash':'a'*64,'rounds_sha256':'b'*64,
         'acceptance':{'integrity':'passed','period_start':START.isoformat(),
@@ -334,3 +338,30 @@ def test_model_cannot_override_signal_diagnostic_floors_or_supply_a_path():
         'left_run_id':str(uuid.uuid4()),'right_run_id':str(uuid.uuid4())}
     for change in ({'minimum_common_decisions':0},{'path':'/private/evaluation'},{'fresh_family_allowance':True}):
         with pytest.raises(ValueError):TOOL_REQUEST.validate_json(canonical(request|change),strict=True)
+
+
+@pytest.mark.parametrize('seconds,expected',[(864,True),(865,False)])
+def test_original_eligible_day_coverage_checks_sealed_intervals_and_gaps(seconds,expected):
+    from test_eligible_day_program import segmented_packet
+    from peritus.research.calendar import windows
+    from peritus.research.historical_quality import ELIGIBLE_VERSION,attach
+    manifest,dates=segmented_packet('development',seconds)
+    attach(manifest,'development',dates,version=ELIGIBLE_VERSION)
+    assigned=windows(dates)
+    begin,end=assigned[0]['begins_at'],assigned[-1]['ends_at']
+    assert similarity.original_coverage(manifest,begin,end,assigned) is expected
+    assert not similarity.original_coverage(manifest,begin+timedelta(minutes=1),end,assigned)
+    with pytest.raises(ValueError,match='assigned development'):
+        similarity.original_coverage(manifest,begin,end,list(reversed(assigned)))
+    manifest['acceptance']['missing_rounds']=1
+    if expected:
+        with pytest.raises(ValueError,match='receipt changed'):
+            similarity.original_coverage(manifest,begin,end,assigned)
+
+
+def test_original_clock_between_outer_bounds_but_inside_excluded_day_rejected(tmp_path):
+    path=tmp_path/'signals.gz';compressed(path,records(points()))
+    intervals=[dict(begins_at=START,ends_at=START+timedelta(days=1)),
+        dict(begins_at=START+timedelta(days=2),ends_at=START+timedelta(days=3))]
+    with pytest.raises(ValueError,match='excluded development day'):
+        list(similarity.observations(path,'portfolio_replay',15,START,START+timedelta(days=3),intervals=intervals))

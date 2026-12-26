@@ -155,3 +155,50 @@ async def test_counted_screen_reuses_packet_and_publishes_original_digest(job_se
             digest=(await (await conn.execute('SELECT value FROM research_learning_digest WHERE run_id=%s',(run['run_id'],))).fetchone())['value']
             assert digest['kind']=='factor_screen' and digest['edge_diagnostic']['version']=='independent_native_round_trips_v1'
             assert digest['qualification_eligible'] is False
+
+
+def experiment(feature='momentum',analysis='edge_screen',lookback=30,**params):
+    from types import SimpleNamespace
+    from peritus.research import tools
+    from peritus.research.files import canonical
+    from peritus.research.tool_contracts import ProposeExperiment
+    request=ProposeExperiment.model_validate_json(canonical(dict(action='propose_experiment',
+        memory_call_id=str(uuid.uuid4()),hypothesis_card_id=str(uuid.uuid4()),purpose='exploration',
+        analysis=analysis,parameters=dict(feature=feature,lookback_minutes=lookback,horizon_minutes=5,
+            top_n=3,opportunity_policy=params.pop('policy',{}),**params),
+        unresolved_question='Synthetic check of the reviewed edge calculation.')))
+    return tools.configuration(SimpleNamespace(config_file=Path('config/application.toml')),request)
+
+
+@pytest.mark.parametrize('lookback',[10,15,20,30,60,120])
+def test_advertised_lookbacks_match_study_including_five_minute_hold(lookback):
+    from peritus.research.screening import matched
+    from peritus.engine.study import reference_specs
+    screen=experiment(lookback=lookback)
+    study=experiment(analysis='replay_stability',lookback=lookback)
+    assert matched(screen,study) and len(reference_specs(study))==5
+    assert screen.horizon_minutes==5
+
+
+def test_five_minute_diagnostic_and_warmup_bounds():
+    assert experiment(lookback=5).lookback_minutes==5
+    with pytest.raises(ValueError,match='neighbors'):experiment(analysis='replay_stability',lookback=5)
+    with pytest.raises(ValueError,match='warm-up'):experiment(lookback=240)
+    assert experiment(analysis='portfolio_replay',lookback=240).lookback_minutes==240
+
+
+@pytest.mark.parametrize('feature',['downside_resilience','low_volatility'])
+def test_only_structurally_empty_positive_filter_is_rejected(feature):
+    with pytest.raises(ValueError,match='Nonpositive'):
+        experiment(feature,policy={'individual_condition':'positive_signal'})
+    assert experiment(feature).feature==feature
+
+
+@pytest.mark.parametrize('a,b,third',[(1,1,False),(2,2,True),(-1,-1,False),(1,-1,False),(2,1,False)])
+def test_identically_cancelled_and_single_factor_blends_are_not_new_experiments(a,b,third):
+    pair=[dict(feature='price_reversal',weight=a),dict(feature='momentum',weight=b)]
+    if third:pair.append(dict(feature='range_position',weight=1))
+    with pytest.raises(ValueError,match='Inverse ranks'):
+        experiment('rank_blend',components=pair,policy={'individual_condition':'positive_signal'})
+    # A genuinely different two-factor rank contrast stays available.
+    assert experiment('rank_blend',components=[pair[0],dict(feature='range_position',weight=1)])

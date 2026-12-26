@@ -757,7 +757,8 @@ async def test_prepares_one_following_experiment_during_the_original_serial_comp
         first=await graph.step(settings,tools=client,inference=model)
         model.requests.append(request(first_card,uuid.uuid5(uuid.UUID(first['task_id']),'tool/0'),analysis='edge_screen'))
         assert (await graph.step(settings,tools=client,inference=model))['state']=='waiting'
-        async with singleton(settings.database_dsn):
+        async with singleton(settings.database_dsn) as worker_guard:
+            assert worker_guard is not None
             assert (await graph.step(settings,tools=client,inference=model))['reason']=='research_or_retention_active'
         worker=asyncio.create_task(jobs.work(settings,scheduled=True))
         try:
@@ -927,3 +928,30 @@ async def test_actual_agent_grant_recipe_can_persist_library_checkpoint_without_
             assert recovered.checkpoint['channel_values']['compact']=={'n':1}
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 async with conn.transaction():await conn.execute('CREATE TABLE forbidden_graph_ddl(id int)')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('interrupted',[False,True])
+async def test_idle_planner_releases_worker_lock_before_connection_teardown(settings,monkeypatch,interrupted):
+    from contextlib import asynccontextmanager
+    from peritus.research import job_fence
+    singleton=job_fence.singleton
+    checked=[]
+    @asynccontextmanager
+    async def delay_close(dsn,**options):
+        async with singleton(dsn,**options) as planner:
+            try:yield planner
+            finally:
+                # Delay the session disconnect. The next worker must not need
+                # to wait for PostgreSQL to observe a closed client socket.
+                async with singleton(dsn) as worker:
+                    checked.append(worker is not None)
+    monkeypatch.setattr(job_fence,'singleton',delay_close)
+    try:
+        async with job_fence.planning_fence(settings.database_dsn) as (guard,overlap):
+            assert guard is not None and not overlap
+            async with singleton(settings.database_dsn) as worker:assert worker is None
+            if interrupted:raise asyncio.CancelledError
+    except asyncio.CancelledError:
+        assert interrupted
+    assert checked==[True]

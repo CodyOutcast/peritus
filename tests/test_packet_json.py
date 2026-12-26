@@ -19,3 +19,21 @@ def test_streamed_packet_json_and_hash_match_existing_canonical_bytes(tmp_path,v
 @pytest.mark.parametrize('value',[math.nan,math.inf,-math.inf])
 def test_streamed_packet_json_keeps_nonfinite_rejection(value):
     with pytest.raises(ValueError):packet_digest({'invalid':value})
+
+
+def test_bounded_catalog_counts_canonical_bytes_before_rename_and_cleans_interruption(tmp_path,monkeypatch):
+    from peritus.research import packet
+    target=tmp_path/'catalog.json'
+    value={'records':[{'name':'人民币'},{'path':'a'*1000}]}
+    raw=canonical(value)
+    with pytest.raises(ValueError,match='exceeds bound'):
+        write_manifest(target,value,limit=len(raw)-1)
+    assert not list(tmp_path.iterdir())
+    assert write_manifest(target,value,limit=len(raw))==(hashlib.sha256(raw).hexdigest(),len(raw))
+    assert target.read_bytes()==raw+b'\n'
+    def interrupt(value):
+        yield b'{'
+        raise InterruptedError
+    monkeypatch.setattr(packet,'canonical_chunks',interrupt)
+    with pytest.raises(InterruptedError):write_manifest(target,value,limit=len(raw))
+    assert target.read_bytes()==raw+b'\n' and not target.with_suffix('.tmp').exists()

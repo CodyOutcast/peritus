@@ -3,32 +3,30 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Peritus · {{ page|capitalize }}</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261130-3">
-  <script src="/static/workspace.js?v=20261129" defer></script><script src="/static/app.js?v=20261130-2" defer></script>
-  <script src="/static/daily.js?v=20261129" defer></script><script src="/static/execution_controls.js?v=20261129" defer></script>
+  <link rel="stylesheet" href="/static/app.css?v=20261226-1">
+  <script src="/static/workspace.js?v=20261226-2" defer></script><script src="/static/app.js?v=20261226-2" defer></script>
+  <script src="/static/daily.js?v=20261226-1" defer></script><script src="/static/execution_controls.js?v=20261129" defer></script>
 </head>
 <body data-page="{{ page }}">
 <a class="skip-link" href="#workspace">Skip to content</a>
-<aside class="sidebar">
-  <a class="brand" href="/" aria-label="Peritus overview"><span class="brand-mark" aria-hidden="true">P</span> PERITUS</a>
+<header class="sidebar"><div class="nav-inner">
+  <a class="brand" href="/" aria-label="Peritus overview"><svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M3 30V16L9 12V30L3 34ZM12 28V10L18 6V24ZM21 4H26A8 8 0 0 1 26 20H21V14H26A2 2 0 0 0 26 10H21Z"/></svg> PERITUS</a>
   <nav aria-label="Main navigation">
     {% for key,url,label in [('overview','/','Overview'),('research','/research','Research'),('performance','/performance','Account')] %}
     <a href="{{ url }}" {% if page==key %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true">{% if key=='overview' %}<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>{% elif key=='research' %}<path d="M9 3h6M10 3v6L4 19a1.3 1.3 0 0 0 1 2h14a1.3 1.3 0 0 0 1-2L14 9V3M7 15h10"/>{% else %}<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-6 5h3M6 5V3h12"/>{% endif %}</svg>{{ label }}</a>
     {% endfor %}
   </nav>
-  <div class="sidebar-bottom"><span class="network-label">Solana · SOL accounting</span>
+  <div class="sidebar-bottom"><div class="connection-info"><span id="connection" class="badge">STORED SNAPSHOT</span><time id="updated" datetime="{{ data.as_of }}"></time></div>
     <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out</button></form>
   </div>
-</aside>
+</div></header>
 <main class="workspace" id="workspace" tabindex="-1">
-  <header class="topbar"><span>Workspace <span class="breadcrumb-divider">/</span> <strong>{{ 'Account' if page=='performance' else page|capitalize }}</strong></span>
-    <div><span id="connection" class="badge">STORED SNAPSHOT</span><time id="updated" datetime="{{ data.as_of }}"></time></div>
-  </header>
   <div id="refresh-notice" class="refresh-notice" role="status" hidden>Connection unavailable. Values below are retained observations; management actions are paused.</div>
-  <section class="heading"><div>
-    <h1>{{ {'overview':'Overview','research':'Research','performance':'Account'}[page] }}</h1>
-    <p class="muted">{{ {'overview':'Collection, research and account at a glance.','research':'Progress, test results and strategy evidence.','performance':'Recorded SOL balances and wallet activity.'}[page] }}</p>
-    </div><a class="section-link" href="{{ '#collection-daily-details' if page=='overview' else '#research-settings' if page=='research' else '#account-controls' }}">{{ 'Collection history' if page=='overview' else 'Research controls' if page=='research' else 'Manage account' }}</a>
+  <section class="heading">
+    <h1>{{ 'Run evidence' if run else {'overview':'Overview','research':'Research','performance':'Account'}[page] }}</h1>
+    {% if run %}<a class="section-link" href="/research">← Research</a>{% else %}
+    <a class="section-link" href="{{ '#collection-daily-details' if page=='overview' else '#research-settings' if page=='research' else '#account-controls' }}">{{ 'Collection history' if page=='overview' else 'Research controls' if page=='research' else 'Manage account' }} <span aria-hidden="true">↓</span></a>
+    {% endif %}
   </section>
   <div class="mode-strip" aria-label="Operating authority"><span id="execution-mode-label" class="badge" data-tone="{{ 'neutral' if data.control.execution_mode=='disabled' else 'info' }}">Execution {{ data.control.execution_mode|replace('_',' ') }}</span>
     <span>Research <strong id="mode-research">{{ 'enabled' if data.research_control.enabled else 'paused' }}</strong></span>
@@ -36,25 +34,33 @@
     <details class="mode-details"><summary>Authority details</summary><p id="execution-capital-label">Authorized capital: {{ data.control.authorized_capital }} lamports. Current release, wallet and risk gates remain required.</p></details>
   </div>
   {% if page=='overview' %}
+    <div class="overview-grid">
+      <section class="panel" id="overview-research" aria-labelledby="pipeline-title">
+        {% include 'research_now.html' %}
+        {% include 'research_summary.html' %}
+      </section>
+      {% include 'collection_daily.html' %}
+    </div>
     {% include 'daily_summary.html' %}
-    {% include 'collection_daily.html' %}
     {% include 'overview_workspace.html' %}
-    <details class="panel overview-details"><summary>Service health &amp; collection evidence</summary>{% include 'operations_details.html' %}</details>
+    <details class="panel overview-details" id="service-health"><summary>Service health &amp; collection evidence</summary>{% include 'operations_details.html' %}</details>
     {% include 'activity_details.html' %}
   {% elif page=='research' %}
     {% include 'run_evidence.html' %}
+    {% if not run %}
     {% include 'research_pipeline.html' %}
     {% include 'strategy_library.html' %}
     <details class="panel overview-details" id="research-settings"><summary>Research controls &amp; discovery queue</summary>{% if data.get('deployment',{}).get('profile')=='collection_only' %}<p class="prose">Research is paused. Research controls and the discovery queue are unavailable until the research services receive a separately reviewed rollout and manual enablement. Collection and archives continue independently.</p>{% else %}{% include 'research_controls.html' %}{% endif %}</details>
     <details class="panel overview-details"><summary>Qualification &amp; release evidence</summary>{% include 'lifecycle.html' %}</details>
     <details class="panel overview-details"><summary>Calendars, reservations &amp; recorded runs</summary>{% include 'research_records.html' %}</details>
+    {% endif %}
   {% else %}
     {% include 'account_workspace.html' %}
     <details class="panel overview-details" id="account-controls"><summary>Manage account &amp; strategy release</summary>{% include 'execution_status.html' %}</details>
     <details class="panel overview-details" id="simulation-evidence"><summary>Simulation &amp; published shadow evidence</summary>{% include 'performance_evidence.html' %}</details>
   {% endif %}
   <noscript><p class="notice">Live updates and interactive tools require JavaScript. These are stored observations; reload to check for changes. Account charts and recent activity load with JavaScript.</p></noscript>
-  <footer>Peritus <span>Shanghai time · Research windows in UTC</span></footer>
+  <footer>Peritus <span>Solana · SOL accounting · Shanghai time · Research windows in UTC</span></footer>
 </main>
 <dialog id="action-review" aria-labelledby="action-review-title" aria-describedby="action-review-description">
   <form method="dialog"><button class="dialog-close" aria-label="Cancel review">×</button></form>

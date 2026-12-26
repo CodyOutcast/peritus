@@ -88,7 +88,7 @@ async def commit(conn,root,batch_id,variant_id,run_id,*,stage='holdout'):
         actual=future_window(now,7 if stage=='validation' else 3)
         if row['program_id'] and stage=='validation':
             if row['program_version']=='historical_oos_program_v2' and not row['validation_windows']:
-                raise ValueError('Seven eligible untouched OOS days are required before candidate freeze')
+                raise ValueError('Seven sealed historical OOS days are required before candidate freeze')
             actual={'begins_at':row['sealed_validation_begin'],'ends_at':row['sealed_validation_end']}
         begins,ends=actual['begins_at'],actual['ends_at']
     elif stage=='holdout' and row['policy'].get('version')=='sol-sqn-v2' and row['config'].get('cost_model')=='native_sol_rank_budget_v2':

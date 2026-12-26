@@ -44,12 +44,23 @@ def packet_measure(value):
     return sha.hexdigest(),size
 
 
-def write_manifest(path,value):
+def write_manifest(path,value,*,limit=None):
+    """Atomically write and measure canonical bytes. The newline is framing."""
     temporary=path.with_suffix('.tmp')
-    with temporary.open('xb') as stream:
-        for chunk in canonical_chunks(value):stream.write(chunk)
-        stream.write(b'\n');stream.flush();os.fsync(stream.fileno())
-    os.replace(temporary,path)
+    sha=hashlib.sha256();size=0
+    stream=temporary.open('xb')
+    try:
+        with stream:
+            for chunk in canonical_chunks(value):
+                size+=len(chunk)
+                if limit is not None and size>limit:raise ValueError('Original job catalog exceeds bound')
+                sha.update(chunk);stream.write(chunk)
+            stream.write(b'\n');stream.flush();os.fsync(stream.fileno())
+        os.replace(temporary,path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    return sha.hexdigest(),size
 
 
 def reuse_plan(input_dir):

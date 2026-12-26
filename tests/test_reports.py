@@ -101,3 +101,42 @@ def test_research_evidence_requires_login_and_checksum_validates_every_read(clie
     report.unlink();report.symlink_to(private)
     response=client.get(f'/reports/{run_id}/report.json')
     assert response.status_code==503 and 'must-not-be-disclosed' not in response.text
+
+
+def test_contribution_sensitivity_never_fills_an_unknown_exit_or_missing_day():
+    from peritus.web.evidence import contribution_sensitivity
+    from copy import deepcopy
+    daily={f'2026-01-{n:02d}':{'observed':1,'net_pnl_lamports':15*10**9 if n==1 else -10**9} for n in range(1,15)}
+    candidate={'daily':daily,'complete_net_return':0.01,'observed_utc_days':14}
+    summary={'screen':{'edge_diagnostic':{'roles':{'candidate':candidate},'original_coverage_complete':True}}}
+    before=deepcopy(summary)
+    assert contribution_sensitivity(summary)=={'best_day':'2026-01-01','best':'15','days':14,
+        'total':'2','low':'-13','high':'3'}
+    assert before==summary
+    candidate['complete_net_return']=None
+    assert contribution_sensitivity(summary) is None
+    candidate['complete_net_return']=0.01
+    daily.pop('2026-01-14')
+    assert contribution_sensitivity(summary) is None
+
+
+def test_portfolio_sensitivity_requires_complete_boundaries_and_preserves_units():
+    from peritus.web.evidence import contribution_sensitivity
+    rows=[{'utc_date':f'2026-01-0{n}','change_account':pnl,'capture_complete':True}
+        for n,pnl in enumerate(['0.000000001','-0.000000003','0.000000007'],1)]
+    summary={'replay':{'account_currency':'SOL','attribution':{'boundary_days':rows}}}
+    assert contribution_sensitivity(summary)['low']=='-0.000000002'
+    rows[1]['capture_complete']=False
+    assert contribution_sensitivity(summary) is None
+
+
+def test_screen_repeat_share_uses_only_observed_outcomes_and_keeps_unknown_denominators():
+    from pathlib import Path
+    from jinja2 import Environment,FileSystemLoader
+    template=Environment(loader=FileSystemLoader('src/peritus/web/templates'),autoescape=True).get_template('run_evidence.html')
+    metrics={'counts':{'observed':8,'entry_unavailable':5},'distinct_observed_mints':2,'observed_utc_days':1}
+    edge={'roles':{'candidate':metrics},'original_coverage_complete':False,'screen_supports_portfolio_study':False}
+    run={'config':{},'kind':'factor_screen','state':'completed','summary':{'screen':{'edge_diagnostic':edge}}}
+    assert '75.00%' in template.render(run=run)
+    metrics['counts']['observed']=0
+    assert '75.00%' not in template.render(run=run)

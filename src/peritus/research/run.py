@@ -23,7 +23,7 @@ from peritus.operations.records import issue,resolve,status,status_on
 from peritus.research.dataset import freeze
 from peritus.research.catalog import catalog
 from peritus.research.files import canonical,checksum,write_json
-from peritus.research.sandbox import command
+from peritus.research.sandbox import DEFAULT_FILE_LIMIT, command, decision_file_limit
 from peritus.research.spec import ScreenSpec,ReplaySpec,StudySpec
 from peritus.research.registry import prepare,seed_history,original_spec
 from peritus.research.job_fence import singleton,compute_lookahead
@@ -32,6 +32,16 @@ from peritus.operations.resources import ResourceUnavailable, check_resources
 NAMESPACE=uuid.UUID('90c60578-df81-4b10-a3c3-b836bf1c61ea')
 INPUTS=('manifest.json','spec.json','rounds.jsonl.gz','source.tar.gz')
 OUTPUTS=('acceptance.json','report.json','decisions.jsonl.gz')
+
+
+class IsolatedChildExit(RuntimeError):
+    def __init__(self,returncode):
+        self.returncode=returncode
+        super().__init__('Isolated compute process failed')
+
+
+class IsolatedOutputLimitExceeded(RuntimeError):
+    pass
 
 
 def source_bundle(project,path):
@@ -95,20 +105,28 @@ async def compute(project,input_dir,output_dir,pool,guard,settings,timeout=600,k
             'replay_study':'peritus.engine.study','chronological_evaluation':'peritus.engine.evaluation',
             'fixed_revalidation':'peritus.engine.evaluation'}[kind]
     if before_isolation is not None:await before_isolation()
+    file_limit=DEFAULT_FILE_LIMIT
+    if kind=='factor_screen':
+        file_limit=decision_file_limit(json.loads((input_dir/'spec.json').read_bytes()))
     async with compute_lookahead(guard,lookahead):
-        await isolated(project,input_dir,output_dir,pool,guard,settings,module,timeout=timeout,kind=kind)
+        await isolated(project,input_dir,output_dir,pool,guard,settings,module,timeout=timeout,kind=kind,file_limit=file_limit)
 
 
-async def isolated(project,input_dir,output_dir,pool,guard,settings,module,*,timeout=600,kind='packet_verification'):
+async def isolated(project,input_dir,output_dir,pool,guard,settings,module,*,timeout=600,kind='packet_verification',file_limit=DEFAULT_FILE_LIMIT):
     """One supervised child; no database, secrets, network or unassigned data."""
-    process=await asyncio.create_subprocess_exec(*command(project,input_dir,output_dir,module),
+    process=await asyncio.create_subprocess_exec(*command(project,input_dir,output_dir,module,file_limit=file_limit),
         env={'PATH':'/usr/bin','LANG':'C.UTF-8'},stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,start_new_session=True)
+        stderr=asyncio.subprocess.DEVNULL,start_new_session=True)
     task=asyncio.create_task(process.communicate())
     try:
         async with asyncio.timeout(timeout):
             await wait_task(task,pool,guard,'Computing frozen research; no network, keys or database in the worker.',{'stage':'compute','kind':kind},settings)
-        if process.returncode!=0:raise RuntimeError('Isolated compute process failed')
+        if process.returncode!=0:
+            decisions=Path(output_dir)/'decisions.jsonl.gz'
+            if process.returncode==-signal.SIGXFSZ or (
+                    not decisions.is_symlink() and decisions.is_file() and decisions.stat().st_size==file_limit):
+                raise IsolatedOutputLimitExceeded('Isolated output reached its reviewed file limit')
+            raise IsolatedChildExit(process.returncode)
     finally:
         if process.returncode is None:
             os.killpg(process.pid,signal.SIGKILL)
@@ -156,15 +174,16 @@ def validate_report(report,spec,manifest,source_hash,kind):
         raise ValueError('Compute report identity/scope rejected')
     from peritus.research.spec import EdgeScreenSpec
     if isinstance(spec,EdgeScreenSpec):
-        from peritus.engine.edge import supports,ROLES
+        from peritus.research.screening import checked_support
         from peritus.research.gates import development_coverage
         from peritus.research.policy import load_policy
         value=report['summary']['edge_diagnostic'];coverage=development_coverage(manifest['acceptance'],load_policy())
+        supported=checked_support(value,spec,manifest['acceptance'])
         if (report.get('spec')!=spec.model_dump() or report.get('qualification_eligible') is not False or
             report.get('scope')!='development_independent_edge_diagnostic' or
-            value.get('version')!=spec.edge_costs.version or set(value['roles'])!=set(ROLES) or
+            value.get('version')!=spec.edge_costs.version or
             value.get('qualification_eligible') is not False or value['original_coverage_complete'] is not coverage or
-            value['screen_supports_portfolio_study'] is not (coverage and supports(value['roles'],spec.feature))):
+            value['screen_supports_portfolio_study'] is not (coverage and supported)):
             raise ValueError('Edge diagnostic report scope or support rejected')
     if kind=='portfolio_replay':
         from decimal import Decimal
@@ -235,9 +254,19 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                 if unfinished:return {'skipped':'queued_job_recovery_required'}
                 async with guard.connection.transaction():
                     conn=guard.connection
+                    from peritus.research.program import active, policy as program_policy
+                    from peritus.research.spec import EdgeScreenSpec
+                    program=await active(conn)
+                    if program or (operator_admission and program_policy(settings.config_file.parent)):
+                        if not program or not isinstance(spec,EdgeScreenSpec) or hours!=336 or export_hash is not None:
+                            return {'state':'waiting','reason':'program_requires_counted_edge_screen_and_grounded_study',
+                                'program_id':str(program['id']) if program else None,'trading_authorized':False}
                     await seed_history(conn,settings)
                     registration=await prepare(conn,settings,spec,idea_file)
                     spec=await original_spec(conn,registration,spec)
+                    if program:
+                        from peritus.research.registry import reserve_experiment
+                        await reserve_experiment(conn,program['id'],[registration])
                     if kind=='replay_study':
                         for role,reference in reference_specs(spec).items():
                             if role!='candidate':reference_registrations[role]=await prepare(conn,settings,reference,idea_file)
@@ -322,7 +351,8 @@ async def research(settings,hours=168,spec_file=None,idea_file=None,kind='factor
                 for name in OUTPUTS:
                     path=output_dir/name
                     if path.is_symlink() or not path.resolve().is_relative_to(output_dir.resolve()):raise ValueError('Compute output escapes scratch')
-                    if not path.is_file() or path.stat().st_size>67108864:raise ValueError('Invalid bounded compute output')
+                    limit=decision_file_limit(spec.model_dump()) if name=='decisions.jsonl.gz' else DEFAULT_FILE_LIMIT
+                    if not path.is_file() or path.stat().st_size>limit:raise ValueError('Invalid bounded compute output')
                 report=json.loads((output_dir/'report.json').read_text())
                 validate_report(report,spec,manifest,source_hash,kind)
                 summary={ {'portfolio_replay':'replay','factor_screen':'screen','replay_study':'study'}[kind]:

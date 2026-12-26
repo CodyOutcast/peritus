@@ -1,11 +1,17 @@
+  <details id="collection-daily-details" class="panel overview-details"><summary>Collection history &amp; diagnostics</summary>
+  <div id="collection-daily-metrics" class="daily-metrics"></div>
+  <div id="collection-daily-comparison" class="table-scroll"></div>
+
+    <p id="collection-daily-context" class="daily-context"></p>
+    <details class="evidence-details"><summary>Storage cleanup</summary>
+    <p class="muted prose">Recent market data stays local when space permits; verified older originals remain in COS. Active work and unverified evidence stay protected.</p>
+    <div id="cleanup-status" aria-live="polite"><p>Waiting for scheduled cleanup evidence.</p></div>
+    </details>
+    <div id="collection-daily-days"></div>
+    <p class="muted prose">Summary calendar: Asia/Shanghai. Research acceptance uses full UTC days separately. Resource extrema cover observed samples only; unobserved intervals remain unknown. This same-host page is inaccessible during a host outage and provides no independent outage notification.</p>
+  </details>
 {% set account=data.workspace.account %}
-<div class="workspace-grid" id="overview-workspace" data-initial="{{ data.workspace|tojson|forceescape }}">
-  <section class="panel summary-panel" aria-labelledby="pipeline-summary-title">
-    <div class="panel-heading"><h2 id="pipeline-summary-title">Research</h2><a class="quiet-link" href="/research">View research</a></div>
-    <div id="overview-pipeline"><p class="summary-value">{{ data.lifecycle[0].state|replace('_',' ')|capitalize }}</p><p class="muted">{{ data.lifecycle[0].reason.split('. ')[0].rstrip('.') }}.</p></div>
-    <p class="summary-fact" id="overview-research-progress">{% if data.research_progress and ('unavailable' in data.research_progress.state or not data.research_progress.worker_fresh) %}Research readiness unavailable{% elif data.research_program %}{{ data.research_program.validation_days_ready }} / 7 protected test days ready{% else %}Research readiness in the Research workspace{% endif %}</p>
-    <p class="status-line"><strong id="overview-qualified">{{ data.published.qualified }}</strong> qualified assessments · <strong id="overview-releases">{{ data.published.release_eligible }}</strong> release records</p>
-  </section>
+<div class="account-strip" id="overview-workspace" data-initial="{{ data.workspace|tojson|forceescape }}">
   <section class="panel summary-panel" aria-labelledby="account-summary-title">
     <div class="panel-heading"><h2 id="account-summary-title">Account</h2><a class="quiet-link" href="/performance">View account</a></div>
     <div id="overview-account"><p class="summary-value">{{ account.nav_sol ~ ' SOL' if account.nav_sol is not none else 'Wallet data unavailable' }}</p><p class="muted">{{ account.position_count if account.position_count is not none else '—' }} positions · {{ account.pending_count if account.pending_count is not none else '—' }} pending effects</p></div>

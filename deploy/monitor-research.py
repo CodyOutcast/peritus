@@ -18,6 +18,7 @@ RECOVERY_WAITS = {
     'original_input_copy_headroom_unavailable', 'original_result_publication_headroom_unavailable',
 }
 EXPECTED_JOB_WAITS = {'anchored_period_unsettled', 'live_capture_unhealthy', 'local_disk_below_collection_floor'}
+WORKER_WAITS = {'job_waiting_for_worker', 'fresh_worker_heartbeat_unavailable'}
 
 
 def timestamp(value):
@@ -62,11 +63,13 @@ def work(snapshot, now, worker_started):
         if job['reason'] in RECOVERY_WAITS:
             return 'recovering', job['reason'], identity+[job['cache_at']], timedelta(minutes=20)
         updated = timestamp(job['updated_at'])
-        if updated and timedelta(0)<=now-updated<=timedelta(minutes=3):
-            if job['reason'] in EXPECTED_JOB_WAITS:
-                return 'waiting', job['reason'], None, None
-            if job['worker_state'] in ('checking','running') and worker_started and updated>=worker_started:
+        fresh = updated and timedelta(0)<=now-updated<=timedelta(minutes=3)
+        if fresh and job['reason'] in EXPECTED_JOB_WAITS:
+            return 'waiting', job['reason'], None, None
+        if job['worker_state'] in ('checking','running') and worker_started and updated and worker_started<=updated<=now:
+            if fresh:
                 return 'working', 'worker_heartbeat', None, None
+            return 'waiting', 'fresh_worker_heartbeat_unavailable', identity+[job['cache_at']], timedelta(minutes=8)
         return 'queued', 'job_waiting_for_worker', identity+[job['cache_at']], timedelta(minutes=8)
     if proposal := snapshot['proposal']:
         return 'queued', 'proposal_waiting_for_admission', [proposal], timedelta(minutes=8)
@@ -75,6 +78,13 @@ def work(snapshot, now, worker_started):
         if retry and retry>now:
             return 'waiting', 'provider_retry_deadline', None, None
         return 'planning', 'planner_checkpoint', [planner['id'],planner['checkpoint_id']], timedelta(minutes=16)
+    if failure := snapshot.get('context_failure'):
+        if not timedelta(0)<=now-failure['updated_at']<=timedelta(minutes=4):
+            return 'unavailable','stale_context_check',None,None
+        info=failure['details']
+        if info['reason'] in ('model_operation_terminal','scoped_context_exceeds_decision_bound'):
+            return 'stalled',info['reason'],[info['frontier']],None
+        return 'waiting',info['reason'],[info['frontier']],timedelta(minutes=3)
     return 'idle', 'no_eligible_work', None, None
 
 
@@ -83,11 +93,19 @@ def assess(snapshot, previous, recovery, now, *, worker_started=None):
     details = {'reason':reason,'segment':progress,'observed_at':now.isoformat()}
     if snapshot['enabled'] and snapshot['blockers']:
         details['blockers']=snapshot['blockers']
+    failure=snapshot.get('context_failure')
+    if failure and reason==failure['details']['reason']:
+        details['context']={k:v for k,v in failure['details'].items() if k!='frontier'}
     if progress is not None:
-        since = timestamp(previous.get('progress_since')) if previous.get('segment')==progress and previous.get('reason')==reason else None
+        # A process starting or exiting is not proof of work on this attempt.
+        prior_reason = previous.get('reason')
+        same_wait = prior_reason==reason or (prior_reason in WORKER_WAITS and reason in WORKER_WAITS)
+        since = timestamp(previous.get('progress_since')) if previous.get('segment')==progress and same_wait else None
+        if details.get('context'):
+            since=timestamp(details['context']['first_seen'])
         since = min(since,now) if since else now
         details['progress_since']=since.isoformat()
-        if now-since>=limit:
+        if limit is not None and now-since>=limit:
             details['work_state']=state
             state='stalled'
     result,invocation=recovery
@@ -117,11 +135,16 @@ async def observe(settings, observed):
             sample=await (await conn.execute('SELECT research_watch_snapshot(%s,%s) AS value, clock_timestamp() AS at',
                 (source,auditor))).fetchone()
             prior=await (await conn.execute('SELECT details FROM service_status WHERE name=%s',(WATCH,))).fetchone()
+            sample['value']['context_failure']=await (await conn.execute(
+                "SELECT updated_at,details FROM service_status WHERE name='research_context' AND state='waiting'")).fetchone()
         state,details=assess(sample['value'],prior['details'] if prior else {},recovery,sample['at'],
             worker_started=worker_started)
-        if state=='stalled':
-            await issue(pool,NO_PROGRESS,'Eligible research has stopped making progress.',
-                'Inspect the original checkpoint, selected job and verified input recovery. Preserve all attempts and evidence.')
+        if state in ('stalled','unavailable'):
+            action={
+                'model_operation_terminal':'Check the exhausted model operation and retained drafts. Preserve all charges and route limits.',
+                'scoped_context_exceeds_decision_bound':'Review the planner input size against the decision limit. Preserve original evidence.'
+            }.get(details['reason'],'Inspect the original checkpoint, selected job and verified input recovery. Preserve all attempts and evidence.')
+            await issue(pool,NO_PROGRESS,'Eligible research has stopped making progress.',action)
         else:
             await resolve(pool,NO_PROGRESS)
         if details.get('recovery_failed'):
@@ -138,7 +161,7 @@ async def main():
         state,details=await observe(load_settings(),observed_units())
         reason=details['reason']
         recovery_failed=bool(details.get('recovery_failed'))
-        attention=state=='stalled' or recovery_failed
+        attention=state in ('stalled','unavailable') or recovery_failed
     except Exception as exc:
         state,reason,attention='unavailable','watch_unavailable',True
         recovery_failed=False

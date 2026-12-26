@@ -8,7 +8,7 @@ from psycopg.rows import dict_row
 import pytest
 
 from peritus.operations import cli,boundary
-from peritus.research import run,jobs
+from peritus.research import program,run,jobs
 from peritus.research.job_fence import FenceLost
 from test_private_evaluation import local_settings,add_native
 from test_research_graph import admitted
@@ -34,6 +34,7 @@ def test_normal_cli_research_waits_for_enablement_source_and_audited_history(set
 @pytest.mark.parametrize('command,hours,slots',[('screen',168,1),('replay',336,1),('study',336,3),('stability',336,5)])
 async def test_admitted_normal_manual_command_records_only_counted_insufficient_development(settings,monkeypatch,command,hours,slots):
     settings=await admitted(settings);monkeypatch.setattr(boundary,'check',lambda _:{'state':'passed'})
+    monkeypatch.setattr(program,'policy',lambda _:None)  # Pre-program operator contract.
     begins=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=14)
     await add_native(settings,{'begins_at':begins+timedelta(minutes=1)})
     result=await run.operator_research(settings,command,hours)
@@ -57,6 +58,7 @@ async def test_normal_manual_work_yields_to_original_queued_request_without_rese
 @pytest.mark.asyncio
 async def test_pause_after_manual_compute_prevents_publication_and_retains_original_run(settings,monkeypatch):
     settings=await admitted(settings);monkeypatch.setattr(boundary,'check',lambda _:{'state':'passed'})
+    monkeypatch.setattr(program,'policy',lambda _:None)  # Pre-program operator contract.
     begins=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=14)
     await add_native(settings,{'begins_at':begins+timedelta(minutes=1)})
     compute=run.compute
@@ -79,3 +81,15 @@ async def test_explicit_original_manual_job_recovery_uses_current_normal_gates(s
     assert automatic['reason']=='manual_job_requires_explicit_recovery'
     recovered=await jobs.work(settings,identity,scheduled=True)
     assert recovered['state']=='completed' and recovered['outcome']=='insufficient_evidence'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('command',['replay','study','stability'])
+async def test_program_policy_disallows_manual_portfolio_compute_before_program_opens(settings,monkeypatch,command):
+    settings=await admitted(settings)
+    monkeypatch.setattr(boundary,'check',lambda _:{'state':'passed'})
+    result=await run.operator_research(settings,command,336)
+    assert result['reason']=='program_requires_counted_edge_screen_and_grounded_study'
+    with psycopg.connect(settings.database_dsn) as conn:
+        assert conn.execute('SELECT count(*) FROM strategy_trial').fetchone()==(0,)
+        assert conn.execute('SELECT count(*) FROM research_run').fetchone()==(0,)

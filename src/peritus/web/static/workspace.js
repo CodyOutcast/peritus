@@ -9,13 +9,6 @@
   };
   const words = value => String(value ?? 'unavailable').replaceAll('_', ' ');
   const firstSentence = value => String(value || '').split(/(?<=[.!?])\s/)[0];
-  const stageLabel = state => ({
-    awaiting_experiment_proposal:'Waiting for a new experiment', continuous_exploration:'Exploring strategies',
-    development_running:'Backtest running', development_queued:'Backtest queued', development_input_wait:'Waiting for backtest inputs',
-    research_paused:'Research paused', research_blocked:'Research needs attention', research_worker_unavailable:'Worker status unavailable',
-    research_status_unavailable:'Research status unavailable', waiting_for_opportunity:'Waiting for a research question',
-    waiting_for_new_audited_days:'Waiting for audited data', next_round_awaiting_admission:'Next round awaiting admission',
-  }[state] || words(state));
   const shown = value => value === null || value === undefined ? '—' : String(value);
   const time = value => Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('en-GB', {
     timeZone:'Asia/Shanghai',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,
@@ -53,6 +46,148 @@
     : account.risk_reconciliation_required !== false ? 'Risk reconciliation required. Review the original wallet and protection observations.'
     : !account.accounting_complete ? 'Reconciliation or complete history required. Realized P&L is unavailable.'
     : 'Original accounting recorded. Marks and all financial gates are checked again before an action.';
+  function researchNow(data) {
+    const {research_control:control,research_progress:progress,research_diagnostics:work}=data;
+    const watch=data.services?.find(s=>s.name==='research_progress_monitor');
+    const service=data.services?.find(s=>s.name==='research_job');
+    const worker=work?.worker;
+    const watchedAt=Date.parse(watch?.updated_at);
+    const age=Date.parse(data.as_of)-watchedAt;
+    const cautions=(progress?.failed_checks || []).map(check=>check.summary);
+    function view(title,detail,tone='info') {return {title,detail,tone,cautions};}
+    if (control?.enabled===false) return view('Research paused','Collection runs independently.','neutral');
+    if (!control?.enabled || !Array.isArray(control.blockers)) return view('Research status unavailable','Waiting for the next check.','unavailable');
+    if (control.blockers.length) return view('Research blocked',control.blockers.map(words).join(' · '),'danger');
+    if (progress?.state==='research_status_unavailable') return view('Data readiness unavailable','Waiting for fresh audited development data.','unavailable');
+    if (!(age>=0 && age<=150000) || watch.stale || watch.state==='unavailable')
+      return view('Progress unavailable','The research monitor is missing or stale.','unavailable');
+    const reason=watch.details?.reason;
+    if (watch.details?.recovery_failed) cautions.push('Scheduled input recovery needs attention.');
+    if (watch.state==='stalled') {
+      if (reason==='model_operation_terminal')
+        return view('Planning stopped','The model operation ended without a usable response. Review the last planner task.','danger');
+      if (reason==='scoped_context_exceeds_decision_bound')
+        return view('Planning stopped','The evidence exceeded the decision input limit. Review the last planner task.','danger');
+      return view('Research stalled',words(reason),'danger');
+    }
+    if (watch.state==='planning') return view('Planning an experiment','The planner is evaluating a research question.','healthy');
+    const job=worker?.job_id;
+    const match=job && data.research_discovery?.recent?.find(row=>row.job_id===job);
+    const context=[match?.feature && words(match.feature),job && 'Job '+job.slice(0,8),
+      job && worker.attempt>0 && 'Attempt '+worker.attempt+' of 2'].filter(Boolean).join(' · ');
+    const freshWorker=progress?.worker_fresh && job && !service?.stale && service?.details?.job_id===job;
+    if (freshWorker && worker.state==='waiting' && worker.reason==='native_capture_audit_active')
+      return view('Waiting for the data audit',context);
+    if (watch.state==='recovering') {
+      const action=reason==='original_input_cache_unavailable' ? 'Waiting for verified inputs'
+        : reason==='original_result_publication_headroom_unavailable' ? 'Waiting for space to publish' : 'Waiting for disk space';
+      return view(action,context || words(reason),'warning');
+    }
+    if (watch.state==='waiting') {
+      if (reason==='fresh_worker_heartbeat_unavailable') return view('Worker update overdue','Waiting for a fresh heartbeat.','warning');
+      if (reason==='provider_retry_deadline') return view('Waiting for the provider','The planner will retry at the scheduled time.');
+      if (reason==='research_admission_blocked') return view('Rechecking admission','Waiting for the next monitor check.');
+      return view('Research waiting',words(reason),'warning');
+    }
+    if (watch.state==='working' && freshWorker && ['checking','running'].includes(service.state)) {
+      const action=service.details.kind==='packet_verification' ? 'Verifying inputs'
+        : service.details.stage==='job_input' || service.state==='checking' ? 'Preparing inputs'
+        : service.details.kind==='factor_screen' ? 'Screening a strategy' : 'Backtest running';
+      return view(action,context,'healthy');
+    }
+    if (watch.state==='queued') return reason==='proposal_waiting_for_admission'
+      ? view('Proposal queued','Waiting for the serial worker.') : view('Waiting for the worker',freshWorker && context || 'An admitted job is in the queue.');
+    if (watch.state==='working' || !progress?.worker_fresh)
+      return view('Worker status unavailable','Waiting for a fresh worker check.','unavailable');
+    if (watch.state==='idle') return view('Research idle','No eligible work at the last check.','neutral');
+    return view('Progress unavailable','Waiting for the next monitor check.','unavailable');
+  }
+  function showProgress(data) {
+    const title=$('#pipeline-state');
+    if (!title) return;
+    const state=researchNow(data);
+    if (title.textContent!==state.title) title.textContent=state.title;
+    title.dataset.tone=state.tone;
+    text('#pipeline-summary',state.detail);
+    const badge=$('#admission-state');
+    const blockers=data.research_control?.blockers;
+    badge.textContent=data.research_control?.enabled===false ? 'Paused' : blockers?.length ? 'Blocked'
+      : state.tone==='unavailable' || !Array.isArray(blockers) ? 'Check status'
+      : state.tone==='danger' || state.cautions.length ? 'Needs review' : 'Gates clear';
+    badge.dataset.tone=badge.textContent==='Gates clear' ? 'healthy' : state.tone==='danger' ? 'danger'
+      : state.cautions.length ? 'warning' : 'neutral';
+    const list=$('#live-blockers');
+    list.hidden=!state.cautions.length;
+    list.replaceChildren(...state.cautions.map(value=>node('li',value)));
+  }
+
+  // Only the program's public date assignments determine the two samples.
+  function sampleCalendar(data) {
+    const section=$('#sample-calendar');
+    if (!section) return;
+    const p=data.research_program, audit=data.data_readiness, days=audit?.days;
+    section.hidden=!p || audit?.stale || !days?.length;
+    if (section.hidden) return;
+    const grid=$('#sample-days'), info=$('#sample-day-info');
+    const dev=new Set(p.development_dates), test=new Set(p.validation_dates_ready);
+    const records=days.map(day=>{
+      const use=dev.has(day.date) ? 'development' : test.has(day.date) ? 'test' : 'other';
+      const label={development:'Development',test:'Protected test',other:'Outside sample'}[use];
+      return {date:day.date,use,detail:day.date+' · '+label+' · '+(day.audited?.toLocaleString('en-GB') ?? '—')+' / 1,440 audited · Archive '+(day.archive_verified?'verified':'unconfirmed')};
+    });
+    const key=JSON.stringify(records);
+    if (grid.dataset.key===key) return;
+    grid.dataset.key=key;
+    const selected=grid.querySelector('[aria-pressed="true"]')?.dataset.date;
+    const focused=grid.contains(document.activeElement) && document.activeElement.dataset.date;
+    const buttons=records.map(({date,use,detail})=>{
+      const button=node('button',date.slice(-2));
+      button.type='button';button.dataset.use=use;button.dataset.date=date;
+      button.setAttribute('aria-label',detail);button.title=detail;
+      button.addEventListener('click',()=>{
+        for (const other of grid.children) other.setAttribute('aria-pressed',String(other===button));
+        info.textContent=detail;
+      });
+      return button;
+    });
+    grid.replaceChildren(...buttons);
+    const current=buttons.find(b=>b.dataset.date===selected)||buttons.at(-1);
+    current.click();
+    if (focused) (buttons.find(b=>b.dataset.date===focused)||current).focus({preventScroll:true});
+  }
+
+  function showResearchDiagnostics(work) {
+    if (!work || !$('#research-supervision')) return;
+    text('#research-watchdog',work.watchdog_line);
+    text('#research-last-planner',work.planner_line);
+    text('#research-current-worker',work.worker_line);
+    text('#research-cache-reclaimed',work.cache_line);
+    text('#pipeline-previous-program',work.previous_program_line);
+    text('#research-failure-count',`(${work.failure_count})`);
+    text('#research-held-count',`(${work.held.length})`);
+    $('#research-failure-empty').hidden=work.failures.length>0;
+    $('#research-failure-table').hidden=work.failures.length===0;
+    $('#research-failure-limit').hidden=work.failure_count<=50;
+    const failures=work.failures.map(job=>{
+      const row=node('tr'),heading=node('th',`${words(job.feature)} · ${words(job.kind)}`);
+      heading.scope='row';
+      heading.append(node('br'),node('small',job.id));
+      if (job.run_id) heading.append(node('br'),link('/research/'+encodeURIComponent(job.run_id),'Run evidence'));
+      row.append(heading,...[job.created_display,job.finished_display,`${job.attempt} / 2`,job.reason_display].map(value=>node('td',value)));
+      return row;
+    });
+    $('#research-failures').replaceChildren(...failures);
+    const held=work.held.map(item=>{
+      const row=node('article',null,'service'),description=node('div');
+      description.append(node('h3',`${words(item.feature)} · ${words(item.state)}`),node('p',item.hold_display),
+        node('small',[item.created_display,item.updated_display && 'updated '+item.updated_display,item.proposal_id].filter(Boolean).join(' · ')));
+      if (item.run_id) description.append(node('br'),link('/research/'+encodeURIComponent(item.run_id),'Original development evidence'));
+      row.append(description);
+      return row;
+    });
+    $('#research-held').replaceChildren(...(held.length ? held :
+      [node('p','No blocked or review-required opportunities in the current scope.','section-note')]));
+  }
   let model = null, range = 'all', visiblePoints = [], selectedIndex = -1, available = true;
   let strategyKey = '', accountKey = '', planKey = '', strategyPage = 0;
   const pageSize = 8;
@@ -299,13 +434,9 @@
       $('#overview-protection').dataset.tone=account.stops.length ? 'danger' : !account.risk_available ? 'unavailable' : account.risk_reconciliation_required !== false || !account.accounting_complete ? 'warning' : 'neutral';
     }
     const stage=data.lifecycle?.[0];
+    if (data.as_of) {showProgress(data); sampleCalendar(data);}
     if (stage) {
-      const pipeline=$('#overview-pipeline');if (pipeline) pipeline.replaceChildren(node('p',stageLabel(stage.state),'summary-value'),node('p',firstSentence(stage.reason),'muted'));
-      text('#pipeline-state',stageLabel(stage.state));text('#pipeline-summary',firstSentence(stage.reason));text('#pipeline-reason',stage.reason);
-      // Surface every current failure even while the full status explanation is collapsed.
-      const failures=data.research_progress?.failed_checks || [];
-      if (failures.length) text('#pipeline-summary',firstSentence(stage.reason)+' '+failures.map(check=>check.summary).join('; ')+'.');
-      if ($('#pipeline-state')) $('#pipeline-state').dataset.tone=/fail|block|insufficient/.test(stage.state) ? 'warning' : /wait|paused/.test(stage.state) ? 'neutral' : 'info';
+      text('#pipeline-reason',stage.reason);
       for (const step of document.querySelectorAll('.pipeline-steps li')) {
         const state=stage.state;
         const active=/unavailable|blocked|paused/.test(state) ? null : state.startsWith('validation') ? 'validation' : state.startsWith('calibration') ? 'calibration' : state.startsWith('shadow') ? 'shadow'
@@ -314,22 +445,23 @@
         if (step.dataset.stage===active) step.setAttribute('aria-current','step');else step.removeAttribute('aria-current');
       }
     }
-    if (data.published) {text('#overview-qualified',data.published.qualified);text('#overview-releases',data.published.release_eligible);}
     if (data.research_round) text('#pipeline-round',data.research_round.program_id ? `${data.research_round.used} counted configurations in this program · existing spend/compute limits` : `${data.research_round.used} / ${data.research_round.maximum_trials} configurations`);
     if (data.research_progress) {
       const progress=data.research_progress,jobs=progress.round_jobs;
       const p=progress.historical_program;
+      showResearchDiagnostics(data.research_diagnostics);
+      text('#pipeline-program-calendar',p?.calendar_display || '');
+      text('#pipeline-test-dates',p?.eligible_days_protocol ? `Ready test dates (UTC) · ${p.validation_dates_display}.` : '');
       const unknown=/unavailable/.test(progress.state) || progress.worker_fresh!==true;
       text('#research-completed',unknown ? '—' : shown(jobs.completed));
       text('#research-running',unknown ? '—' : shown(jobs.running));
       text('#research-queue',unknown ? 'Activity unavailable' : `${shown(jobs.queued)} queued · ${shown(jobs.technical_failure)} failed`);
-      text('#research-oos-days',unknown || !p ? '—' : `${shown(p.validation_days_ready)} / 7`);
+      text('#research-oos-days',!p ? '—' : `${shown(p.validation_days_ready)} / 7`);
       text('#research-qualified',data.published?.qualified ?? '—');
       text('#research-release-count',`${shown(data.published?.release_eligible)} release records`);
-      text('#overview-research-progress',unknown ? 'Research readiness unavailable' : p ? `${shown(p.validation_days_ready)} / 7 protected test days ready · ${shown(jobs.completed)} completed jobs` : `${shown(jobs.running)} running · ${shown(jobs.queued)} queued`);
-      text('#pipeline-next',unknown ? 'Next milestone unavailable until current checks recover.' : p
+      text('#pipeline-next',unknown ? 'Next milestone unavailable until checks recover.' : p
         ? ['shadow_readiness','shadow_tracker'].includes(p.state) ? firstSentence(p.explanation)
-        : p.validation_days_ready<7 ? `Earliest complete historical test: ${p.earliest_test_display}. Conditional on data checks and a passing candidate.`
+        : p.validation_days_ready<7 ? `Earliest historical test · ${p.earliest_test_display}. Requires eligible data and a passing candidate.`
         : 'Seven test days ready. Candidate and admission gates determine when testing runs.'
         : progress.earliest_next_round ? `Earliest next round: ${time(progress.earliest_next_round)}. Conditional on audited data and admission gates.` : 'Readiness and the current allowance determine the next test.');
       const checks=$('#pipeline-checks');
@@ -355,7 +487,7 @@
       const eligibleOos = p?.eligible_days_protocol;
       const skipped = Object.entries(p?.excluded_validation_dates_display || {}).map(([day,reasons])=>`Skipped ${day}: ${reasons.join('; ')}.`).join(' ');
       text('#pipeline-oos',p ? (eligibleOos
-        ? `${p.selection_explanation} Ready UTC dates: ${p.validation_dates_display}. Earliest complete test: ${p.earliest_test_display}. ${p.validation_timing_explanation} ${skipped} ${p.explanation}`
+        ? `${p.selection_explanation} Earliest complete test: ${p.earliest_test_display}. ${p.validation_timing_explanation} ${skipped} ${p.explanation}`
         : `Protected historical out-of-sample test: ${p.validation_days_ready} of 7 audited days ready · ${time(p.validation_begins_at)} to ${time(p.validation_ends_at)}. Earliest complete test: ${p.earliest_test_display || time(p.validation_ends_at)}, if all data and candidate gates pass. ${p.explanation || words(p.state)}`) + ' Optimization uses only the separate 14 development days. The live shadow stage lasts 3 future days and uses no real trades.' : '');
       text('#pipeline-excluded',Object.keys(progress.excluded_dates || {}).length ? 'Excluded UTC dates: '+Object.entries(progress.excluded_dates).map(([day,reasons])=>`${day} (${reasons.map(words).join(', ')})`).join('; ')+'.' : '');
     }
@@ -380,13 +512,17 @@
   function availability(fresh) {
     available=fresh;const notice=$('#refresh-notice');if(notice) notice.hidden=fresh;
     document.body.classList.toggle('snapshot-unavailable',!fresh);
-    if (!fresh && $('#pipeline-state')) {text('#pipeline-state','Research status unavailable');$('#pipeline-state').dataset.tone='unavailable';}
+    if (!fresh && $('#admission-state')) {
+      text('#admission-state','Unavailable');$('#admission-state').dataset.tone='unavailable';
+      $('#live-blockers').hidden=true;
+      if ($('#sample-calendar')) $('#sample-calendar').hidden=true;
+      text('#pipeline-state','Research status unavailable');$('#pipeline-state').dataset.tone='unavailable';}
     if (!fresh) {
       text('#pipeline-summary','Current checks could not be refreshed.');text('#pipeline-next','Next milestone unavailable until current checks recover.');
       for (const id of ['research-completed','research-running','research-oos-days','research-qualified']) text('#'+id,'—');
-      text('#research-queue','Activity unavailable');text('#research-release-count','Release status unavailable');text('#overview-research-progress','Research readiness unavailable');
+      text('#research-queue','Activity unavailable');text('#research-release-count','Release status unavailable');
     }
-    if (!fresh) {text('#pipeline-reason','Current research status could not be refreshed. The previous snapshot cannot confirm readiness or a restart date.');text('#pipeline-activity','Worker and test activity unavailable.');text('#pipeline-oos','Historical out-of-sample readiness unavailable.');text('#pipeline-excluded','');text('#pipeline-checks','Current monitor checks unavailable.');text('#pipeline-day-quality','Current 28-day quality diagnostics unavailable.');text('#overview-pipeline','Research status unavailable. Refresh to check current progress.');}
+    if (!fresh) {text('#pipeline-reason','Current research status could not be refreshed. The previous snapshot cannot confirm readiness or a restart date.');text('#pipeline-activity','Worker and test activity unavailable.');text('#pipeline-oos','Historical out-of-sample readiness unavailable.');text('#pipeline-excluded','');text('#pipeline-checks','Current monitor checks unavailable.');text('#pipeline-day-quality','Current 28-day quality diagnostics unavailable.');}
     if (!fresh && $('#research-agenda-content')) {text('#research-agenda-content','Research agenda unavailable. Refresh to retrieve current readiness and recorded lessons.');planKey='';}
     if (!fresh) for (const step of document.querySelectorAll('.pipeline-steps li')) {step.classList.remove('current-step');step.removeAttribute('aria-current');}
     if (!fresh && dialog?.open) dialog.close('cancel');

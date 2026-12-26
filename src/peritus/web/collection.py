@@ -68,6 +68,9 @@ def collection_snapshot(data):
     # on every status poll, or duplicate the native audit already exposed above.
     for service in data['services']:
         details=service.get('details') or {}
-        service['details']=({'headroom':details['headroom']}
-            if service['name']=='collection_monitor' and 'headroom' in details else {})
+        service['details']={}
+        if service['name']=='collection_monitor':
+            if 'headroom' in details:service['details']['headroom']=details['headroom']
+            backlog=details.get('health',{}).get('verification_backlog')
+            if backlog:service['details']['health']={'verification_backlog':backlog}
     return data

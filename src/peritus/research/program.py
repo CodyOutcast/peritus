@@ -105,11 +105,11 @@ def select(eligible, exposed, *, now, version='historical_oos_program_v1'):
 
 
 def select_eligible(eligible,exposed,*,now):
-    """Newest 21 eligible days: older 14 development, newer 7 untouched OOS.
+    """Assign 14 development days followed by seven rolling test days.
 
-Prior exposure cannot be undone. With fewer than seven unused days, retain the
-newest unused prefix and protect future days; bad calendar dates never count.
-"""
+    Closed historical tests can overlap. Development and live disclosures
+    remain excluded. Keep a partial window protected while collection continues.
+    """
     from peritus.research.good_days import intervals
     from peritus.research.calendar import serialized,utc
     today=now.astimezone(timezone.utc).date()
@@ -117,22 +117,17 @@ newest unused prefix and protect future days; bad calendar dates never count.
     if any(d>=today or d<today-timedelta(days=28) for d in days):raise ValueError('Eligible days escape audit horizon')
     exposed=[(utc(a),utc(b)) for a,b in exposed]
     def stamp(d):return datetime.combine(d,datetime.min.time(),timezone.utc)
-    def unseen(d):return not any(a<stamp(d+timedelta(days=1)) and b>stamp(d) for a,b in exposed)
-    latest=days[-21:]
-    if len(latest)==21 and all(unseen(d) for d in latest[14:]):
-        development=latest[:14];validation=latest[14:]
-    else:
-        validation=[d for d in days if unseen(d)][-7:]
-        while validation and len([d for d in days if d<validation[0]])<14:validation=validation[1:]
-        begins=validation[0] if validation else today
-        while not unseen(begins):begins+=timedelta(days=1)
-        development=[d for d in days if d<begins][-14:]
-        if len(development)!=14:raise ValueError('Fourteen eligible development days unavailable')
-    begins=validation[0] if validation else begins
+    def blocked(d):return any(a<stamp(d+timedelta(days=1)) and b>stamp(d) for a,b in exposed)
+    if len(days)<14:raise ValueError('Fourteen eligible development days unavailable')
+    validation=[d for d in days[14:] if not blocked(d)][-7:]
+    begins=validation[0] if validation else today
+    while blocked(begins):begins+=timedelta(days=1)
+    development=[d for d in days if d<begins][-14:]
+    end=validation[-1]+timedelta(days=1) if len(validation)==7 else max(today,begins)+timedelta(days=7-len(validation))
     return dict(development_begins_at=stamp(development[0]),development_ends_at=stamp(development[-1]+timedelta(days=1)),
         development_windows=serialized(intervals([d.isoformat() for d in development])),
         validation_begins_at=stamp(begins),
-        validation_ends_at=stamp(validation[-1]+timedelta(days=1)) if len(validation)==7 else stamp(today+timedelta(days=7-len(validation))))
+        validation_ends_at=stamp(end))
 
 
 async def ensure(conn, settings, source, auditor):
@@ -151,11 +146,27 @@ async def ensure(conn, settings, source, auditor):
         eligible=(await (await conn.execute('''SELECT to_char(day,'YYYY-MM-DD') AS day
             FROM generate_series(date_trunc('day',now())-interval '28 days',date_trunc('day',now())-interval '1 day',interval '1 day') day
             WHERE research_program_day_valid(day::date,%s) ORDER BY day''',(Jsonb(row['details']),))).fetchall())
-        exposures=await (await conn.execute('''SELECT begins_at,ends_at FROM research_disclosure
-            UNION ALL SELECT p.validation_begins_at,p.validation_ends_at FROM research_program x CROSS JOIN LATERAL research_effective_program(x.id) p''')).fetchall()
+        if spec.version=='historical_oos_program_v2':
+            exposures=await (await conn.execute('SELECT begins_at,ends_at FROM research_oos_exclusions')).fetchall()
+        else:
+            exposures=await (await conn.execute('''SELECT begins_at,ends_at FROM research_disclosure
+                UNION ALL SELECT p.validation_begins_at,p.validation_ends_at FROM research_program x
+                CROSS JOIN LATERAL research_effective_program(x.id) p''')).fetchall()
         try:
             selection=select([d['day'] for d in eligible],[(d['begins_at'],d['ends_at']) for d in exposures],now=row['now'],version=spec.version)
         except ValueError:
+            return None
+        # A timer retry after retirement must not reopen the same experiment.
+        # Check both the original estimate (unique key) and its final dates.
+        if spec.version=='historical_oos_program_v2' and await (await conn.execute('''
+            SELECT 1 FROM research_program x JOIN research_program_end e ON e.program_id=x.id
+            CROSS JOIN LATERAL research_effective_program(x.id) p
+            WHERE x.development_begins_at=%s AND x.development_ends_at=%s AND
+              ((x.validation_begins_at=%s AND x.validation_ends_at=%s)
+               OR (p.validation_begins_at=%s AND p.validation_ends_at=%s)) LIMIT 1''',
+            (selection['development_begins_at'],selection['development_ends_at'],
+             selection['validation_begins_at'],selection['validation_ends_at'],
+             selection['validation_begins_at'],selection['validation_ends_at']))).fetchone():
             return None
         payload=spec.model_dump(mode='json')
         if spec.version=='historical_oos_program_v2':payload['development_windows']=selection['development_windows']
@@ -180,7 +191,7 @@ async def upgrade(conn,settings,source,auditor):
     if current is None or current['policy']['version']!='historical_oos_program_v1' or spec.version!='historical_oos_program_v2':return current
     row=await (await conn.execute("SELECT details,clock_timestamp() AS now FROM service_status WHERE name='collection_integrity'")).fetchone()
     eligible=await (await conn.execute("SELECT value->>'date' AS day FROM jsonb_array_elements(%s->'days') value WHERE research_program_day_valid((value->>'date')::date,%s) ORDER BY day",(Jsonb(row['details']),Jsonb(row['details'])))).fetchall()
-    exposures=await (await conn.execute('SELECT begins_at,ends_at FROM research_disclosure UNION ALL SELECT p.validation_begins_at,p.validation_ends_at FROM research_program x CROSS JOIN LATERAL research_effective_program(x.id) p WHERE x.id<>%s',(current['id'],))).fetchall()
+    exposures=await (await conn.execute('SELECT begins_at,ends_at FROM research_oos_exclusions')).fetchall()
     selected=select_eligible([d['day'] for d in eligible],[(d['begins_at'],d['ends_at']) for d in exposures],now=row['now'])
     if (selected['development_begins_at'],selected['development_ends_at'])!=(current['development_begins_at'],current['development_ends_at']):
         raise ValueError('Existing work needs its original development dates')
@@ -214,7 +225,7 @@ async def project(conn,config,report):
             'historical_data_quality':{'version':'historical_native_eligible_days_v2','selection_rule':'latest_21_eligible_days',
                 'required_snapshot_minutes_per_day':1440,'maximum_discovery_gap_seconds_per_day':864,'trading_authorized':False},
             'historical_validation':{'begins_at':current['validation_begins_at'].isoformat(),'ends_at':oos[-1]['ends_at'] if oos else None,
-                'end_is_fixed':oos is not None,'required_eligible_days':7,'evidence_windows':oos,'sealed_at':current['created_at'].isoformat(),'protocol':'14_eligible_development_7_eligible_untouched_oos_3_future_shadow'}}
+                'end_is_fixed':oos is not None,'required_eligible_days':7,'evidence_windows':oos,'sealed_at':current['created_at'].isoformat(),'protocol':'14_eligible_development_7_rolling_oos_3_future_shadow'}}
     from peritus.research.history_exception import project_near_complete
     original_days=report['days']
     assigned=report|dict(development_data_ready=False,development_dates=[],development_ends_at=None,

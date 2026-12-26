@@ -1,4 +1,5 @@
 """Streaming frozen UTF-8 JSONL with exact standard-decoder numeric semantics."""
+from contextlib import closing,contextmanager
 import gzip
 import hashlib
 from io import BufferedReader
@@ -71,15 +72,30 @@ def read_frames(path,*,expected_sha256=None):
         with gzip.open(path,'rb') as compressed:
             yield from _frames(compressed)
         return
-    # Only an exhausted verified iterator may return a result. The private
-    # isolated engine emits no report or acceptance receipt until this check.
+    with verified_frames(path,expected_sha256) as frames:
+        yield from frames
+
+
+@contextmanager
+def verified_frames(path,expected_sha256):
+    """Finish hashing even when a segment boundary stops the book early.
+
+    Unconsumed compressed bytes are verified without presenting later prices
+    to the engine. A result cannot leave this scope until custody is checked.
+    """
+    def stamp(s):
+        return s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns
+
     with open(path,'rb',buffering=0) as stream:
-        def stamp():
-            s=os.fstat(stream.fileno());return s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns
-        original=stamp();reader=_VerifiedCompressedReader(stream)
-        with gzip.GzipFile(fileobj=reader,mode='rb') as compressed:
-            yield from _frames(compressed)
-        # Include any allowed trailing gzip padding in the same raw identity.
-        while reader.read(1024**2):pass
-        if reader.digest.hexdigest()!=expected_sha256 or reader.offset!=original[2] or stamp()!=original:
-            raise ValueError('Frozen input checksum mismatch')
+        original=stamp(os.fstat(stream.fileno()))
+        reader=_VerifiedCompressedReader(stream)
+        try:
+            with gzip.GzipFile(fileobj=reader,mode='rb') as compressed,closing(_frames(compressed)) as frames:
+                yield frames
+        finally:
+            # Even an early decoder or output error must not misclassify a
+            # corrupt input as a transient failure eligible for a new attempt.
+            while reader.read(1024**2):pass
+            if (reader.digest.hexdigest()!=expected_sha256 or reader.offset!=original[2] or
+                    stamp(os.fstat(stream.fileno()))!=original or stamp(os.stat(path,follow_symlinks=False))!=original):
+                raise ValueError('Frozen input checksum mismatch')

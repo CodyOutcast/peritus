@@ -19,6 +19,13 @@ function renderDailySummary(summary) {
   panel.querySelector('#daily-summary-unavailable').hidden = Boolean(summary);
   panel.querySelector('#daily-summary-period').textContent = summary?.period_label ?? '';
   if (!summary) return;
+  // The feed is capped at five. Never present a truncated count as the total.
+  if (panel.querySelector('#screen-count')) {
+    const screens=summary.research.filter(event=>event.label==='Factor screen completed').length;
+    const limited=summary.research.length>=5;
+    panel.querySelector('#screen-count').textContent=(limited ? '≥ ' : '')+screens;
+    panel.querySelector('#screen-count-note').textContent=limited ? 'In the latest 5 events' : 'Completed screens';
+  }
   for (const count of panel.querySelectorAll('[data-summary-count]')) {
     count.textContent = summary.counts[count.dataset.summaryCount].toLocaleString('en-GB');
   }
@@ -258,7 +265,7 @@ function renderDiscovery(data) {
     const description = element('div');
     description.append(element('h3', `${item.feature.replaceAll('_', ' ')} · ${item.purpose}`),
       element('p', item.state.replaceAll('_', ' ') + (item.reason ? ` · ${item.reason.replaceAll('_', ' ')}` : '')),
-      element('small', `Opportunity ${item.proposal_id}${item.job_id ? ' · Original job ' + item.job_id : ''}`));
+      element('small', `${item.created_display} · opportunity ${item.proposal_id}${item.job_id ? ' · Original job ' + item.job_id : ''}`));
     if (item.run_id) {
       const link = element('a', 'Original development evidence ↗'); link.href = '/research/' + encodeURIComponent(item.run_id);description.append(link);
     }
@@ -299,12 +306,25 @@ function renderExecution(value) {
   if (value.daily) view.append(element('p', `Recorded daily eligibility ${value.daily.recorded_eligible ? 'eligible at assessment' : 'ineligible'} for the interval ending ${value.daily.ends_at}. Actual activation rederives current original eligibility.`, 'muted prose'));
   else view.append(element('p', 'No original daily revalidation assessment is recorded for the activated release.', 'muted prose'));
 }
+function showCapture(data) {
+  const ring=document.querySelector('#capture-fill');
+  if (!ring) return;
+  const report=data?.services?.find(s=>s.name==='collection_monitor');
+  const count=report?.details?.health?.snapshot_minutes;
+  const known=report && !report.stale && ['healthy','degraded'].includes(report.state)
+    && Number.isInteger(count) && count>=0 && count<=60;
+  ring.setAttribute('stroke-dasharray',(known ? count : 0)+' 60');
+  ring.dataset.tone=known && count<60 ? 'warning' : 'healthy';
+  document.querySelector('#capture-minutes').textContent=known ? count : '—';
+}
 async function refresh() {
   try {
-    const response = await fetch("/api/status", {cache:"no-store",signal:AbortSignal.timeout(7000)});
+    const counts = document.querySelector('#service-health')?.open;
+    const response = await fetch(counts ? "/api/status" : "/api/status?counts=false", {cache:"no-store",signal:AbortSignal.timeout(7000)});
     if (response.status === 401) { location.assign("/login"); return; }
     if (!response.ok) throw new Error("unavailable");
     const data = await response.json();
+    showCapture(data);
     renderDailySummary(data.published?.daily_activity);
     renderDailyReview(data);
     renderCleanup(data.services);
@@ -318,7 +338,8 @@ async function refresh() {
     if (executionLabel) executionLabel.dataset.tone = data.control.execution_mode === 'disabled' ? 'neutral' : 'info';
     const capitalLabel = document.querySelector('#execution-capital-label');
     if (capitalLabel) capitalLabel.textContent = `Authorized capital: ${data.control.authorized_capital} lamports. Current release, wallet and risk gates remain required.`;
-    for (const node of document.querySelectorAll("[data-count]")) node.textContent = data.counts[node.dataset.count];
+    for (const node of document.querySelectorAll("[data-count]"))
+      node.textContent = data.counts?.[node.dataset.count] ?? (counts ? 'Unavailable' : '—');
     for (const node of document.querySelectorAll("[data-spend]")) node.textContent = Number(data.spend[node.dataset.spend]).toFixed(4);
     const controls = data.research_control;
     const roundStatus = document.querySelector('#research-round-status');
@@ -370,6 +391,15 @@ async function refresh() {
       for (const day of readiness.days) coverage.append(element("p", `${day.date} · ${day.rounds}/1440 rounds · ${day.audited} audited · ${day.missing_minutes} missing · archive ${day.archive_verified ? "verified" : "pending"} · ${(day.development_blockers || day.blockers).join(", ").replaceAll("_", " ") || "accepted"}`, "muted prose"));
       if (!readiness.days.length) coverage.append(element("p", "No coverage audit has reported yet.", "empty"));
       const monitor = data.services.find(service => service.name === "collection_monitor");
+      const queue = monitor?.details?.health?.verification_backlog;
+      const breakdown = document.querySelector("#verification-backlog");
+      if (breakdown) {
+        const current = queue && !monitor.stale && ["healthy", "degraded"].includes(monitor.state);
+        const age = queue?.fetchable ? ` (oldest ${Math.floor(queue.oldest_fetchable_seconds / 60)} min)` : "";
+        breakdown.textContent = current
+          ? `Overdue verifications · ${queue.fetchable} awaiting fetch${age} · ${queue.retained} linked for review · ${queue.exhausted} exhausted without a linked receipt · ${queue.missing_signature} missing a signature.`
+          : "Verification breakdown is unavailable or stale.";
+      }
       const headroom = monitor?.details?.headroom;
       document.querySelector("#collection-headroom").textContent = headroom && !monitor.stale
         ? `RPC calls remaining: ${headroom.rpc_daily_remaining} today / ${headroom.rpc_monthly_remaining} this month. Disk: ${(headroom.disk_free_bytes / 1073741824).toFixed(1)} GiB free, ${(headroom.disk_reserve_bytes / 1073741824).toFixed(1)} GiB protected. UTC clock: ${headroom.clock_synchronized ? "synchronized" : "unavailable"}. Last recorded archived backup: ${headroom.backup_updated_at || "unavailable"}.`
@@ -416,7 +446,7 @@ async function refresh() {
           : run.kind === "portfolio_replay"
           ? `${run.summary.replay?.counts?.round_trips ?? 0} modeled round trips`
           : `${run.summary.screen?.complete_decisions ?? 0} complete horizon decisions`;
-        description.append(title, element("p", `${resultText} · ${run.summary.data?.rounds ?? 0} audited sampling rounds`), element("small", run.id));
+        description.append(title, element("p", `${resultText} · ${run.summary.data?.rounds ?? 0} audited sampling rounds`), element("small", run.dates_display + " · " + run.id));
         row.append(description, element("span", (run.outcome ?? run.state).replaceAll("_", " ").toUpperCase(), run.outcome === "insufficient_evidence" || run.state === "technical_failure" ? "badge warning" : "badge"));
         runs.append(row);
       }
@@ -429,7 +459,7 @@ async function refresh() {
       for (const batch of data.strategy_library.batches) {
         const validation = batch.validation_begins_at ? `validation ${batch.validation_begins_at.slice(0,10)} → ${batch.validation_end.slice(0,10)}` : "validation awaits prospective freeze";
         const shadow = batch.holdout_end ? `shadow ends ${batch.holdout_end.slice(0,10)}` : "shadow awaits completed calibration";
-        calendar.append(element("p", `UTC development ${batch.starts_at.slice(0,10)} → ${batch.development_end.slice(0,10)} · ${validation} · ${shadow}. ${batch.calendar_version === "fixed_v1" ? "Historical fixed plan" : "Prospective calendar"} ${batch.id}${batch.validation_frozen_at ? " · validation frozen " + batch.validation_frozen_at : ""}`, "muted prose"));
+        calendar.append(element("p", `UTC development ${batch.starts_at.slice(0,10)} → ${batch.development_end.slice(0,10)} · ${validation} · ${shadow}. ${batch.program_id ? "Program " + batch.program_id + " · batch" : batch.calendar_version === "fixed_v1" ? "Historical fixed plan" : "Prospective calendar"} ${batch.id}${batch.validation_frozen_at ? " · validation frozen " + batch.validation_frozen_at : ""}`, "muted prose"));
       }
       if (!data.strategy_library.batches.length) calendar.append(element("p", "The first research registration creates its development plan.", "empty"));
     }
@@ -458,6 +488,7 @@ async function refresh() {
     connection.textContent = "CONNECTED";
     connection.className = "badge";
   } catch {
+    showCapture(null);
     renderDailySummary(null);
     renderDailyReview(null);
     renderCleanup([]);
