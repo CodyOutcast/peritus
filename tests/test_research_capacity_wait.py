@@ -108,9 +108,17 @@ async def seed_processed(settings,revision,*,source,planning_hash,reason,state='
 @pytest.mark.asyncio
 @pytest.mark.parametrize('case',['same_contract','legacy_exact','legacy_unknown','legacy_changed_contract','changed_contract',
     'new_facts','technical_terminal','latest_failure'])
-async def test_source_approval_alone_does_not_purchase_same_reviewed_frontier(settings,case,monkeypatch):
+async def test_source_approval_alone_does_not_purchase_same_reviewed_frontier(settings,case,monkeypatch,tmp_path):
     if case=='legacy_exact':
+        # The rolling validation release changed program.json. Replay the
+        # actual prior configuration for this exact historical bridge.
+        import shutil
+        historical=tmp_path/'config/research'
+        shutil.copytree('config/research',historical)
+        shutil.copyfile('tests/fixtures/planning_v1_program.json',historical/'program.json')
         monkeypatch.setattr(graph_spec,'PLANNING_CONTRACT_VERSION','reviewed_research_frontier_v1')
+        original=graph_spec.planning_identity
+        monkeypatch.setattr(graph_spec,'planning_identity',lambda project:original(tmp_path))
     settings=await admitted(settings)
     planning=graph_spec.planning_identity(settings.config_file.parent.parent)
     async with make_pool(settings.database_dsn) as pool:

@@ -23,7 +23,12 @@ from peritus.research import job_fence
 async def read(pool,function,*args):
     async with pool.connection() as conn:
         await conn.execute('SET TRANSACTION READ ONLY')
-        await conn.execute("SET LOCAL statement_timeout='30s'")
+        # The 28-day readiness aggregate revisits every round and archive.
+        # Keep the larger window local to its read-only transaction.
+        if function is integrity.readiness:
+            await conn.execute("SET LOCAL statement_timeout='60s'")
+        else:
+            await conn.execute("SET LOCAL statement_timeout='30s'")
         return await function(conn,*args)
 
 

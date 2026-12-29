@@ -53,8 +53,14 @@ async def freeze(settings,guard,directory,kind):
     from peritus.research import run
     from peritus.research.dataset import stamp
     stopped=threading.Event()
-    from peritus.research.historical_acceptance import joined_thread
-    manifest,spec,metadata=await joined_thread(packet,settings,directory,kind,stopped,stopped=stopped)
+    if getattr(guard,'job_id',None) is not None:
+        # The final multi-GB digest pass also needs the checked job heartbeat.
+        # Supervision uses the original guard connection, never another lease.
+        from peritus.research.jobs import threaded
+        manifest,spec,metadata=await threaded(packet,None,guard,settings,stopped,settings,directory,kind,stopped)
+    else:
+        from peritus.research.historical_acceptance import joined_thread
+        manifest,spec,metadata=await joined_thread(packet,settings,directory,kind,stopped,stopped=stopped)
     identity=digest({'kind':kind,'dataset':manifest['dataset_hash'],'config':spec.digest,'source':manifest['source_hash']})
     run_id=uuid.uuid5(run.NAMESPACE,identity);call_id=uuid.uuid5(run_id,ACTION)
     await guard.check();conn=guard.connection

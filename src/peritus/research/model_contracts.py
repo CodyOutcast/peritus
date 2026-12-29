@@ -10,6 +10,29 @@ from peritus.research.files import canonical
 from peritus.research import model_protocol
 
 
+# Only fixed reviewed hints may reach the correction request. Never forward
+# rejected arguments, arbitrary error locations, exception text or reasoning.
+REPAIR_CODES={
+    'Duplicate hypothesis reference':'use_unique_hypothesis_references',
+    'External hypothesis requires original sources':'external_claim_requires_source_ids',
+    'Development hypothesis requires original runs':'development_result_requires_development_run_ids',
+    'Operator conjecture requires original declared idea':'operator_idea_id_only_and_required_for_operator_conjecture',
+    'Depth feature requires its four-book matched depth analysis':'depth_feature_requires_replay_depth_match',
+    'Depth matching requires at least fifteen-minute history and the fixed fifteen-minute horizon':
+        'depth_requires_lookback_at_least_15_horizon_15',
+    'Depth matching is reviewed for a 15-minute horizon only':'depth_requires_horizon_15',
+    'Reviewed blend components required':'rank_blend_requires_components',
+    'Components belong only to the reviewed rank blend':'omit_components_except_for_rank_blend',
+    'Nonpositive path scores cannot pass a strict positive signal gate':'nonpositive_scores_require_unconditional_signal',
+}
+
+
+def repair_code(error):
+    if error['type']=='value_error':
+        return REPAIR_CODES.get(error['msg'].removeprefix('Value error, '),'value_error')
+    return error['type'] if re.fullmatch('[a-z][a-z0-9_]{0,63}',error['type']) else 'schema_invalid'
+
+
 class OutputError(ValueError):
     def __init__(self,codes):self.codes=codes;super().__init__('Structured model output failed validation')
 
@@ -50,7 +73,7 @@ class Contract:
         if self.model is None:return value
         try:return self.model.model_validate_json(canonical(value),strict=True).model_dump(mode='json')
         except ValidationError as exc:
-            codes=sorted({error['type'] if re.fullmatch('[a-z][a-z0-9_]{0,63}',error['type']) else 'schema_invalid'
+            codes=sorted({repair_code(error)
                 for error in exc.errors(include_input=False,include_context=False,include_url=False)})[:16]
             raise OutputError(codes or ['schema_invalid']) from None
 

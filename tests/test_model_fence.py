@@ -126,7 +126,7 @@ async def test_interrupted_logical_operation_keeps_original_three_slots_backoff_
         entered=asyncio.Event()
         async def waiting(http):
             if http.method=='GET':
-                return response(settings,http) if http.url.host=='api.deepinfra.com' else httpx.Response(200,text='DeepSeek-V4.1-Flash-1017')
+                return response(settings,http) if http.url.host=='api.deepinfra.com' else httpx.Response(200,text='DeepSeek-V4.1-Flash-1214')
             posts.append(http.url.host);entered.set();await asyncio.Event().wait()
         async with make_pool(settings.database_dsn) as pool,httpx.AsyncClient(transport=httpx.MockTransport(waiting)) as client:
             task=asyncio.create_task(ModelRouter(settings,pool,client).complete(MESSAGES,operation_id=identity))

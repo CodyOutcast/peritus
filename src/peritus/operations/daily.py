@@ -126,7 +126,12 @@ async def _record_once(pool,settings,report,now):
         control=await (await conn.execute('SELECT research_running,execution_mode,authorized_capital FROM control WHERE singleton')).fetchone()
         # No reading of raw capture through the monitoring identity.
         for date in (yesterday,today):
+            # A cold archive can outlast both five-second attempts. Only the
+            # retried evidence query gets extra time, never status writes.
+            retry=report.get('daily_projection_retry')=='statement_timeout'
+            if retry:await conn.execute("SET LOCAL statement_timeout='15s'")
             evidence=(await (await conn.execute('SELECT collection_daily_evidence(%s) AS value',(date,))).fetchone())['value']
+            if retry:await conn.execute('SET LOCAL statement_timeout TO DEFAULT')
             old=history.get(str(date),{})
             start=datetime.fromisoformat(evidence['begins_at']);end=datetime.fromisoformat(evidence['ends_at'])
             current,count=await incidents(conn,start,end)

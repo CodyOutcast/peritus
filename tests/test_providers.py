@@ -24,7 +24,12 @@ def test_credentials_conflict_and_provider_thinking_contract(settings):
     for profile,effort in (("routine","low"),("research","high"),("review","max")):
         primary=request_body(settings,"deepinfra",profile,MESSAGES)
         fallback=request_body(settings,"deepseek",profile,MESSAGES)
-        assert primary["model"]=="deepseek-ai/DeepSeek-V4.1-Flash-1017"
+        assert primary["model"]=="deepseek-ai/DeepSeek-V4.1-Flash-1214"
+        ceiling={'routine':4096,'research':32768,'review':65536}[profile]
+        assert primary['max_tokens']==fallback['max_tokens']==ceiling
+        for provider in ('deepinfra','deepseek'):
+            assert request_body(settings,provider,profile,MESSAGES,65536)['max_tokens']==ceiling
+            assert request_body(settings,provider,profile,MESSAGES,512)['max_tokens']==512
         assert primary["reasoning_effort"]==fallback["reasoning_effort"]==effort
         assert primary["temperature"]==1 and primary["top_p"]==.95
         assert "thinking" not in primary and "temperature" not in fallback
@@ -45,7 +50,7 @@ async def test_primary_retry_fallback_and_durable_cost_reservations(settings,mon
         if request.method=="GET":
             if request.url.host=="api.deepinfra.com":
                 return httpx.Response(200,json={"model_name":settings.policy['llm']['deepinfra_model']})
-            return httpx.Response(200,text="DeepSeek-V4.1-Flash-1017")
+            return httpx.Response(200,text="DeepSeek-V4.1-Flash-1214")
         routes.append(request.url.host)
         if request.url.host=="api.deepinfra.com":
             return httpx.Response(503)
@@ -66,7 +71,7 @@ async def test_primary_retry_fallback_and_durable_cost_reservations(settings,mon
 @pytest.mark.asyncio
 async def test_budget_blocks_concurrent_calls_and_unknown_usage_keeps_reserve(settings):
     policy=copy.deepcopy(settings.policy)
-    policy['llm']['daily_budget_usd']=Decimal('.010')
+    policy['llm']['daily_budget_usd']=Decimal('.020')
     bounded=settings.model_copy(update={'policy':policy})
     async with make_pool(settings.database_dsn) as pool:
         router=ModelRouter(bounded,pool)
@@ -121,7 +126,7 @@ async def test_changed_official_alias_release_is_never_called(settings):
     posts=[]
     def respond(request):
         if request.method=='GET':
-            return httpx.Response(200,text='DeepSeek-V4.2-Flash-1101 DeepSeek-V4.1-Flash-1017')
+            return httpx.Response(200,text='DeepSeek-V4.2-Flash-1101 DeepSeek-V4.1-Flash-1214')
         posts.append(request)
         return httpx.Response(200)
     async with make_pool(settings.database_dsn) as pool, httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:

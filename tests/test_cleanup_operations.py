@@ -377,3 +377,29 @@ def test_scratch_status_handoff_needs_no_development_database_access(settings):
     cleanup.check_health(settings)
     with psycopg.connect(settings.database_dsn) as conn:
         assert conn.execute("SELECT state FROM service_status WHERE name='cleanup_scratch'").fetchone()[0] == 'healthy'
+
+
+@pytest.mark.parametrize('case',['pytest','external','other','recent','nested','indirect','traversal'])
+def test_only_original_pytest_sibling_alias_allows_completed_scratch_cleanup(settings,isolated_lock,case):
+    workspace=settings.data_dir/'checkout'
+    path,receipt=old_workspace(workspace)
+    target=path/'test_example0'
+    outside=settings.data_dir/'test_example0'
+    outside.mkdir()
+    if case=='indirect':target.symlink_to(outside)
+    else:target.mkdir()
+    link=(target if case=='nested' else path)/'test_examplecurrent'
+    if case=='other':link=path/'othercurrent'
+    link.symlink_to(outside if case=='external' else target)
+    if case=='traversal':
+        value=json.loads(receipt.read_text())
+        value['workspace']='local_work/../'+value['workspace']
+        receipt.write_text(json.dumps(value))
+    old=(NOW-timedelta(days=10)).timestamp()
+    for item in (link,target,path):
+        if case!='recent' or item!=link:os.utime(item,(old,old),follow_symlinks=False)
+    preview,_=cleanup.cleanup_scratch(settings,False,cleanup.policy(),workspace)
+    assert path.exists() and bool(preview['candidates'])==(case=='pytest')
+    result,_=cleanup.cleanup_scratch(settings,True,cleanup.policy(),workspace)
+    assert path.exists()==(case!='pytest') and receipt.exists() and outside.is_dir()
+    assert result['files_removed']==(2 if case=='pytest' else 0)

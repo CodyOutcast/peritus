@@ -1,5 +1,60 @@
 # Implementation status and verification
 
+## Continuous exploration, 28 December 2026 Shanghai
+
+At 13:18 revision 275 enabled independent new research questions after
+an unsuccessful task on unchanged sealed evidence. The scheduler admitted
+task `51c65c73` at 13:18:34. The original native auditor, 151 migrations,
+collector process during deployment and all 24 historical technical
+failures were preserved. The [release record](local_work/exploration-20261228/notes.md)
+covers 461 initial tests, 182 overlapping final checks and 180 simulated
+turns on six historical contexts. The final replay includes the oversized
+manifest case found in the initial run.
+
+## Planner continuity, 28 December 2026 Shanghai
+
+Decisions on task `89041914` lost access to the draft's two original sources
+after narrower memory reads. The planner exhausted its allowance before
+proposing an experiment and skipped an eligible older draft. The graph now
+preserves the initial receipt and can hand off a distinct original under
+the existing limits. Depth matching requires a 15-minute horizon at invention.
+The [release record](local_work/continuity-20261228/notes.md) includes the
+read-only replay and 372 passing checks. Revision 273 resumed at 12:18.
+The scheduler admitted task `bc5d4cdf` at 12:18:25 without manual dispatch.
+Job `10967b95` completed on its first attempt at 12:42:47. The result was
+exploratory only. Despite a separate model validation failure during the
+run, the scheduler admitted task `481b5883` at 12:43:03.
+
+## Flash 1214 and audit timeouts, 27 December 2026 Shanghai
+
+At 14:23 research resumed at revision 271. Task `280080fe` completed
+its first model operation on DeepInfra Flash 1214 with a valid 7,307-token
+answer. The official fallback passed release, model-listing and credit
+checks. The inference run passed 434 tests. An overlapping run of 187
+tests covered the installed release, including the scoped database timeouts.
+
+A 30-second audit query had interrupted job `8fa662a2`. A fresh audit
+restored admission and the original second attempt completed at 14:22.
+The readiness read now has 60 seconds and the daily evidence retry has
+15 seconds per query. The native auditor and all 151 migration hashes
+remain unchanged. See the [release record](local_work/flash1214-20261227/notes.md)
+for source receipts, budget exposure, rollback and cleanup.
+
+## Planner recovery, 27 December 2026 Shanghai
+
+The scheduler admitted task `4654257d` at 12:29 under revision 269.
+It received all 17 occupied screens, including the two absent from the
+previous task's eight-row view. After three decisions the worker admitted
+a new 10-minute depth-growth calculation. Job `005b4adc` was running on
+attempt one at 12:36. The planner can review one eligible
+pre-existing draft after a duplicate or exhausted calculation. Migration
+151 records the new stop reasons for the watchdog. The release preserved
+68 trials, 101 job attempts, all seven sealed dates and disabled execution.
+
+The [release record](local_work/planner-20261227/notes.md) contains the
+499-test regression run, the overlapping 114-test final checks, exact
+source and rollback receipts, and the verified cleanup results.
+
 ## Rolling historical validation, 26 December 2026 Shanghai
 
 The scheduled worker sealed seven eligible historical dates at 18:39.
@@ -7,7 +62,7 @@ An earlier program's estimate had incorrectly excluded December 17.
 Migration 150 permits overlap across closed historical programs and reports
 previously tested dates. The current seven had no earlier published test.
 The 14 development dates, all trials and the original qualification gates
-stayed intact. Research is enabled at revision 267 with no admission blockers.
+stayed intact. Research resumed at revision 267 with no admission blockers.
 The calendar is ready and awaits a passing development candidate.
 
 The [release record](local_work/rolling-oos-20261226/notes.md) includes 404

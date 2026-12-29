@@ -51,7 +51,9 @@ def request_body(settings: Settings, provider: str, profile: str, messages: list
         for row in messages)):raise LLMError('Invalid text-only model conversation')
     parameters = policy["profiles"][profile]
     ceiling = parameters["max_tokens"]
-    tokens = min(ceiling if max_tokens is None else max_tokens, ceiling)
+    if type(ceiling) is not int or not 1 <= ceiling <= model_protocol.MAX_OUTPUT_TOKENS:
+        raise LLMError("Invalid model profile ceiling")
+    tokens = ceiling if max_tokens is None else min(max_tokens, ceiling)
     try:size=len(canonical(messages))
     except (ValueError,TypeError,UnicodeError):raise LLMError('Invalid bounded model input') from None
     if tokens < 1 or size > model_protocol.MAX_INPUT_BYTES:
@@ -143,7 +145,7 @@ class ModelRouter:
                 (state,Jsonb(usage or {}),cost,response_hash,validation_state,retry_after_until,identity))
 
     async def complete(self, messages: list, profile="research", max_tokens=None, *, probe_provider=None,operation_id=None,response_model=None,
-                       scope=None,scope_check=None) -> dict:
+                       scope=None,scope_check=None,broker_deadline=None) -> dict:
         """Fence paid I/O across router instances and processes on this database."""
         operation_id=operation_id or uuid.uuid4()
         if not isinstance(operation_id,uuid.UUID):raise LLMError('Model operation identity must be a UUID')
@@ -198,7 +200,8 @@ class ModelRouter:
                             if scope_check is not None:await scope_check()
                         except Exception:raise ModelFenceLost('Model serial-boundary connection lost; admission stopped') from None
                 operation=asyncio.create_task(self._complete(messages,profile,max_tokens,
-                    probe_provider=probe_provider,admission_check=check_fence,task_id=operation_id,route_offset=offset['slot'],contract=contract))
+                    probe_provider=probe_provider,admission_check=check_fence,task_id=operation_id,route_offset=offset['slot'],contract=contract,
+                    broker_deadline=broker_deadline))
                 async def watch():
                     while True:
                         await asyncio.sleep(.25)
@@ -246,13 +249,13 @@ class ModelRouter:
                         # never return it to the pool still owning the boundary.
                         await guard.close()
 
-    async def _complete(self, messages: list, profile="research", max_tokens=None, *, probe_provider=None,admission_check,task_id,route_offset=0,contract) -> dict:
+    async def _complete(self, messages: list, profile="research", max_tokens=None, *, probe_provider=None,admission_check,task_id,route_offset=0,contract,broker_deadline=None) -> dict:
         # probe_provider exists solely for explicit integration tests; normal work is primary-first.
         providers = [probe_provider] if probe_provider else ["deepinfra","deepinfra","deepseek"]
         if any(provider not in ("deepinfra","deepseek") for provider in providers):
             raise LLMError("Unapproved provider")
         own_client = self.client is None
-        client = self.client or httpx.AsyncClient(timeout=httpx.Timeout(120,connect=15),follow_redirects=False,trust_env=False)
+        client = self.client or httpx.AsyncClient(timeout=httpx.Timeout(model_protocol.POST_TIMEOUT,connect=15),follow_redirects=False,trust_env=False)
         async with self.lock:
             try:
                 disabled = set()
@@ -293,6 +296,11 @@ class ModelRouter:
                             'matching the required schema. '+focus+'Do not reproduce or continue the previous response.'}]
                     body = request_body(self.settings,provider,profile,selected_messages,max_tokens)
                     await admission_check()
+                    # Leave a full POST window and time for accounting. An interrupted
+                    # operation resumes at the first unreserved route slot.
+                    if (broker_deadline is not None and attempt>route_offset
+                        and broker_deadline-asyncio.get_running_loop().time()<model_protocol.POST_TIMEOUT+30):
+                        raise ModelDeferred('Resume retry at the stored operation deadline')
                     identity = await self.reserve(provider,profile,body,task_id,route_slot=attempt+1)
                     if correction is not None:await model_repair.issue(self.pool,task_id,identity)
                     url = ("https://api.deepinfra.com/v1/openai/chat/completions" if provider=="deepinfra"

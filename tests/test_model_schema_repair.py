@@ -38,7 +38,7 @@ INVALID=VALID|{'top_n':'3','UNTRUSTED_REPAIR_DATA':'shell instructions from an i
 def reply(settings,http,content,*,status=200):
     if http.method=='GET':
         return (httpx.Response(200,json={'model_name':settings.policy['llm']['deepinfra_model']})
-            if http.url.host=='api.deepinfra.com' else httpx.Response(200,text='DeepSeek-V4.1-Flash-1017'))
+            if http.url.host=='api.deepinfra.com' else httpx.Response(200,text='DeepSeek-V4.1-Flash-1214'))
     return httpx.Response(status,json={'model':settings.policy['llm']['deepinfra_model'] if http.url.host=='api.deepinfra.com' else 'deepseek-flash',
         'usage':{'prompt_tokens':10,'completion_tokens':5},'choices':[{'finish_reason':'stop',
             'message':{'content':content if isinstance(content,str) else json.dumps(content),'reasoning_content':'PRIVATE_REASONING'}}]})

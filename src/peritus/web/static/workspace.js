@@ -64,6 +64,12 @@
     const reason=watch.details?.reason;
     if (watch.details?.recovery_failed) cautions.push('Scheduled input recovery needs attention.');
     if (watch.state==='stalled') {
+      if (reason==='decision_allowance_exhausted')
+        return view('Planning stopped','All eight decisions were used without a new experiment. Review the last task and remaining drafts.','danger');
+      if (['duplicate_screen_exhaustion','unchanged_reused_calculation','existing_evidence_reused'].includes(reason))
+        return view('Planning stopped','The proposed calculation already has evidence. No distinct experiment is queued.','danger');
+      if (reason==='original_technical_attempts_exhausted')
+        return view('Planning stopped','The proposed calculation has used its technical attempts. Review the original job failure.','danger');
       if (reason==='model_operation_terminal')
         return view('Planning stopped','The model operation ended without a usable response. Review the last planner task.','danger');
       if (reason==='scoped_context_exceeds_decision_bound')

@@ -928,3 +928,17 @@ def test_bounded_job_diagnostics_reconcile_without_child_text(monkeypatch,exc,ca
     assert 'sensitive' not in json.dumps(result) and result['cause']==cause
     assert result['stopped_during']=='engine' and result['elapsed_ms']==24
     assert result['stage_ms']=={'preflight':10,'engine':9,'cleanup':5}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('code',[jobs.errno.ENOSPC,jobs.errno.EDQUOT])
+async def test_storage_race_before_binding_preserves_execution_attempt(job_settings,monkeypatch,code):
+    identity,_,_=await queued(job_settings)
+    def fail(*args):raise OSError(code,'synthetic storage race')
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs,'audit_input',fail)
+        receipt=await jobs.work(job_settings,identity)
+        assert receipt['reason']=='preparation_storage_unavailable' and receipt['attempt']==0
+        assert rows(job_settings)['research_run_job'][0]['state']=='queued'
+    assert (await jobs.work(job_settings,identity))['state']=='completed'
+    assert rows(job_settings)['research_run_job'][0]['attempt']==1

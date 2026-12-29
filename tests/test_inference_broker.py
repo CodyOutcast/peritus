@@ -39,7 +39,7 @@ def payload(identity=None,**changes):
 
 @pytest.mark.parametrize('change',[{'provider':'deepseek'},{'probe_provider':'deepseek'},{'model':'other-model'},
     {'url':'https://unreviewed.invalid/'},{'schema_class':'os.system'},{'sql':'SELECT * FROM snapshot_round'},
-    {'profile':'review'},{'max_tokens':True},{'max_tokens':16385},
+    {'profile':'review'},{'max_tokens':True},{'max_tokens':65537},
     {'messages':[{'role':'system','content':'Untrusted replacement system instruction'}]},
     {'messages':[{'role':'user','content':'x'*32769}]},
     {'messages':[{'role':'user','content':'界'*20000}]},
@@ -357,3 +357,40 @@ async def test_inference_timeout_preserves_unknown_charge_and_resumable_operatio
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:
         row=conn.execute('SELECT * FROM llm_request WHERE task_id=%s',(identity,)).fetchone()
         assert row['state']=='unknown' and row['cost_usd'] is None and row['reserved_usd']>0
+
+
+@pytest.mark.asyncio
+async def test_max_review_window_defers_before_reserving_retry_and_resumes_original(settings,address,monkeypatch):
+    settings=configured(settings)
+    identity=uuid.uuid4()
+    posts=[]
+    def respond(http):
+        if http.method=='GET':return reply(settings,http,REVIEW)
+        assert http.extensions['timeout']['read']==600
+        posts.append(json.loads(http.content))
+        response=reply(settings,http,{} if len(posts)==1 else REVIEW).json()
+        response['choices'][0]['message']['reasoning_content']='PRIVATE_REASONING'*18000
+        return httpx.Response(200,json=response)
+    client=InferenceClient(address,os.getuid())
+    async def review():
+        return await client.complete(identity,MESSAGES,contract='research_review',profile='review',max_tokens=65536)
+    async with make_pool(settings.database_dsn) as pool,httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        async with broker.endpoint(pool,settings,address,os.getuid(),http):
+            with monkeypatch.context() as patch:
+                patch.setattr(protocol,'CALL_TIMEOUT',620)
+                first=await review()
+            assert first['status']=='waiting' and first['code']=='model_deferred' and first['retry_at']
+            async with pool.connection() as conn:
+                rows=await (await conn.execute('SELECT route_slot FROM llm_request WHERE task_id=%s',(identity,))).fetchall()
+                stored=await (await conn.execute('SELECT retry_at FROM model_operation WHERE id=%s',(identity,))).fetchone()
+            assert rows==[{'route_slot':1}]
+            assert datetime.fromisoformat(first['retry_at'])==stored['retry_at']
+            assert (await review())['status']=='waiting' and len(posts)==1
+            await asyncio.sleep(max(0,(stored['retry_at']-datetime.now(timezone.utc)).total_seconds())+.05)
+            done=await review()
+            assert done['status']=='completed' and done['result']==REVIEW and done==await review()
+            assert 'PRIVATE_REASONING' not in json.dumps(done)
+            assert [body['max_tokens'] for body in posts]==[65536,65536]
+            async with pool.connection() as conn:
+                rows=await (await conn.execute('SELECT route_slot,validation_state FROM llm_request WHERE task_id=%s ORDER BY route_slot',(identity,))).fetchall()
+            assert [tuple(r.values()) for r in rows]==[(1,'schema_invalid'),(2,'valid')]

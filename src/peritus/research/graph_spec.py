@@ -9,13 +9,13 @@ from peritus.research.model_protocol import json_object
 VERSION='bounded_research_graph_v1'
 # Bump on reviewed code-only changes to scientific planning/admission semantics.
 # Maintenance, dashboard and infrastructure fixes do not rearm identical facts.
-PLANNING_CONTRACT_VERSION='reviewed_research_frontier_v3'
+PLANNING_CONTRACT_VERSION='reviewed_research_frontier_v6'
 # Legacy receipts lack a planning identity. Only the last reviewed V2 installation
 # and its exact research configuration can be bridged; never guess for older runs.
 LEGACY_PLANNING_SOURCE='6970cc51736f8c0e0ff9b33e5f76778b40a8d3685eb02cbedca207cf88c39588'
 LEGACY_PLANNING_CONTRACT='10c8139b3df5e564396aa097a972502730f2f21d37ea4f86591c4d1ee7dd383b'
 PROCESSED_FRONTIER_REASONS=frozenset({
-    'decision_allowance_exhausted','record_note','existing_evidence_reused',
+    'retained_draft_unavailable','decision_allowance_exhausted','record_note','existing_evidence_reused',
     'unchanged_reused_calculation','proposal_admitted','no_coherent_hypothesis',
     'unchanged_experiment_evidence_rejection','unchanged_tool_policy_rejection'})
 MAX_DECISIONS=8

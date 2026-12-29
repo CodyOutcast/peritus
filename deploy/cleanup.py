@@ -49,7 +49,7 @@ def digest(path):
 
 def safe_path(root, path):
     root, path = Path(root).absolute(), Path(path).absolute()
-    if path == root or not path.is_relative_to(root):
+    if '..' in path.parts or path == root or not path.is_relative_to(root):
         raise ValueError('Cleanup path escapes its assigned root')
     for parent in (path, *path.parents):
         if parent.is_symlink():
@@ -290,6 +290,22 @@ def sync_directory(path):
         os.close(descriptor)
 
 
+def scratch_entry(root, entry):
+    """Allow only pytest's top-level test_*current alias to a numbered sibling.
+
+    Never follow the alias. The real sibling is inventoried separately.
+    """
+    if entry.parent==root and entry.is_symlink():
+        prefix=entry.name.removesuffix('current')
+        if prefix!=entry.name and prefix.startswith('test_'):
+            target=Path(os.readlink(entry))
+            if (target.parent==root and re.fullmatch(re.escape(prefix)+r'[0-9]+',target.name)
+                    and safe_path(root,target).is_dir()):
+                return entry.lstat()
+        raise ValueError('Unknown scratch alias')
+    return safe_path(root,entry).stat()
+
+
 def scratch_candidates(workspace, now, config):
     """Explicit completed-workspace receipts; never infer safety from age alone."""
     local = workspace / 'local_work'
@@ -308,19 +324,19 @@ def scratch_candidates(workspace, now, config):
             finished = datetime.fromisoformat(value['finished_at'])
             if finished.tzinfo is None or finished.timestamp() > cutoff or not path.exists():
                 continue
-            # Receipt binds the exact directory inode. Any newer file, symlink,
-            # special file or marker change preserves the whole workspace.
+            # Receipt binds the exact directory inode. Only a verified pytest
+            # alias can accompany the original numbered fixture directories.
             stat = path.stat()
             if (stat.st_dev, stat.st_ino) != (value['device'], value['inode']):
                 raise ValueError('Workspace replaced since completion')
             files = []
             for parent, dirs, names in os.walk(path, followlinks=False):
                 for name in (*dirs, *names):
-                    entry = safe_path(path, Path(parent) / name)
-                    info = entry.stat()
-                    if info.st_mtime > cutoff or (not entry.is_file() and not entry.is_dir()):
+                    entry = Path(parent) / name
+                    info = scratch_entry(path, entry)
+                    if info.st_mtime > cutoff or not (entry.is_symlink() or entry.is_file() or entry.is_dir()):
                         raise ValueError('Workspace is recent or contains a special file')
-                    if entry.is_file():
+                    if entry.is_symlink() or entry.is_file():
                         files.append((entry, info.st_size, info.st_mtime_ns, info.st_ino))
                 if len(files) > 100000:
                     raise ValueError('Workspace exceeds bounded cleanup inventory')
@@ -370,7 +386,7 @@ def cleanup_scratch(settings, apply, config, workspace=WORKSPACE):
         if apply:
             for path, files in candidates:
                 for entry, size, mtime, inode in files:
-                    info = safe_path(workspace, entry).stat()
+                    info = scratch_entry(path,entry) if path!=entry else safe_path(workspace,entry).stat()
                     if (info.st_size, info.st_mtime_ns, info.st_ino) != (size, mtime, inode):
                         raise ValueError('Scratch changed during cleanup; retain remaining files')
                 if path.is_dir():

@@ -165,6 +165,14 @@ async def test_archived_cache_does_not_starve_local_audits_or_create_corruption_
 async def test_slow_catalog_read_keeps_fence_responsive_and_timeout_scoped(audit_settings,monkeypatch):
     """A whole-window read may outlast a fence probe without cancelling it."""
     real_records=integrity_task.records
+    real_readiness=integrity.readiness
+    checked=[]
+    async def readiness(conn,version):
+        assert (await (await conn.execute('SHOW statement_timeout')).fetchone())['statement_timeout']=='1min'
+        assert (await (await conn.execute('SHOW transaction_read_only')).fetchone())['transaction_read_only']=='on'
+        checked.append(True)
+        return await real_readiness(conn,version)
+    monkeypatch.setattr(integrity,'readiness',readiness)
     async def slow_records(conn,version):
         assert (await (await conn.execute('SHOW statement_timeout')).fetchone())['statement_timeout']=='30s'
         assert (await (await conn.execute('SHOW transaction_read_only')).fetchone())['transaction_read_only']=='on'
@@ -172,7 +180,7 @@ async def test_slow_catalog_read_keeps_fence_responsive_and_timeout_scoped(audit
         return await real_records(conn,version)
     monkeypatch.setattr(integrity_task,'records',slow_records)
     report=await integrity_task.inspect(audit_settings)
-    assert report['checked_this_run']==0 and not report['development_data_ready']
+    assert checked==[True] and report['checked_this_run']==0 and not report['development_data_ready']
     async with make_pool(audit_settings.database_dsn) as pool:
         async with pool.connection() as conn:
             assert (await (await conn.execute('SHOW statement_timeout')).fetchone())['statement_timeout']=='5s'

@@ -20,7 +20,7 @@ SCOPE='untrusted_hypothesis_card'
 def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 
 
-async def frozen_measurement(conn,task):
+async def frozen_draft(conn,task,context):
     # Only the deterministic current-task draft/memory operation reaches this
     # lookup. No parsing of free text or model-provided retrieval instructions.
     manifest=uuid.uuid5(task,'draft/manifest')
@@ -28,13 +28,19 @@ async def frozen_measurement(conn,task):
     rows=await (await conn.execute("""SELECT id,tool_call_id,text FROM research_note
         WHERE kind='finding' AND tool_call_id=ANY(%s)""",([manifest,*slots],))).fetchall()
     notes={row['tool_call_id']:row for row in rows}
-    if manifest not in notes:return None
+    if manifest not in notes:
+        review=context.get('retained_review')
+        if not review:return None
+        from peritus.research.ideation import original_draft
+        _,body,draft,_=await original_draft(conn,review['note_id'],context['idea_id'])
+        if digest(body)!=review['body_hash']:raise ValueError('Retained draft identity changed')
+        return draft.model_dump()
     batch=json.loads(notes[manifest]['text'])
     index=batch['selected_index']
     if type(index) is not int or not 0<=index<len(slots):return None
     chosen=notes.get(slots[index])
     if not chosen or str(chosen['id'])!=batch['draft_note_ids'][index]:return None
-    return json.loads(chosen['text'])['draft'].get('measurement')
+    return json.loads(chosen['text'])['draft']
 
 
 async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None,draft_task=None):
@@ -80,10 +86,29 @@ async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None,draft_tas
         AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
       ORDER BY row_number() OVER (PARTITION BY v.idea_id ORDER BY r.finished_at DESC,r.id),r.finished_at DESC,r.id LIMIT %s''',(target_run,target_run,ids,patterns,patterns,candidates))).fetchall()
     runs=diverse(runs,limit,lambda row:row['idea_id'])
-    measurement=await frozen_measurement(conn,draft_task) if draft_task else None
+    draft=None
+    focused={}
+    if draft_task:
+        task=await (await conn.execute("SELECT manifest->'context' AS context FROM research_graph_task WHERE id=%s",
+            (str(draft_task),))).fetchone()
+        context=task['context'] if task else {}
+        draft=await frozen_draft(conn,draft_task,context)
+    measurement=(draft or {}).get('measurement')
     if measurement:
         components=sorted(measurement) if isinstance(measurement,list) else []
         feature='rank_blend' if components else measurement
+        # A large program can outgrow the invention menu. Re-query the exact
+        # sealed scope for the frozen question before paying for grounding.
+        brief=context.get('idea_generation',{}).get('brief',{})
+        slots=brief.get('experiment_feasibility',{}).get('unavailable_screen_slots',{})
+        health=context.get('health',{})
+        if slots.get('omitted',{}).get(feature) and health.get('data',{}).get('program_id'):
+            from peritus.research.admission import development_window
+            from peritus.research.context import screen_rows,screen_inventory
+            rows=await screen_rows(conn,development_window(health,None),health,context['backlog']['policy_hash'])
+            focused['focused_screens']=screen_inventory([row for row in rows
+                if row['feature']==feature and row['horizon_minutes']==draft['horizon_minutes']
+                and (not components or sorted(c['feature'] for c in row['components'])==components)],limit=1000)
         # Only the post-invention broker read uses this path. Keep exact
         # report identities and let the author decide which originals to cite.
         related=await (await conn.execute("""SELECT r.id AS run_id,r.variant_id,v.idea_id,r.batch_id,
@@ -108,10 +133,9 @@ async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None,draft_tas
         AND (v.idea_id=ANY(%s) OR i.mechanism ILIKE ANY(%s) OR i.title ILIKE ANY(%s))
       ORDER BY row_number() OVER (PARTITION BY v.idea_id ORDER BY r.finished_at DESC,r.id),r.finished_at DESC,r.id LIMIT %s''',(ids,patterns,patterns,candidates))).fetchall()
     failures=diverse(failures,limit,lambda row:row['idea_id'])
-    # A named run plus a specific original card is used to correct grounding.
-    # Carry that card's exact public source references into the new receipt
-    # so a correction can retain the original draft's citations.
-    source_ids=[]
+    # A frozen draft or an exact card correction needs its original citations
+    # even when the lookup shares no search terms with the source text.
+    source_ids=[uuid.UUID(value) for value in (draft or {}).get('source_ids',[])]
     if target_run is not None and note_id is not None and notes:
         card=await (await conn.execute("""SELECT text::jsonb#>'{hypothesis,source_ids}' AS ids
             FROM research_note WHERE id=%s AND kind='hypothesis_card' AND original_hypothesis_card(id)""",
@@ -130,7 +154,7 @@ async def retrieve(conn,query,limit,*,note_id=None,draft_baseline=None,draft_tas
             FROM alpha_idea WHERE id=%s''',(draft_baseline,))).fetchone()
         if baseline:
             ideas=[{**baseline,'retrieval_role':'registry_baseline_when_no_query_match'}]
-    return {'query':query,'ideas':ideas,'notes':notes,'development_evidence':runs,'technical_failures':failures,'sources':sources,
+    return {**focused,'query':query,'ideas':ideas,'notes':notes,'development_evidence':runs,'technical_failures':failures,'sources':sources,
         'scope':'shared_untrusted_research_memory','notes_and_sources_are_claims':True,
         'technical_failure_is_not_a_predictiveness_verdict':True,'private_periods_disclosed':False,'experiment_admission':False,
         'retrieval_policy':'bounded round-robin across owners/note kinds/source domains; spare capacity filled',

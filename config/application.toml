@@ -47,8 +47,8 @@ background_monthly_limit = 150000
 [llm]
 primary = "deepinfra"
 fallback = "deepseek"
-required_release = "DeepSeek-V4.1-Flash-1017"
-deepinfra_model = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+required_release = "DeepSeek-V4.1-Flash-1214"
+deepinfra_model = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
 deepseek_model = "deepseek-flash"
 daily_budget_usd = 10
 monthly_budget_usd = 150
@@ -59,17 +59,17 @@ output_usd_per_million_ceiling = 3
 [llm.profiles.routine]
 deepinfra_effort = "low"
 deepseek_effort = "low"
-max_tokens = 2048
+max_tokens = 4096
 
 [llm.profiles.research]
 deepinfra_effort = "high"
 deepseek_effort = "high"
-max_tokens = 8192
+max_tokens = 32768
 
 [llm.profiles.review]
 deepinfra_effort = "max"
 deepseek_effort = "max"
-max_tokens = 16384
+max_tokens = 65536
 
 [capture]
 max_tracked_pools = 200

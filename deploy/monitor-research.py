@@ -14,7 +14,7 @@ WATCH = 'research_progress_monitor'
 NO_PROGRESS = 'research_no_progress'
 RECOVERY_FAILURE = 'research_input_recovery_unavailable'
 RECOVERY_WAITS = {
-    'original_input_cache_unavailable', 'original_input_build_headroom_unavailable',
+    'preparation_storage_unavailable', 'original_input_cache_unavailable', 'original_input_build_headroom_unavailable',
     'original_input_copy_headroom_unavailable', 'original_result_publication_headroom_unavailable',
 }
 EXPECTED_JOB_WAITS = {'anchored_period_unsettled', 'live_capture_unhealthy', 'local_disk_below_collection_floor'}
@@ -82,7 +82,10 @@ def work(snapshot, now, worker_started):
         if not timedelta(0)<=now-failure['updated_at']<=timedelta(minutes=4):
             return 'unavailable','stale_context_check',None,None
         info=failure['details']
-        if info['reason'] in ('model_operation_terminal','scoped_context_exceeds_decision_bound'):
+        if info['reason'] in ('model_operation_terminal','scoped_context_exceeds_decision_bound',
+                'decision_allowance_exhausted','unchanged_reused_calculation','unchanged_experiment_evidence_rejection',
+                'existing_evidence_reused','technical_deferrals_exhausted','retained_draft_unavailable',
+                'unchanged_tool_policy_rejection','original_technical_attempts_exhausted','duplicate_screen_exhaustion'):
             return 'stalled',info['reason'],[info['frontier']],None
         return 'waiting',info['reason'],[info['frontier']],timedelta(minutes=3)
     return 'idle', 'no_eligible_work', None, None
@@ -141,6 +144,9 @@ async def observe(settings, observed):
             worker_started=worker_started)
         if state in ('stalled','unavailable'):
             action={
+                'original_technical_attempts_exhausted':'Check the original technical failure and remaining distinct drafts. Do not reset attempts.',
+                'duplicate_screen_exhaustion':'Review reused calculations and original draft coverage before authorizing further work.',
+                'decision_allowance_exhausted':'Review the final planning decisions and unresolved evidence. Do not repeat the same task.',
                 'model_operation_terminal':'Check the exhausted model operation and retained drafts. Preserve all charges and route limits.',
                 'scoped_context_exceeds_decision_bound':'Review the planner input size against the decision limit. Preserve original evidence.'
             }.get(details['reason'],'Inspect the original checkpoint, selected job and verified input recovery. Preserve all attempts and evidence.')

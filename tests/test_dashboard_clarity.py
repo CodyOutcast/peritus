@@ -51,7 +51,10 @@ def test_progress_distinguishes_admission_worker_freshness_and_recovery():
     watch.updated_at=now;watch.state='recovering';watch.details.reason='original_result_publication_headroom_unavailable';
     show('Waiting for space to publish','Gates clear');
     watch.state='stalled';show('Research stalled','Needs review');
-    watch.details.reason='model_operation_terminal';show('Planning stopped','Needs review');
+    for (const reason of ['decision_allowance_exhausted','duplicate_screen_exhaustion',
+        'original_technical_attempts_exhausted','model_operation_terminal']) {
+      watch.details.reason=reason;show('Planning stopped','Needs review');
+    }
     assert.match(nodes['#pipeline-summary'].textContent,/without a usable response/);
     watch.details.reason='scoped_context_exceeds_decision_bound';show('Planning stopped','Needs review');
     watch.state='planning';show('Planning an experiment','Gates clear');

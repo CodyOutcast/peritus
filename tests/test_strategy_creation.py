@@ -513,7 +513,8 @@ def test_invention_and_experiment_share_supported_horizons_without_silent_ground
 
 
 @pytest.mark.asyncio
-async def test_full_recent_window_does_not_starve_older_drafts_or_leak_other_ideas(database):
+@pytest.mark.parametrize('unsupported',[False,True])
+async def test_full_recent_window_does_not_starve_older_drafts_or_leak_other_ideas(database,unsupported):
     from psycopg.types.json import Jsonb
     idea,other=uuid.uuid4(),uuid.uuid4()
     async with make_pool(database) as pool,pool.connection() as conn:
@@ -526,12 +527,13 @@ async def test_full_recent_window_does_not_starve_older_drafts_or_leak_other_ide
             note,call=uuid.uuid4(),uuid.uuid4()
             original=draft(question=f'Question {i} about a distinct bounded draft and its prediction.',
                            reference=f'Original observable reference {i}')
+            if unsupported and i==33:original.update(measurement='depth_deficit_avoidance',horizon_minutes=30)
             text=canonical({'version':'strategy_draft_v1','draft':original}).decode()
             await conn.execute("INSERT INTO research_note VALUES(%s,%s,%s,'finding',%s,%s)",
                                (note,call,other if i==9 else idea,text,i))
             await conn.execute("INSERT INTO research_tool_call VALUES(%s,%s,'record_note',NULL,%s)",
                                (call,str(uuid.uuid4()),Jsonb({'data':{'note_id':str(note)}})))
-            if i>=10:
+            if i>=10 and not (unsupported and i==33):
                 await conn.execute("INSERT INTO research_tool_call VALUES(%s,NULL,'propose_hypothesis',%s,NULL)",
                     (uuid.uuid4(),Jsonb({'card':{'invention':{'draft_note_id':str(note)}}})))
             elif i<9:old.add(str(note))

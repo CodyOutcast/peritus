@@ -660,7 +660,8 @@ async def test_bounded_model_deferral_records_no_new_operation_identity_or_infin
 
 
 @pytest.mark.asyncio
-async def test_queued_original_job_then_source_review_uses_fresh_context_and_scoped_durable_note(settings,monkeypatch):
+@pytest.mark.parametrize('defer',[False,True])
+async def test_queued_original_job_then_source_review_uses_fresh_context_and_scoped_durable_note(settings,monkeypatch,defer):
     from peritus.research import jobs
     from test_research_jobs import queued
     settings=await admitted(settings);monkeypatch.setattr(jobs,'check_boundary',lambda _:{'state':'passed'})
@@ -669,6 +670,9 @@ async def test_queued_original_job_then_source_review_uses_fresh_context_and_sco
         async def complete(self,identity,messages,**kwargs):
             self.calls.append((identity,messages,kwargs));self.saved.setdefault(identity,None)
             if kwargs['contract']=='research_review':
+                reviews=[c for c in self.calls if c[2]['contract']=='research_review']
+                if defer and len(reviews)==1:return {'status':'waiting','code':'model_deferred','retry_at':None}
+                if defer:assert len(reviews)==2 and reviews[0]==reviews[1]
                 value=json.loads(messages[0]['content']);run_id=value['artifact']['run_id']
                 assert set(value)=={'specification','review_instruction','artifact'} and 'recent' not in value
                 return {'status':'completed','result':{'recommendation':'wait_for_evidence','referenced_runs':[run_id],
@@ -686,8 +690,10 @@ async def test_queued_original_job_then_source_review_uses_fresh_context_and_sco
     model=Lifecycle([])
     async with make_pool(settings.database_dsn) as pool:
         client=ToolStub(pool,settings)
-        for _ in range(4):
+        for _ in range(6):
+            before=len(model.calls)
             outcome=await graph.step(settings,tools=client,inference=model)
+            assert len(model.calls)-before<=1
             if outcome['state']=='completed':break
         assert outcome['state']=='completed'
     with psycopg.connect(settings.database_dsn,row_factory=dict_row) as conn:

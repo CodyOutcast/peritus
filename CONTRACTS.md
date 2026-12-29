@@ -216,11 +216,15 @@ family exclusion. Technical failures remain separate from completed development
 evidence. An optional
 `note_id` retrieves an exact older card within the existing bounded result set;
 the subsequent full read still requires its original same-task memory receipt.
-Compacted replies retain receipt membership. The graph retains its last two
-authenticated retrieval memberships across other reads and binds a card action
-to a verified current-task receipt for that exact card. Embedded historical
-receipt IDs grant no authority; original model proposals and any binding remain
-auditable. The broker revalidates the original receipt and card normally.
+Compacted replies retain receipt membership. The graph keeps its last two
+retrievals and separately preserves the initial draft retrieval in the task
+checkpoint. That retrieval looks up the frozen draft's exact source IDs.
+A hypothesis proposal can use a different current-task receipt only when that
+single receipt covers every cited idea, source and development run in its
+correct category. The graph records the proposed and bound IDs and preserves
+the citations. Receipt memberships cannot be combined. Existing card actions
+require retrieval of that exact card. Historical IDs embedded in a card grant
+no authority. The broker revalidates the original receipt and card normally.
 A task retains one bounded working card across report reads and supplies its
 remaining decision count. Previously proposed cards remain permanent memory;
 an engineering source change does not label them unproposed again or give them
@@ -244,14 +248,18 @@ primitives and actual available native inputs enter a frozen experiment plan;
 models cannot supply executable code or unrestricted expressions.
 
 New contexts include `idea_generation` (`mechanism_first_v1`). Its durable ordinal
-continues from the previous admitted manifest, alternating open and retained-source
+continues from the previous invention manifest, alternating open and retained-source
 invention. The first original model slot uses the strict `strategy_drafts`
 contract at the existing research profile. An explicit prompt projection excludes
-recipes, baseline parameters, past cards, rankings and outcomes. Zero to three
+recipes, baseline parameters, past cards, rankings and returns. A grouped
+`unavailable_screen_slots` inventory gives occupancy states, a complete digest
+and per-feature overflow counts. When the selected feature overflows, the
+deterministic `draft/memory` read also checks the original program, days,
+policy, horizon and blend components. Admission always compares exact identities. Zero to three
 drafts and their selection are retained through stable `draft/N` and
 `draft/manifest` logical IDs in existing `finding` notes. Empty and interrupted
-allocations remain accounted for, and the ordinary backlog revision still owns
-new paid-work admission. No new queue, schema, service, privilege or provider is
+allocations remain accounted for. Backlog revisions and the continuous
+program's next-question records identify eligible work. No new queue, schema, service, privilege or provider is
 required. A fifty-allocation review marker is advisory.
 
 Drafts carry a competing explanation and discriminating test. A card's optional
@@ -263,6 +271,39 @@ only normalized text, not a semantic classifier or fresh lineage. Historical
 cards retain their original serialized shape when the link is absent.
 The optional `read_notes.note_id` filter retrieves an exact same-owner note after
 keyword/title churn; omission preserves the historical request shape and hash.
+
+The planner can save up to three `review_candidates` from the
+parent's original context. The follow-up identity binds the root input, task
+ID and ordered candidates. The evaluator checks the original journal receipt,
+same idea, pre-existing timestamp, unproposed status, core and input bindings.
+A `retained_review` manifest binds exactly one original body hash. Slot zero
+retrieves it and current memory with deterministic operation IDs. Decisions
+one through seven may ground and test only that original as exploration.
+An older draft can omit the optional measurement field. Its original text
+and input names remain unchanged. No child can issue another review.
+Migration 151 extends only the lock-protected planner observation reasons.
+
+Under the v6 planning contract, a completed task can record a `next_idea`
+for a continuous sealed program. A fresh invention binds its input to the
+root evidence, predecessor ID and chosen question. The original review takes
+priority when eligible. An unavailable review can use the same reserved
+context lookup for independent invention. A rotating task cannot start a
+retained review. The approved question menu, cost and data readiness constrain
+selection. `idea_generation.rotation` carries the visited features and
+contrast cycle. The next turn uses the original finish time for pacing,
+so restarts and scheduler polls cannot advance or postpone it. Delay in
+minutes starts at zero then grows through 1, 2, 4, 8, 16 and 30. The cap is
+30 minutes on unchanged evidence. Any new evidence has its usual identity.
+
+The graph keeps `selected_core` in the immutable result. It checks an exact
+repeat against earlier completed selections on this revision before reading
+grounding evidence. Similarity, family and calculation checks still govern
+experiment admission. If the manifest reaches its byte limit, exact question
+text may be restored from the pinned source only when the reconstructed rows
+match the original digest. The original context receipt remains unchanged.
+The single schema correction may receive fixed diagnostic codes for known
+constraints. Invalid content and exception messages stay private. A budget
+deadline preserves the original decision without consuming a technical retry.
 
 Card creation continues within the same eight decisions. The coordinator retrieves
 the exact newly stored card, retains its receipt membership and working body, and
@@ -284,6 +325,16 @@ for a new round. New sealed programs use ten per complete experiment and retain
 every cumulative trial within the existing spending, queue and compute limits.
 
 ### Search and inference
+
+DeepInfra serves `deepseek-ai/DeepSeek-V4.1-Flash-1214` first. The official
+`deepseek-flash` fallback requires a matching visible release. Routine,
+research and review calls allow 4,096, 32,768 and 65,536 output tokens
+respectively, including reasoning. Only the validated result crosses the
+local socket. A generation POST has 600 seconds. When the 900-second broker
+window cannot accommodate a retry and 30 seconds for accounting, the graph
+resumes the same operation at its stored deadline. A source review and the
+following proposal run in separate turns. All original route slots, recorded
+charges, schema bounds and spending caps still apply.
 
 Research search uses **Unifuncs Deep Search S3-pro only**, at most **two provider
 submissions per Asia/Shanghai calendar day**, including retries and unknown

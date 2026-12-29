@@ -11,6 +11,8 @@ import math
 
 import httpx
 
+MAX_OUTPUT_TOKENS=65536
+POST_TIMEOUT=600
 MAX_RESPONSE_BYTES=2*1024**2
 MAX_CONTENT_BYTES=262144
 MAX_INPUT_BYTES=65536
@@ -77,9 +79,9 @@ class Response:
 
 async def request(client,method,url,*,headers=None,body=None):
     try:
-        async with asyncio.timeout(180 if method=='POST' else 30):
+        async with asyncio.timeout(POST_TIMEOUT if method=='POST' else 30):
             async with client.stream(method,url,headers={'Accept-Encoding':'identity',**(headers or {})},
-                json=body,follow_redirects=False,timeout=httpx.Timeout(120 if method=='POST' else 20,connect=15)) as response:
+                json=body,follow_redirects=False,timeout=httpx.Timeout(POST_TIMEOUT if method=='POST' else 20,connect=15)) as response:
                 # No redirect, credential forwarding or arbitrary error-body retention.
                 if 300<=response.status_code<400:raise ProtocolError('Model response redirect refused')
                 retry=response.headers.get('Retry-After','')

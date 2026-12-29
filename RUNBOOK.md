@@ -1,12 +1,90 @@
 # Peritus operations
 
-Updated **26 December 2026**. Product rules and workflow are in
+Updated **28 December 2026**. Product rules and workflow are in
 [framework.md](framework.md). Dated readiness and original verification:
 [IMPLEMENTATION.md](IMPLEMENTATION.md). Implementation/import formats:
 [CONTRACTS.md](CONTRACTS.md). Historical checkpoint recipes require current-source
 review; their old pending statements do not authorize operations.
 
 ## Deployment baseline
+
+At 13:18 Shanghai on 28 December the continuous exploration update was
+approved at revision 274 and enabled through the dashboard at revision 275.
+The installed source is
+`d16bf6ff87360614c6a4709f07365c8e1cbccd54f815b79b6a92c1fe1619c2b8`.
+The native auditor, collector and 151 migrations are unchanged. Prior
+and reviewed sources, approval receipts and a verified backup are in
+`/opt/peritus/recovery/exploration-20261228/`. See the
+[release checks](local_work/exploration-20261228/notes.md).
+
+After an idea closes without an experiment, inspect `result.next_idea`
+on the latest completed task and `manifest.context.idea_generation.rotation`
+on its successor. A previously eligible retained review can go first.
+New evidence has priority. On unchanged evidence the first independent
+question can start immediately. Repeated unproductive turns can show
+**Research idle** while waiting 1, 2, 4, 8, 16 or 30 minutes from the
+last task's finish. The planner reports `next_idea_cooldown` with its
+deadline and checks automatically. A pending job, operator pause, budget
+deadline or health issue keeps its ordinary priority. Check the progress
+monitor and collection status before diagnosing a stalled rotation.
+
+### Earlier planner update
+
+At 12:18 Shanghai on 28 December the planner update was approved at revision
+272 and enabled through the dashboard at revision 273. That source
+`8c91f251c43982927a0fe6664da5dcb1296cb3cff37843f117829025e101aa32` retains
+the original native auditor and 151 migrations. See the [release record](local_work/continuity-20261228/notes.md).
+Prior and installed sources, approval receipts and the verified backup are in
+`/opt/peritus/recovery/continuity-20261228/`.
+
+If the dashboard reports **Planning stopped**, check the newest
+`research_graph_task.result`, its model operations and the original tool
+receipts. A rising `research_context.details.attempts` can reflect repeated
+scheduler checks on the same completed task. Use `llm_request` to count
+provider calls. An invention task can now hand off an unused original when
+it exhausts its decisions before submitting an experiment or repeats a
+refused hypothesis. Check `result.review_candidates` on the parent and
+`manifest.context.retained_review` on the child. The child can run only
+once and needs fresh admission. Never clear task history to trigger a retry.
+
+### Flash 1214 and audit timing
+
+At 14:23 Shanghai on 27 December the Flash 1214 update was approved at
+revision 270 and enabled through the authenticated dashboard at revision
+271. That release used research source
+`994bbf6e31627825cf7b0e25608e937f8935ea6f8a36a6ce1a5b79fe3ff645d5`.
+The native auditor and 151 migrations are unchanged. Exact prior and
+reviewed sources, receipts and the verified backup are under
+`/opt/peritus/recovery/flash1214-20261227/`. See the
+[release checks](local_work/flash1214-20261227/notes.md).
+
+The routine, research and review output limits are 4,096, 32,768 and
+65,536 tokens including reasoning. DeepInfra is pinned to Flash 1214.
+Official fallback requires the same release on every dispatch. Inspect
+`llm_request.validation_state` and `usage.finish_reason` for truncated
+outputs and `model_operation.retry_at` for a pending retry. Keep the original
+operation ID, charges and route slots. A metadata mismatch excludes the
+affected route until an approved release change restores compatibility.
+
+The 28-day readiness transaction has a 60-second statement timeout.
+Other audit reads retain 30 seconds. If daily evidence times out, its
+single retry allows 15 seconds per daily evidence query. The normal pool
+timeout remains five seconds. A failed audit still blocks research.
+Check the next audit and monitor refresh before diagnosing exhaustion.
+
+### Planner recovery
+
+The December 27 planner release was approved at revision 268 and enabled
+through the authenticated dashboard at revision 269 on source
+`40e1cd993f540120096af527edee743b7ed7e1b97d87b2b6692771cd880b74c9`.
+All 151 migration checksums matched. The collector and native auditor stayed
+unchanged. Funded execution remains disabled with zero authorized capital.
+The [release record](local_work/planner-20261227/notes.md) includes the
+read-only incident replay, cutover checks and cleanup evidence. The prior
+and reviewed sources, migration function, audited receipts and verified
+backup are under `/opt/peritus/recovery/planner-20261227/`.
+
+### Rolling historical validation release
 
 The 26 December rolling historical validation release was approved at
 revision 266 and enabled through the dashboard at revision 267 on source
@@ -55,12 +133,21 @@ when available, first observation and last success. Preserve the original
 receipt and fix the projection. Never clear the ledger to force a retry.
 A change of source or research evidence gets an immediate fresh check.
 
-**Planning stopped** means the last task on these same inputs exhausted
-its model operation or exceeded the decision input limit. Check the last
-task reason and its original receipts before intervening. An empty worker
-queue alone is inconclusive. The watchdog records `research_no_progress`
-without reopening any model operation. A new task can proceed only through
-normal source, evidence and admission checks.
+**Planning stopped** means an unchanged task ran out of decisions, hit a
+model or input limit, or stopped on repeated evidence, attempts or refusals.
+Check the latest task reason, stop detail and original receipts. The watchdog
+records `research_no_progress` when eligible planning stalls. An empty queue
+alone is inconclusive. A new task still needs normal admission.
+
+For `duplicate_screen_exhaustion`, inspect the occupied screen settings for
+the current program, development dates and policy. Omission counts mean more
+settings exist. For `original_technical_attempts_exhausted`, check the
+original job and its recorded failures. Never reopen an exhausted job.
+A sealed program can review one eligible older draft from the parent's
+original list. The review reads the full draft and current memory first,
+then allows at most seven model decisions. It cannot start a second review.
+For `preparation_storage_unavailable`, check disk space and the filesystem
+quota. A storage error before attempt binding leaves the attempt count intact.
 
 If all 24 recent drafts already reached proposal, the planner checks up to
 12 older unused records for the same idea and offers up to three pointers.
@@ -493,8 +580,9 @@ No generated formulas, fitting, extra filters or matching claims are admitted.
 A reused proposal never queues another copy. A creative task with remaining
 capacity/decisions may retrieve a retained alternate draft, ground it unchanged
 and propose a distinct experiment inside the same eight-decision allowance.
-Exact repeated calculations stop before another tool call. Zero/unknown capacity,
-exhausted work and unchanged substantive evidence still wait quietly. The planner
+Exact repeated calculations stop before another tool call. Zero or unknown
+capacity still waits. Continuous programs can move to a new research
+question after the previous one closes. The planner
 retains up to ten recent jobs with complete requested rank configurations.
 If the admission manifest grows, repeated field names become a lossless table;
 all original records and the full context receipt remain. The final 120 checks
@@ -765,9 +853,12 @@ requests, source approval, research enablement or funded activation are involved
   and remote backups remain; cleanup shares the test/restore lock.
 - Test scratch: a successful pytest session writes an external completion receipt
   with per-test outcomes to `local_work/scratch-receipts/`. Only receipt-bound
-  `pytest-*` basetemps older than seven days are eligible. Modified, failed,
-  unmarked, symlink-containing or replaced workspaces stay protected. Generated
-  checkout `.pyc` and known pytest cache entries can expire after seven days.
+  `pytest-*` basetemps older than seven days are eligible. The scheduled
+  cleanup permits pytest's top-level `test_*current` links only when they
+  point to a verified numbered sibling. It never follows a link for removal.
+  Other links, modifications, failures, missing receipts or replaced directories
+  keep the workspace protected. Generated checkout `.pyc` and known pytest
+  cache entries can expire after seven days.
   Existing unmarked evidence directories are never inferred disposable. Ubuntu
   writes a bounded status file at `/var/lib/peritus/cleanup/scratch.json`; the
   existing monitor publishes it. Ubuntu receives no production database access.

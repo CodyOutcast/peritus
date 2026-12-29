@@ -4,7 +4,7 @@ All effects use original logical IDs through the two authenticated brokers.
 This module has no evaluator pool, provider key, raw data reader or shell tool.
 The serial owner may read only aggregate health and its scoped job projection.
 """
-from datetime import datetime,timezone
+from datetime import datetime,timedelta,timezone
 import hashlib
 import json
 from typing import TypedDict
@@ -36,6 +36,7 @@ class State(TypedDict,total=False):
     step:int
     deferrals:int
     reviews:list
+    review_pending:bool
     recent:list
     proposal:dict
     request:dict
@@ -48,6 +49,7 @@ class State(TypedDict,total=False):
     retry_at:str|None
     receipt_binding:dict|None
     memory_receipts:list
+    draft_receipt:dict
     working_card:dict|None
     pending_proposal_id:str|None
     draft_response:dict|None
@@ -106,6 +108,23 @@ def memory_membership(data):
 
 
 
+def hypothesis_references(data):
+    return {field:[row[key] for row in data.get(collection,[]) if key in row]
+        for field,collection,key in (('closest_ideas','ideas','idea_id'),('source_ids','sources','source_id'),
+            ('development_run_ids','development_evidence','run_id'))}
+
+
+def hypothesis_receipt(state,request):
+    # A single current-task receipt must cover every typed reference. Never
+    # merge memberships or change the author's citations to make a card fit.
+    available=[row['data'] for row in state.get('memory_receipts',[]) if row['action']=='read_research_memory']
+    if state.get('draft_receipt'):available.append(state['draft_receipt'])
+    matching=[data['memory_call_id'] for data in available if all(
+        set(request['card'].get(field,[])).issubset(ids) for field,ids in hypothesis_references(data).items())]
+    if not matching or request['memory_call_id'] in matching:return None
+    return matching[0]
+
+
 def draft_alternatives(state):
     """Offer original drafts with a distinct recorded core for bounded review."""
     invention=state['invention']
@@ -129,6 +148,86 @@ def draft_alternatives(state):
         if len(alternatives)==3:
             break
     return alternatives
+
+
+# A terminal task can hand off only a pre-existing, unread draft. Never
+# replenish this set from the task's own notes, its child or the clock.
+REVIEW_STOPS={'decision_allowance_exhausted','unchanged_reused_calculation',
+    'unchanged_experiment_evidence_rejection','existing_evidence_reused','unchanged_tool_policy_rejection'}
+OBSERVED_STOPS=REVIEW_STOPS|{'model_operation_terminal','scoped_context_exceeds_decision_bound',
+    'technical_deferrals_exhausted','retained_draft_unavailable'}
+
+
+# Only closed planning outcomes can move to a new question. Never replace
+# uncertain deliveries, open jobs, pending proposals or an infrastructure wait.
+IDEA_STOPS=REVIEW_STOPS|{'record_note','no_coherent_hypothesis','model_operation_terminal',
+    'retained_draft_unavailable','invented_source_reference','repeated_draft_core',
+    'original_causal_draft_required','exploration_requires_original_draft_grounding',
+    'hypothesis_requires_grounded_card_and_original_memory','idea_scope_rejected'}
+
+
+def next_idea(state):
+    from peritus.research.ideation import next_question
+    context=state['context']
+    generation=context.get('idea_generation')
+    if (not generation or state.get('job_id') or state.get('pending_proposal_id')
+        or state['reason'] not in IDEA_STOPS and not (
+            state['reason']=='scoped_context_exceeds_decision_bound' and state.get('step',0)>0)):
+        return None
+    invention=state.get('invention') or {}
+    index=invention.get('selected_index')
+    selected=invention['drafts'][index]['draft'] if index is not None else {}
+    allowance=context.get('planning_round_allowance',context.get('round_allowance',{}))
+    return next_question(generation,allowance,selected.get('measurement'))
+
+
+def idea_deadline(prior):
+    # A new question is immediately useful. Repeated dry turns on unchanged
+    # evidence need pacing, even if the model keeps returning empty batches.
+    turn=prior['next_idea']['turn']
+    minutes=0 if turn==1 else min(30,2**min(5,turn-2))
+    return prior['finished_at']+timedelta(minutes=minutes)
+
+
+def remaining_drafts(state):
+    context=state['context']
+    allowance=context.get('planning_round_allowance',context.get('round_allowance',{}))
+    # Exhaustion can happen before an experiment exists. A full invention
+    # turn or a repeated grounding refusal can still leave distinct originals.
+    spent=state['reason']=='decision_allowance_exhausted' and state.get('step',0)>=spec.MAX_DECISIONS
+    refused=state['reason']=='unchanged_tool_policy_rejection' and any(
+        row.get('action')=='tool_rejected' and row.get('data',{}).get('rejected_action')=='propose_hypothesis'
+        for row in state.get('recent',[]))
+    if (state['reason'] not in REVIEW_STOPS or context.get('retained_review')
+        or not allowance.get('program_id') or not allowance.get('remaining')
+        or not (state.get('resolved_experiments') or state.get('exhausted_calculations')
+                or state.get('follow_up_refusals') or (state.get('invention') and (spent or refused)))):
+        return []
+    if context.get('idea_generation',{}).get('rotation'):return []
+    seen={row.get('note_id') for row in state.get('completed_reads',[]) if row['action']=='read_notes'}
+    seen.update(row.get('draft_note_id') for row in state.get('resolved_experiments',[]))
+    seen.add((state.get('working_draft') or {}).get('note_id'))
+    cores={row['core_hash'] for row in (state.get('invention') or {}).get('drafts',[])}
+    candidates=context.get('idea_generation',{}).get('unformalized_drafts',[])
+    cores.update(row['core_hash'] for row in candidates if row['note_id'] in seen)
+    result=[]
+    for row in candidates:
+        if row['core_hash'] not in cores:
+            result.append({'note_id':row['note_id'],'core_hash':row['core_hash']})
+            cores.add(row['core_hash'])
+    return result[:3]
+
+
+def occupied_screens(generation,measurement,focused=None):
+    if not generation or not measurement:return None
+    slots=generation.get('brief',{}).get('experiment_feasibility',{}).get('unavailable_screen_slots',{})
+    key='rank_blend' if isinstance(measurement,list) else measurement
+    if focused:slots=focused
+    rows=slots.get('by_feature',{}).get(key,[])
+    omitted=slots.get('omitted',{}).get(key,0)
+    if not rows and not omitted:return None
+    return {'feature':key,'columns':slots['columns'],'unavailable':rows,'additional_occupied':omitted,
+        'rule':'Avoid these same-scope screens including technical failures. Default conditions are unconditional, all ages. Require genuine new information.'}
 
 
 def compact_lesson_roles(lessons,*,summarize_older_books=False):
@@ -207,8 +306,14 @@ def expanded_planning(context):
         if isinstance(profile,dict) and 'recorded_profiles' in profile:
             brief['sample_profile']={**profile,'recorded_profiles':expanded_rows(profile['recorded_profiles'])}
         if isinstance(feasibility,dict):
-            brief['experiment_feasibility']={**feasibility,
-                'questions':expanded_rows(feasibility.get('questions',[]))}
+            feasibility={**feasibility,'questions':expanded_rows(feasibility.get('questions',[]))}
+            if 'question_text_sha256' in feasibility:
+                from peritus.research.learning import QUESTIONS
+                questions=[{**q,'question':QUESTIONS[q['feature']]} for q in feasibility['questions']]
+                if digest(questions)!=feasibility.pop('question_text_sha256'):
+                    raise ValueError('Original planning question identity changed')
+                feasibility['questions']=questions
+            brief={**brief,'experiment_feasibility':feasibility}
         result['idea_generation']={**generation,'brief':brief}
         if (isinstance(plan,dict) and plan.get('sample_profile')==
                 {'projection_ref':'idea_generation.brief.sample_profile','mode':'full_agenda'}):
@@ -266,7 +371,7 @@ def compact(value,maximum=8000):
     return result
 
 
-def admission_manifest(context,health,receipt_id):
+def admission_manifest(context,health,receipt_id,*,rotation=None):
     """Fit the existing JSONB bound; the original tool receipt keeps full context.
 
     Health in an idempotently cached context is historical evidence, not current
@@ -275,6 +380,10 @@ def admission_manifest(context,health,receipt_id):
     """
     original_hash=digest(context)
     context={**expanded_planning(context),'health':health}
+    if rotation:
+        # This scheduling decision comes from the immutable predecessor. The
+        # receipt hash above still refers to the unmodified current tool reply.
+        context['idea_generation']={**context['idea_generation'],'rotation':rotation}
     manifest={'version':spec.VERSION,'source_hash':context['source_hash'],'idea_id':context['idea_id'],
         'auditor_hash':health['expected_auditor_hash'],'backlog_hash':context['backlog_hash'],
         'context':context,'context_receipt':{'tool_call_id':str(receipt_id),'context_sha256':original_hash},
@@ -391,6 +500,16 @@ def admission_manifest(context,health,receipt_id):
         for name,key in keys.items() if name in backlog and all(key in row for row in backlog[name])},
         'pending_details_in_original_receipt':True}
     if fits():return manifest
+    # Only exact reviewed question text can be reconstructed from the pinned
+    # source. Preserve order, availability, costs and a digest of the full rows.
+    if generation:
+        from peritus.research.learning import QUESTIONS
+        questions=expanded_rows(feasibility.get('questions',[]))
+        if questions and all(q.get('feature') in QUESTIONS and q.get('question')==QUESTIONS[q['feature']] for q in questions):
+            rows=[{k:v for k,v in q.items() if k!='question'} for q in questions]
+            compact_brief['experiment_feasibility']={**feasibility,
+                'questions':nested_columns(rows,sparse=True),'question_text_sha256':digest(questions)}
+            if fits():return manifest
     return None
 
 
@@ -433,15 +552,43 @@ class Runtime:
             return None
         return {'action':'read_research_memory','data':memory_membership(data)}
 
+    async def retrieve_retained(self,state,review):
+        # The independent draft predates the parent. Spend slot zero reading
+        # that exact original through this task's broker, without invention.
+        from peritus.research.ideation import StrategyDraft,core_hash
+        request={'action':'read_notes','idea_id':state['idea_id'],'kind':'finding','limit':1,'note_id':review['note_id']}
+        reply=await self.tool(state,'retained/original',request)
+        if reply['status']!='completed':return {'status':'deferred','reason':'retained_draft_read_unavailable'}
+        try:
+            note,=reply['result']['data']['notes']
+            body=json.loads(note['text'])
+            draft=StrategyDraft.model_validate(body['draft']).model_dump(mode='json')
+            if (note['note_id']!=review['note_id'] or note['idea_id']!=state['idea_id']
+                or body['version']!='strategy_draft_v1' or core_hash(draft)!=review['core_hash']
+                or body['core_hash']!=review['core_hash'] or digest(body)!=review['body_hash']):
+                raise ValueError
+        except (KeyError,ValueError,TypeError):
+            return {'status':'record','reason':'retained_draft_unavailable'}
+        memory=await self.tool(state,'draft/memory',{'action':'read_research_memory','query':draft['question'][:120],'limit':5})
+        if memory['status']!='completed':return {'status':'deferred','reason':'draft_grounding_memory_unavailable'}
+        original={'note_id':note['note_id'],'draft':draft,'core_hash':body['core_hash']}
+        return {'status':'invention_acted','invention':{'drafts':[original],'selected_index':0,
+            'selection_reason':'Review the original unused draft against the current development evidence.'},
+            'completed_reads':[TOOL_REQUEST.validate_json(canonical(request)).model_dump(mode='json')],
+            'reply':memory['result']}
+
     async def propose(self,state):
         await self.guard.check()
         if state['step']>=spec.MAX_DECISIONS:return {'status':'record','reason':'decision_allowance_exhausted'}
         state={**state,'context':expanded_planning(state['context'])}
         generation=state['context'].get('idea_generation')
         if generation and state['step']==0 and not state.get('invention'):
+            if review:=state['context'].get('retained_review'):
+                return await self.retrieve_retained(state,review)
             from peritus.research.ideation import invention_prompt,StrategyDrafts
             prompt=invention_prompt(generation)
-            if len(canonical(prompt))>spec.MAX_CONTEXT:raise ValueError('Independent invention context exceeds allowance')
+            if len(canonical(prompt))>spec.MAX_CONTEXT:
+                return {'status':'record','reason':'scoped_context_exceeds_decision_bound'}
             operation=logical(state,'model/0')
             reply=await self.inference.complete(operation,
                 [{'role':'user','content':canonical(prompt).decode()}],contract='strategy_drafts',profile='research',
@@ -549,6 +696,8 @@ class Runtime:
                 'then propose its immutable hypothesis card and one discriminating experiment. '
                 'Use card.invention with its original draft_note_id, selection_reason and material_difference. '
                 'Copy mechanism, prediction, falsifier, horizon, source IDs and required input names exactly. '
+                'Keep the original citations even after a narrower run lookup. Use read_memory_evidence directly '
+                'for a run already on a receipt. Reserve decisions for the card and its experiment. '
                 'An older unformalized draft can be selected after read_notes(kind=finding, note_id=its note ID, limit=1) '
                 'returns its original full note; retain that draft_note_id and explain the selection. '
                 'The selected_draft already contains this task\'s full original draft and needs no additional note read. '
@@ -565,6 +714,11 @@ class Runtime:
                 'A new grounded card continues to experiment admission in this same allowance. '
                 'Choose the cheapest useful falsification before a multi-configuration stability study; all references count. '
                 'Do not force an experiment or treat a technical failure, missing data or insufficient sample as alpha rejection.')
+            if state['context'].get('retained_review'):
+                prompt['specification']['objective']=(
+                    'Review only the supplied original draft. Ground its unchanged thesis, inputs, horizon and source IDs '
+                    'using this memory receipt. Bind card.invention to its draft_note_id with selection_reason and '
+                    'material_difference. Propose only a distinct faithful exploration or record a limitation. No alternate.')
             if failed_invention:
                 contents=prompt['invention']
                 contents.pop('selected_draft',None)
@@ -667,6 +821,18 @@ class Runtime:
                 'affordable discriminating test, retrieve it with read_notes(kind=finding,note_id,limit=1), ground it and '
                 'propose its faithful test. Different core hashes alone do not establish novelty. '
                 'Record a final limitation if every alternate is already resolved, unsupported or unaffordable.')
+        if invention:
+            selected=draft or (invention['drafts'][chosen] if chosen is not None else {})
+            focused=invention.get('focused_screens') if chosen==invention['selected_index'] and not draft else None
+            measurement=selected.get('draft',{}).get('measurement')
+            if inventory:=occupied_screens(generation,measurement,focused):
+                prompt['screen_preflight']=inventory
+            elif not measurement and state['context'].get('retained_review'):
+                # Never infer an old draft's calculation from its prose.
+                slots=generation['brief']['experiment_feasibility'].get('unavailable_screen_slots')
+                if slots:prompt['screen_preflight']=slots
+        if state['context'].get('retained_review'):
+            prompt['review_scope']='Only the supplied original is eligible for exploration. No alternate. Record a limitation if resolved.'
         if state.get('exhausted_calculations'):
             prompt['exhausted_calculations']=state['exhausted_calculations']
         prompt['input_contract']={'canonical_names':['causal_prices','graduation_age','physical_quote_depth','age_depth_controls','observed_vendor_activity'],
@@ -952,6 +1118,14 @@ class Runtime:
                 prompt['research_plan']={**plan,'lessons':compact_lesson_roles(originals.get('lessons',[]),summarize_older_books=True)}
                 prompt['research_plan']['lesson_scope']='Original calculations only; old replay book IDs/components retrievable by original report. All edge roles intact.'
         if len(canonical(prompt))>spec.MAX_CONTEXT:
+            # Drop optional index excerpts only when this same typed receipt
+            # is already represented in full. Never remove a card or report.
+            memberships=[row['data'] for row in state.get('memory_receipts',[])
+                if row.get('action')=='read_research_memory']
+            prompt['recent']=[row for row in prompt['recent'] if not (
+                row.get('action')=='read_research_memory' and row.get('data',{}).get('memory_call_id')
+                and memory_membership(row['data']) in memberships)]
+        if len(canonical(prompt))>spec.MAX_CONTEXT:
             # Essential card/draft evidence must remain intact. Finish with a
             # scoped limitation rather than crash/retry the unchanged prompt.
             return {'status':'record','reason':'scoped_context_exceeds_decision_bound','retry_at':None}
@@ -969,6 +1143,20 @@ class Runtime:
         if state['status']!='proposed':return {}
         request=TOOL_REQUEST.validate_json(canonical(state['proposal']['request']),strict=True).model_dump(mode='json')
         action=request['action']
+        review=state.get('context',{}).get('retained_review')
+        if review:
+            if action=='propose_advancement':
+                return {'status':'record','reason':'retained_draft_unavailable'}
+            if action in ('propose_hypothesis','propose_experiment'):
+                if action=='propose_hypothesis':
+                    hypothesis=request['card']
+                else:
+                    working=(state.get('working_card') or {}).get('data',{})
+                    if request['purpose']!='exploration' or working.get('note_id')!=request['hypothesis_card_id']:
+                        return {'status':'record','reason':'retained_draft_unavailable'}
+                    hypothesis=working.get('card',{}).get('hypothesis',{})
+                if (hypothesis.get('invention') or {}).get('draft_note_id')!=review['note_id']:
+                    return {'status':'record','reason':'retained_draft_unavailable'}
         if action=='propose_experiment' and any(row['request_calculation_hash']==experiment_calculation_key(request)
             for row in state.get('resolved_experiments',[])):
             return {'status':'record','reason':'unchanged_reused_calculation'}
@@ -996,6 +1184,11 @@ class Runtime:
                     request={**request,'card':{**card,**original}}
                     binding={'action':action,'draft_note_id':retrieved['note_id'],
                         'model_request_sha256':proposed_hash,'bound_request_sha256':digest(request)}
+            if receipt:=hypothesis_receipt(state,request):
+                binding={**(binding or {}),'action':action,'proposed_memory_call_id':request['memory_call_id'],
+                    'bound_memory_call_id':receipt}
+                request={**request,'memory_call_id':receipt}
+                if 'bound_request_sha256' in binding:binding['bound_request_sha256']=digest(request)
         if action=='propose_experiment' and state.get('invention') and request['purpose']=='exploration':
             working=(state.get('working_card') or {}).get('data',{})
             if (working.get('note_id')!=request['hypothesis_card_id']
@@ -1047,9 +1240,7 @@ class Runtime:
                 data=row.get('data',{})
                 if (row.get('action')!='read_research_memory' or 'ideas' not in data
                     or data.get('memory_call_id')!=request['memory_call_id']):continue
-                allowed={field:[r[key] for r in data.get(collection,[])] for field,collection,key in (
-                    ('closest_ideas','ideas','idea_id'),('source_ids','sources','source_id'),
-                    ('development_run_ids','development_evidence','run_id'))}
+                allowed=hypothesis_references(data)
                 invalid=[field for field,values in allowed.items() if not set(request['card'].get(field,[])).issubset(values)]
                 if invalid:
                     # This hint can only refuse. The trusted broker still binds
@@ -1120,7 +1311,18 @@ class Runtime:
         if saved['status']!='completed':return {'status':'deferred','reason':'draft_manifest_delivery_unavailable'}
         memory=None
         if drafts:
-            chosen=drafts[batch['selected_index']]['draft']
+            selected=drafts[batch['selected_index']]
+            if generation.get('rotation'):
+                # Retain the batch verbatim. A name or parameter change with
+                # the very same causal core does not buy another grounding.
+                duplicate=await (await self.guard.execute("""SELECT EXISTS(
+                    SELECT FROM research_graph_task WHERE state='completed'
+                    AND manifest#>>'{context,revision}'=%s AND result->>'selected_core'=%s) AS seen""",
+                    (state['context']['revision'],selected['core_hash']))).fetchone()
+                if duplicate['seen']:
+                    return {'invention':{**manifest,'drafts':drafts},'step':state['step']+1,
+                        'status':'record','reason':'repeated_draft_core','draft_response':None}
+            chosen=selected['draft']
             reply=await self.tool(state,'draft/memory',{'action':'read_research_memory','query':chosen['question'][:120],'limit':5})
             if reply['status']!='completed':return {'status':'deferred','reason':'draft_grounding_memory_unavailable'}
             memory=reply['result']
@@ -1129,13 +1331,23 @@ class Runtime:
     async def evaluate(self,state):
         if state['status']=='invention_acted':
             memory=state.get('reply');invention=state['invention']
-            return {'step':state['step']+1,'draft_response':None,'deferrals':0,
+            extra={}
+            if memory and (focused:=memory['data'].get('focused_screens')):
+                extra['invention']={**invention,'focused_screens':focused}
+            # Keep the original typed membership outside the two recent reads.
+            # A later narrow run lookup can legitimately have zero sources.
+            if memory:extra['draft_receipt']=memory_membership(memory['data'])
+            return {**extra,'step':state['step']+1,'draft_response':None,'deferrals':0,
                 'recent':[compact(memory)] if memory else [],
                 'memory_receipts':[{'action':'read_research_memory',
                     'data':memory_membership(memory['data'])}] if memory else [],
                 'status':'continue' if invention['drafts'] else 'record',
                 'reason':'original_drafts_retained' if invention['drafts'] else 'no_coherent_hypothesis'}
         if state['status']=='deferred':
+            if (state.get('reason')=='budget_exhausted' and state.get('retry_at')
+                and datetime.fromisoformat(state['retry_at'])>datetime.now(timezone.utc)):
+                # The ledger owns the reset. Keep the same operation and slot.
+                return {'status':'waiting'}
             attempts=state.get('deferrals',0)+1
             return {'deferrals':attempts,'status':'record' if attempts>=spec.MAX_DEFERRALS else 'waiting',
                 'reason':'technical_deferrals_exhausted' if attempts>=spec.MAX_DEFERRALS else state['reason']}
@@ -1347,7 +1559,11 @@ class Runtime:
             'artifact':exact}).decode()}]
         reply=await self.inference.complete(logical(state,'model/'+str(8+review_index)),messages,
             contract='research_review',profile='review',cycle_id=uuid.UUID(state['task_id']),decision=8+review_index)
-        if reply['status']!='completed':return {'status':'record','reason':'fresh_source_review_incomplete'}
+        if reply['status']!='completed':
+            attempts=state.get('deferrals',0)+1
+            if reply['status'] in ('waiting','busy','unavailable') and attempts<spec.MAX_DEFERRALS:
+                return {'review_pending':True,'retry_at':reply.get('retry_at'),'deferrals':attempts}
+            return {'status':'record','reason':'fresh_source_review_incomplete'}
         reviewed=ResearchReview.model_validate_json(canonical(reply['result']),strict=True).model_dump(mode='json')
         if reviewed['referenced_runs']!=[run_id]:return {'status':'record','reason':'review_run_identity_rejected'}
         finding={'version':'graph_source_review_v1','source_hash':exact['source_hash'],'run_id':run_id,
@@ -1360,7 +1576,7 @@ class Runtime:
         note=await self.tool(state,'review-note/'+str(state['step']),{'action':'record_note','idea_id':state['idea_id'],
             'run_id':run_id,'kind':'source_review','text':canonical(finding).decode()})
         if note['status']!='completed':return {'status':'record','reason':'source_review_record_unavailable'}
-        return {'reviews':[*state.get('reviews',[]),{'source_hash':exact['source_hash'],'note_id':note['result']['data']['note_id']}]}
+        return {'deferrals':0,'reviews':[*state.get('reviews',[]),{'source_hash':exact['source_hash'],'note_id':note['result']['data']['note_id']}]}
 
     async def record(self,state):
         failed_invention=(state.get('invention') or {}).get('failed_operation_id')
@@ -1383,11 +1599,18 @@ def build(runtime,saver):
     for node in ('propose','validate','act','evaluate','wait_admission','wait_job','review','record'):builder.add_node(node,getattr(runtime,node))
     builder.add_edge(START,'propose');builder.add_edge('propose','validate');builder.add_edge('validate','act')
     builder.add_edge('act','evaluate');builder.add_edge('wait_job','evaluate');builder.add_edge('wait_admission','evaluate');builder.add_edge('record',END)
-    builder.add_conditional_edges('review',lambda s:'record' if s['status']=='record' else 'propose')
+    # Resume the same review and evidence packet without consuming a proposal.
+    builder.add_node('wait_review',lambda s:{'review_pending':False,'retry_at':None})
+    builder.add_edge('wait_review','review')
+    builder.add_conditional_edges('review',lambda s:'wait_review' if s.get('review_pending') else
+        'record' if s['status']=='record' else 'propose')
     builder.add_conditional_edges('evaluate',lambda s: 'record' if s['status']=='record' else
         'wait_job' if s['status']=='waiting_job' else 'wait_admission' if s['status']=='waiting_admission'
-        else 'review' if s['status']=='continue' else 'propose')
-    return builder.compile(checkpointer=saver,interrupt_after=['evaluate'])
+        else 'review' if s['status']=='continue' and (s.get('reply') or {}).get('action') in ('read_run','propose_advancement')
+        else 'propose')
+    # Keep review and the next proposal in separate scheduler turns. Each can
+    # use the full broker timeout while preserving the worker's outer deadline.
+    return builder.compile(checkpointer=saver,interrupt_after=['evaluate','review'])
 
 
 async def health(guard,settings,source_hash,expected_auditor):
@@ -1443,30 +1666,51 @@ async def step(settings,*,tools=None,inference=None,saver_factory=None):
             if capacity['allowance'].get('remaining')==0 and capacity['processed']:
                 await observe_context('idle')
                 return {'state':'waiting','reason':'exhausted_round_unchanged_evidence','trading_authorized':False}
-            old=await (await guard.execute("""SELECT id,result->>'reason' AS reason,finished_at
-                FROM research_graph_task WHERE input_hash=%s""",(input_hash,))).fetchone()
-            if old:
-                # A terminal engineering stop on these exact facts is not a
-                # scientific conclusion. Report it without rearming paid work.
-                await observe_context(old['reason'] if old['reason'] in
-                    ('model_operation_terminal','scoped_context_exceeds_decision_bound') else 'idle')
-                return {'state':'waiting','reason':'unchanged_backlog_already_processed','task_id':old['id'],
-                    'last_task_reason':old['reason'],'last_task_finished_at':old['finished_at'].isoformat(),
-                    'trading_authorized':False}
-            # Only the latest conclusion on these exact substantive facts can
-            # suppress a new source's turn. Technical failure or newly reviewed
-            # scientific semantics must remain eligible for ordinary recovery.
             planning_hash=spec.planning_identity(settings.config_file.parent.parent)
-            prior=await (await guard.execute('''SELECT id,state,source_hash,result->>'reason' AS reason,finished_at,
-                manifest->'context'->>'planning_contract_hash' AS planning_hash
+            prior=await (await guard.execute('''SELECT id,state,source_hash,input_hash,result->>'reason' AS reason,finished_at,
+                manifest->'context'->>'planning_contract_hash' AS planning_hash,
+                result->'review_candidates' AS candidates,manifest->'context' ? 'retained_review' AS reviewed,
+                result->'next_idea' AS next_idea,manifest#>>'{context,round_allowance,program_id}' AS program_id,
+                result->>'stop_detail' AS detail
                 FROM research_graph_task WHERE state IN ('completed','failed')
                 AND manifest->'context'->>'revision'=%s
                 ORDER BY created_at DESC,id DESC LIMIT 1''',(revision,))).fetchone()
-            if spec.processed_frontier(prior,planning_hash):
-                await observe_context('idle')
-                return {'state':'waiting','reason':'unchanged_reviewed_frontier_already_processed',
-                    'task_id':prior['id'],'last_task_reason':prior['reason'],
-                    'last_task_finished_at':prior['finished_at'].isoformat(),'trading_authorized':False}
+            async def already_processed(previous):
+                reason=previous['reason']
+                await observe_context(previous.get('detail') or (reason if reason in OBSERVED_STOPS else 'idle'))
+                same=previous['source_hash']==source_hash
+                return {'state':'waiting','reason':'unchanged_backlog_already_processed' if same else
+                    'unchanged_reviewed_frontier_already_processed','task_id':previous['id'],
+                    'last_task_reason':reason,'last_task_finished_at':previous['finished_at'].isoformat(),
+                    'trading_authorized':False}
+
+            review_parent=None
+            rotation=None
+            if prior and (prior['input_hash']==input_hash or spec.processed_frontier(prior,planning_hash)
+                          or (prior['source_hash']==source_hash and (prior['reviewed'] or prior['next_idea']))):
+                from peritus.research.ideation import continuous
+                allowance=capacity['allowance']
+                if (prior['state']!='completed' or prior['source_hash']!=source_hash
+                    or prior['planning_hash']!=planning_hash or discovery['original_jobs']):
+                    return await already_processed(prior)
+                if (prior['next_idea'] and continuous(allowance) and prior['program_id']==allowance['program_id']):
+                    rotation=prior['next_idea']
+                if (prior['input_hash']==input_hash and prior['reason'] in REVIEW_STOPS
+                    and prior['candidates'] and not prior['reviewed'] and allowance.get('program_id') and allowance.get('remaining')):
+                    review_parent=prior['id']
+                    input_hash=digest({'root':input_hash,'parent':review_parent,'candidates':prior['candidates']})
+                elif rotation:
+                    deadline=idea_deadline(prior)
+                    if datetime.now(timezone.utc)<deadline:
+                        await observe_context('idle')
+                        return {'state':'waiting','reason':'next_idea_cooldown','retry_at':deadline.isoformat(),
+                            'task_id':prior['id'],'trading_authorized':False}
+                    input_hash=digest({'root':input_hash,'after':prior['id'],'next_idea':rotation})
+                else:return await already_processed(prior)
+            # Rollback to an older source cannot reopen its original input.
+            old=await (await guard.execute('''SELECT id,source_hash,result->>'reason' AS reason,finished_at,
+                result->>'stop_detail' AS detail FROM research_graph_task WHERE input_hash=%s''',(input_hash,))).fetchone()
+            if old:return await already_processed(old)
             context_id=uuid.uuid5(uuid.NAMESPACE_URL,'peritus/context/'+input_hash)
             if delay:=await observe_context('check'):
                 return {'state':'waiting','reason':delay,'trading_authorized':False}
@@ -1481,13 +1725,28 @@ async def step(settings,*,tools=None,inference=None,saver_factory=None):
             if (context['source_hash']!=source_hash or context['revision']!=revision
                 or context.get('planning_contract_hash')!=planning_hash):
                 return await context_wait('scoped_context_identity_changed')
+            if review_parent:
+                review=context.get('retained_review')
+                if review:
+                    if (review['parent']!=review_parent or
+                        {key:review[key] for key in ('note_id','core_hash')} not in prior['candidates']):
+                        return await context_wait('scoped_context_identity_changed')
+                    rotation=None
+                elif not rotation:return await already_processed(prior)
+            elif context.get('retained_review'):
+                return await context_wait('scoped_context_identity_changed')
             # A prior failed insert can leave a durable context receipt. Reuse
             # its identity and facts, but never use its old liveness timestamps.
             value,reasons=await readiness(guard.connection,source_hash,expected_auditor)
             if reasons:return {'state':'waiting','reasons':reasons,'trading_authorized':False}
             current=(await (await guard.execute('SELECT research_graph_revision() AS revision')).fetchone())['revision']
             if current!=revision:return await context_wait('scoped_context_identity_changed')
-            manifest=admission_manifest(context,value,context_id)
+            if rotation:
+                current_allowance=context.get('planning_round_allowance',context.get('round_allowance',{}))
+                if (not continuous(current_allowance) or current_allowance['program_id']!=prior['program_id']
+                    or not context.get('idea_generation')):
+                    return await context_wait('scoped_context_identity_changed')
+            manifest=admission_manifest(context,value,context_id,rotation=rotation)
             if manifest is None:
                 return await context_wait('scoped_context_exceeds_admission_bound')
             context=manifest['context']
@@ -1529,6 +1788,8 @@ async def step(settings,*,tools=None,inference=None,saver_factory=None):
             result=await graph.ainvoke(initial,config,durability='sync')
             await guard.check()
             if result.get('status')=='completed':return await finish(guard,row['id'],result)
+            if result.get('review_pending'):
+                return {'state':'waiting','task_id':row['id'],'reason':'source_review_deferred','decisions':result['step'],'trading_authorized':False}
             return {'state':'waiting' if result['status'] in ('waiting','waiting_job','waiting_admission') else 'active',
                 'task_id':row['id'],'reason':result['reason'],'decisions':result['step'],'trading_authorized':False}
 
@@ -1537,5 +1798,13 @@ async def finish(guard,task_id,state):
     if state.get('status')!='completed' or not state.get('note_id'):raise ValueError('Graph ended without its durable conclusion')
     result={'task_id':task_id,'note_id':state['note_id'],'decisions':state['step'],'reason':state['reason'],
         'scope':'untrusted_research_task','trading_authorized':False,'qualification_eligible':False}
+    invention=state.get('invention') or {}
+    if (index:=invention.get('selected_index')) is not None:
+        result['selected_core']=invention['drafts'][index]['core_hash']
+    if focus:=next_idea(state):result['next_idea']=focus
+    if candidates:=remaining_drafts(state):result['review_candidates']=candidates
+    if state['reason'] in REVIEW_STOPS:
+        if state.get('exhausted_calculations'):result['stop_detail']='original_technical_attempts_exhausted'
+        elif state.get('resolved_experiments'):result['stop_detail']='duplicate_screen_exhaustion'
     await guard.execute("UPDATE research_graph_task SET state='completed',result=%s WHERE id=%s",(Jsonb(result),task_id))
     return {'state':'completed',**result}

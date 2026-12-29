@@ -95,6 +95,70 @@ def bounded_context(value,maximum=47000):
     return result
 
 
+def screen_inventory(rows,limit=1500):
+    """Same-scope availability only. Keep full identity in the ledger, never rank returns.
+
+    Group the controls that vary across screens. If the wire budget fills,
+    disclose omitted counts for every feature and bind the complete inventory.
+    A missing row is never authority to reserve or repeat a calculation.
+    """
+    from peritus.research.spec import OpportunityPolicy
+    from peritus.research.ideation import diverse
+    default=OpportunityPolicy().model_dump()
+    index={}
+    for row in rows:
+        index.setdefault(row['calculation_hash'],row)
+    ordered=diverse(list(index.values()),len(index),lambda row:row['feature'])
+    result={'count':len(index),'sha256':hashlib.sha256(canonical(list(index.values()))).hexdigest(),
+        'columns':['lookback_minutes','horizon_minutes','top_n','state','nondefault_controls_if_any'],
+        'by_feature':{},'omitted':{}}
+    for row in ordered:
+        key=row['feature']
+        result['omitted'][key]=result['omitted'].get(key,0)+1
+    for row in ordered:
+        key=row['feature']
+        slot=[row[k] for k in result['columns'][:4]]
+        controls={}
+        if row['components']:controls['components']=row['components']
+        if row['opportunity_policy']!=default:controls['opportunity_policy']=row['opportunity_policy']
+        if row['warmup_minutes']!=max(30,row['lookback_minutes']+5):
+            controls['warmup_minutes']=row['warmup_minutes']
+        if controls:slot.append(controls)
+        group=result['by_feature'].setdefault(key,[])
+        group.append(slot)
+        result['omitted'][key]-=1
+        if not result['omitted'][key]:del result['omitted'][key]
+        if len(canonical(result))>limit:
+            group.pop()
+            if not group:del result['by_feature'][key]
+            result['omitted'][key]=result['omitted'].get(key,0)+1
+            break
+    return result
+
+
+async def screen_rows(conn,window,health,policy_hash):
+    from peritus.research import learning
+    from peritus.research.calendar import development_batches
+    from peritus.research.job_fence import RETRYABLE
+    matching=await development_batches(conn,window,health,policy_hash)
+    # The actual registered calculation includes its warm-up, costs, blend
+    # and opportunity rule. No speculative rebuild from a replay template.
+    return await (await conn.execute(f"""SELECT research_calculation_hash_v1(v.config) AS calculation_hash,
+            v.config->>'feature' AS feature,v.config->'components' AS components,
+            v.config->'lookback_minutes' AS lookback_minutes,v.config->'horizon_minutes' AS horizon_minutes,
+            v.config->'top_n' AS top_n,v.config->'warmup_minutes' AS warmup_minutes,
+            v.config->'opportunity_policy' AS opportunity_policy,
+            CASE WHEN j.state<>'completed' THEN j.state
+                 WHEN {learning.MEASURED_SCREEN} THEN 'measured' ELSE 'insufficient' END AS state
+        FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id
+        LEFT JOIN research_learning_digest d ON d.run_id=j.run_id
+        WHERE j.period='development' AND j.batch_id=ANY(%s)
+          AND v.config->>'cost_model'='independent_native_round_trips_v1'
+          AND (j.state IN ('completed','queued','running') OR
+            (j.state='technical_failure' AND (j.attempt>=2 OR j.error_code<>ALL(%s))))
+        ORDER BY j.created_at DESC,j.id""",(matching,list(RETRYABLE)))).fetchall()
+
+
 async def research_context(conn,settings):
     project=settings.config_file.parent.parent
     health=(await (await conn.execute('SELECT research_graph_health() AS value')).fetchone())['value']
@@ -190,27 +254,9 @@ async def research_context(conn,settings):
             for row in research_plan['questions']],
         'scope':'Reviewed availability and cost; questions ordered by counted mechanism coverage, not performance or admission authority.'}
     if window:
-        from peritus.research.calendar import development_batches
-        from peritus.research.job_fence import RETRYABLE
-        matching=await development_batches(conn,window,health,load_policy(settings.config_file.parent).digest)
-        # The actual registered calculation includes its warm-up, costs, blend
-        # and opportunity rule. No speculative rebuild from a replay template.
-        rows=await (await conn.execute(f"""SELECT research_calculation_hash_v1(v.config) AS calculation_hash,
-                v.config->>'feature' AS feature,v.config->'components' AS components,
-                v.config->'lookback_minutes' AS lookback_minutes,v.config->'horizon_minutes' AS horizon_minutes,
-                v.config->'top_n' AS top_n,v.config->'warmup_minutes' AS warmup_minutes,
-                v.config->'opportunity_policy' AS opportunity_policy,
-                CASE WHEN j.state<>'completed' THEN j.state
-                     WHEN {learning.MEASURED_SCREEN} THEN 'measured' ELSE 'insufficient' END AS state
-            FROM research_run_job j JOIN strategy_variant v ON v.id=j.variant_id
-            LEFT JOIN research_learning_digest d ON d.run_id=j.run_id
-            WHERE j.period='development' AND j.batch_id=ANY(%s)
-              AND v.config->>'cost_model'='independent_native_round_trips_v1'
-              AND (j.state IN ('completed','queued','running') OR
-                (j.state='technical_failure' AND (j.attempt>=2 OR j.error_code<>ALL(%s))))
-            ORDER BY j.created_at DESC,j.id LIMIT 8""",(matching,list(RETRYABLE)))).fetchall()
+        rows=await screen_rows(conn,window,health,load_policy(settings.config_file.parent).digest)
         if rows:
-            generation['brief']['experiment_feasibility']['unavailable_screen_slots']=nested_columns(rows)
+            generation['brief']['experiment_feasibility']['unavailable_screen_slots']=screen_inventory(rows)
     generation['brief']['constraints'].append('Planning capacity (requires trusted admission): '+str(planning_allowance.get('remaining'))+
         '; mandatory comparison books must fit together. Unsupported or unaffordable drafts may be retained but not computed.')
     if planning_allowance.get('program_id'):
@@ -233,6 +279,15 @@ async def research_context(conn,settings):
         'round_allowance':round_allowance,'planning_round_allowance':planning_allowance,
         'queue_order':await progress(conn),'capabilities':capabilities(settings.config_file.parent),
         'scope':'scoped_untrusted_research_context'}
+    if planning_allowance.get('program_id') and planning_allowance.get('remaining'):
+        from peritus.research.ideation import retained_review
+        review=await retained_review(conn,identity,source_hash,value['revision'],value['planning_contract_hash'])
+        if review:
+            value['retained_review']=review
+            generation=value['idea_generation']
+            generation['unformalized_drafts']=[]
+            generation['brief']['source_observations']=[]
+            generation['brief']['recent_questions']=[]
     return bounded_context(value)
 
 

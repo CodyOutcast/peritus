@@ -42,9 +42,10 @@ class Broker(LocalServer):
                     if not row or not row['admitted']:raise llm.ModelFenceLost('Research graph owner or admission lost')
                 scope_check=check_graph
                 await check_graph()
-            async with asyncio.timeout(protocol.CALL_TIMEOUT):
+            async with asyncio.timeout(protocol.CALL_TIMEOUT) as turn:
                 result=await self.router.complete(messages,request.profile,request.max_tokens,
-                    operation_id=request.operation_id,response_model=protocol.CONTRACTS[request.contract],scope=scope,scope_check=scope_check)
+                    operation_id=request.operation_id,response_model=protocol.CONTRACTS[request.contract],scope=scope,scope_check=scope_check,
+                    broker_deadline=turn.when())
             if result['operation_id']!=str(request.operation_id):raise ValueError('Inference operation identity changed')
             reply.update(status='completed',result=result['result'],code=None,provenance={
                 key:result[key] for key in ('provider','model','profile','request_id','response_contract_hash')})

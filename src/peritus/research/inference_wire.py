@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field,model_validator
 
 from peritus.research.files import canonical
+from peritus.research.model_protocol import MAX_OUTPUT_TOKENS
 from peritus.research.tool_contracts import Request,ToolDecision,DeepSearch
 from peritus.research.inference_contracts import ResearchReview
 from peritus.research.ideation import StrategyDrafts
@@ -55,7 +56,7 @@ class Envelope(Request):
     contract:Literal['tool_decision','research_review','strategy_drafts']
     profile:Literal['routine','research','review']
     messages:list[Message]=Field(min_length=1,max_length=30)
-    max_tokens:int|None=Field(default=None,ge=1,le=16384)
+    max_tokens:int|None=Field(default=None,ge=1,le=MAX_OUTPUT_TOKENS)
     cycle_id:UUID|None=None
     decision:int|None=Field(default=None,ge=0,le=11)
 

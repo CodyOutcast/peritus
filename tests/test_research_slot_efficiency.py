@@ -243,15 +243,19 @@ async def test_frozen_draft_retrieves_matching_original_in_one_scoped_receipt(se
             result=await tools.call(pool,settings,uuid.uuid5(task,name),{'action':'record_note',
                 'idea_id':str(anchor),'kind':'finding','text':canonical(body).decode()})
             return str(result['data']['note_id'])
-        chosen=ideation.StrategyDraft.model_validate(draft(measurement=measurement))
+        source=await tools.cache_reference(conn,'https://example.org/zzz','Unrelated external reference',
+            'Unverified third party account of order clustering.',b'External account of order clustering.')
+        chosen=ideation.StrategyDraft.model_validate(draft(measurement=measurement,source_ids=[str(source)]))
         identity=await retain('draft/1',{'draft':chosen.model_dump()})
         await retain('draft/manifest',{'selected_index':1,'draft_note_ids':[str(uuid.uuid4()),identity]})
         scoped=await memory.retrieve(conn,'Why does this price path change?',5,draft_baseline=anchor,draft_task=task)
+        assert [r['source_id'] for r in scoped['sources']]==[source]
         item=scoped['development_evidence'][0]
         assert item['run_id']==run and item['matching_measurement']==measurement
         assert item['report_sha256'] and len({r['run_id'] for r in scoped['development_evidence']})==len(scoped['development_evidence'])
         assert scoped['experiment_admission'] is False
         ordinary=await memory.retrieve(conn,'[residual_momentum] Why does this price path change?',5)
+        assert source not in [r['source_id'] for r in ordinary['sources']]
         assert all('matching_measurement' not in r for r in ordinary['development_evidence'])
 
 

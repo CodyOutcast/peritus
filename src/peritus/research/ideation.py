@@ -4,6 +4,8 @@ Drafts are conjectures. Core fingerprints are repetition aids, never semantic
 novelty, executable signals, lineage ownership or an experiment allowance.
 """
 import hashlib
+import json
+import uuid
 from typing import Annotated,Literal
 from urllib.parse import urlsplit
 
@@ -33,7 +35,7 @@ class StrategyDraft(Request):
     discriminating_test:str=Field(min_length=20,max_length=350)
     measurement:SimpleFeature|ActivityFeature|Literal['depth_deficit_avoidance']|Annotated[
         list[SimpleFeature],Field(min_length=2,max_length=3)]|None=Field(default=None,exclude_if=lambda v:v is None,
-        description='Name one measurement or list the distinct simple feature names for a blend. Omit for unsupported ideas.')
+        description='Name one measurement or list distinct simple features for a blend. depth_deficit_avoidance requires horizon_minutes=15. Omit for unsupported ideas.')
     source_ids:list[str]=Field(default_factory=list,max_length=4)
 
     @model_validator(mode='after')
@@ -62,9 +64,17 @@ class StrategyDrafts(Request):
             if self.no_idea_reason:raise ValueError('Nonempty shortlist cannot declare no idea')
         elif self.selected_index is not None or self.selection_reason or len(self.no_idea_reason.strip())<20:
             raise ValueError('An empty attempt requires its original reason')
+        # Enforce the executable declaration on new batches only. Historical
+        # notes must remain readable verbatim, including unsupported questions.
+        if any(not supported_horizon(draft) for draft in self.hypotheses):
+            raise ValueError('Depth matching is reviewed for a 15-minute horizon only')
         hashes=[core_hash(d.model_dump()) for d in self.hypotheses]
         if len(set(hashes))!=len(hashes):raise ValueError('Identical cores cannot pad a shortlist')
         return self
+
+
+def supported_horizon(draft):
+    return draft.measurement!='depth_deficit_avoidance' or draft.horizon_minutes==15
 
 
 def core_hash(draft):
@@ -89,6 +99,46 @@ def source_group(row):
     return (urlsplit(row['url']).hostname or '').casefold().removeprefix('www.')
 
 
+# These are questions about causes and counterexamples, never new filters.
+ANGLES=(
+    'What observable mechanism could distinguish two otherwise similar pools?',
+    'What competing explanation could reverse a familiar prediction?',
+    'What change in market conditions would make the proposed effect disappear?',
+    'Which observable behavior separates persistent demand from a temporary shock?',
+)
+
+
+def continuous(allowance):
+    return bool(allowance.get('program_id') and allowance.get('allowance_kind')=='existing_spend_and_compute_limits'
+        and type(allowance.get('remaining')) is int and allowance['remaining']>0)
+
+
+def next_question(generation,allowance,measurement):
+    """Visit affordable questions in coverage order, changing mechanism groups first."""
+    from peritus.research.learning import QUESTIONS,mechanism_group
+    from peritus.research.planning_tables import expanded_rows
+    if not continuous(allowance):return None
+    brief=generation.get('brief',{}).get('experiment_feasibility',{})
+    questions=expanded_rows(brief.get('questions',[]))
+    eligible=[q['feature'] for q in questions if q.get('feature') in QUESTIONS
+        and q.get('state')=='question_available'
+        and 0<q['minimum_counted_configurations']<=allowance['remaining']]
+    if not eligible:return None
+    last=generation.get('rotation',{})
+    previous='rank_blend' if isinstance(measurement,list) else measurement or last.get('feature')
+    visited=list(last.get('visited',[]))
+    for feature in (last.get('feature'),previous):
+        if feature in eligible and feature not in visited:visited.append(feature)
+    remaining=[f for f in eligible if f not in visited]
+    cycle=last.get('cycle',0)
+    if not remaining:
+        cycle+=1
+        visited=[]
+        remaining=[f for f in eligible if f!=previous] or eligible
+    feature=next((f for f in remaining if not previous or mechanism_group(f)!=mechanism_group(previous)),remaining[0])
+    return {'turn':last.get('turn',0)+1,'feature':feature,'cycle':cycle,'visited':visited}
+
+
 def invention_prompt(generation):
     # Explicit allowlist: no program, recipes, P&L, ranking, numeric parameter
     # grid, old reports, full cards or arbitrary generation metadata crosses.
@@ -98,8 +148,8 @@ def invention_prompt(generation):
         feasibility=brief['experiment_feasibility']
         context['experiment_feasibility']={key:feasibility.get(key)
             for key in ('plan_hash','round_id','remaining_configurations','scope')}
-        for key in ('unavailable_screen_slots','unavailable_replay_slots'):
-            if feasibility.get(key):context['experiment_feasibility'][key]=feasibility[key]
+        if 'unavailable_screen_slots' in feasibility:
+            context['experiment_feasibility']['unavailable_screen_slots']=feasibility['unavailable_screen_slots']
         context['experiment_feasibility']['questions']=[{key:row.get(key)
             for key in ('feature','question','state','minimum_counted_configurations')}
             for row in feasibility.get('questions',[])]
@@ -114,6 +164,11 @@ def invention_prompt(generation):
                 for name,value in row.get('traits',{}).items() if name in ('age_minutes','initial_physical_depth_sol',
                     'current_physical_depth_account','price_log_change')}}
             for row in (profile.get('recorded_profiles') or [])[:3]]
+    if focus:=generation.get('rotation'):
+        from peritus.research.learning import QUESTIONS
+        context['new_question']={'question':QUESTIONS[focus['feature']],
+            'contrast':ANGLES[focus['cycle']%len(ANGLES)],
+            'instruction':'Invent a materially different causal mechanism for this question. Avoid recent cores, renamed signals and parameter-only changes. Return no idea if unsupported.'}
     context['mode']=generation['mode']
     context['source_observations']=[{k:r[k] for k in ('source_id','url','claim','excerpt','sha256') if k in r}
         for r in brief['source_observations'][:4]] if generation['mode']=='research_seeded' else []
@@ -135,7 +190,11 @@ def invention_prompt(generation):
             'inputs explicit under their own names; a canonical name does not authorize a new derived feature. '
             'experiment_feasibility lists the exhaustive currently reviewed calculation types and complete minimum '
             'configuration costs. It is an engineering constraint, not evidence for a mechanism or a strategy template. '
-            'Unavailable slots show prior calculations on these exact development days. Avoid measured, queued or exhausted repeats. '
+            'Read unavailable_screen_slots.by_feature first. Every listed tuple is occupied on these days, including '
+            'insufficient and technical_failure. Defaults are unconditional, all ages. Omitted counts are not free slots. '
+            'Prefer an unanswered mechanism or distinct justified horizon, formation condition or lifecycle question. '
+            'depth_deficit_avoidance requires a 15-minute horizon, lookback >=15 and replay_depth_match. '
+            'Omit measurement if unsupported. Preserve distinct alternatives when justified. '
             'Parameter changes alone do not justify another test. '
             'When feasible mechanisms are comparably coherent, prefer the earlier questions in the counted-coverage order; '
             'explore a genuinely different measurement group before repeating a familiar price-path family. Coverage is not alpha. '
@@ -164,50 +223,52 @@ async def agenda(conn,idea_id):
     # Read one previous manifest after selecting a narrow row, without decoding
     # every historical task context. Failed/empty/interrupted allocations count.
     row=await (await conn.execute('''SELECT manifest->'context'->'idea_generation' AS generation
-        FROM research_graph_task WHERE id=(SELECT id FROM research_graph_task ORDER BY created_at DESC,id LIMIT 1)''')).fetchone()
+        FROM research_graph_task WHERE id=(SELECT id FROM research_graph_task
+            WHERE NOT (manifest->'context' ? 'retained_review') ORDER BY created_at DESC,id LIMIT 1)''')).fetchone()
     prior=row['generation'] if row else None
     if not prior or prior.get('version')!=VERSION:
         row=await (await conn.execute('''SELECT manifest->'context'->'idea_generation' AS generation
             FROM research_graph_task WHERE id=(SELECT id FROM research_graph_task
-                WHERE manifest->'context'->'idea_generation'->>'version'=%s ORDER BY created_at DESC,id LIMIT 1)''',
+                WHERE manifest->'context'->'idea_generation'->>'version'=%s
+                AND NOT (manifest->'context' ? 'retained_review') ORDER BY created_at DESC,id LIMIT 1)''',
             (VERSION,))).fetchone()
         prior=row['generation'] if row else None
     ordinal=prior['ordinal']+1 if prior and prior.get('version')==VERSION else 0
     # Recent inspiration and unused drafts have different membership. A run
     # of formalized ideas must not hide the entire remaining journal. Fetch
     # only bounded, same-idea pointers. They are never retrieval receipts.
-    rows=await (await conn.execute('''WITH recent AS MATERIALIZED (
-        SELECT n.id,n.created_at,EXISTS(SELECT FROM research_tool_call c WHERE c.action='propose_hypothesis'
+    pattern='%"version":"strategy_draft_v1"%'
+    rows=await (await conn.execute("""SELECT n.id AS note_id,left(n.text,4000) AS text,
+        EXISTS(SELECT FROM research_tool_call c WHERE c.action='propose_hypothesis'
             AND c.request->'card'->'invention'->>'draft_note_id'=n.id::text) AS formalized
         FROM research_note n WHERE n.idea_id=%s AND n.kind='finding' AND n.text LIKE %s
-        ORDER BY n.created_at DESC,n.id LIMIT 24
-    ), reserve AS (
-        SELECT n.id,n.created_at,false AS formalized
-        FROM research_note n JOIN research_tool_call r ON r.id=n.tool_call_id
-        WHERE NOT EXISTS(SELECT FROM recent WHERE NOT formalized)
-          AND n.idea_id=%s AND n.kind='finding' AND n.text LIKE %s
-          AND r.action='record_note' AND r.graph_task_id IS NOT NULL
-          AND r.result->'data'->>'note_id'=n.id::text
-          AND NOT EXISTS(SELECT FROM research_tool_call c WHERE c.action='propose_hypothesis'
-            AND c.request->'card'->'invention'->>'draft_note_id'=n.id::text)
-        ORDER BY n.created_at DESC,n.id LIMIT 12
-    )
-    SELECT q.id AS note_id,left(n.text,4000) AS text,q.formalized,q.older
-    FROM (SELECT *,false AS older FROM recent UNION ALL SELECT *,true FROM reserve) q
-    JOIN research_note n ON n.id=q.id ORDER BY q.created_at DESC,q.id''',
-        (idea_id,'%"version":"strategy_draft_v1"%',idea_id,'%"version":"strategy_draft_v1"%'))).fetchall()
-    import json
+        ORDER BY n.created_at DESC,n.id LIMIT 24""",(idea_id,pattern))).fetchall()
     history=[];frontier=[];usage={}
-    for row in rows:
-        try:value=json.loads(row['text']);draft=StrategyDraft.model_validate(value['draft'])
-        except (ValueError,KeyError,TypeError):continue
-        if value.get('version')!='strategy_draft_v1':continue
-        question=draft.question
-        if not row.get('older'):
-            if question not in history:history.append(question)
-            for identity in draft.source_ids:usage[identity]=usage.get(identity,0)+1
-        if not row['formalized']:frontier.append({'note_id':str(row['note_id']),'question':question,
-            'core_hash':core_hash(draft.model_dump()),'state':'unformalized_untested'})
+    def collect(items,*,recent):
+        for row in items:
+            try:value=json.loads(row['text']);draft=StrategyDraft.model_validate(value['draft'])
+            except (ValueError,KeyError,TypeError):continue
+            if value.get('version')!='strategy_draft_v1':continue
+            if recent:
+                if draft.question not in history:history.append(draft.question)
+                for identity in draft.source_ids:usage[identity]=usage.get(identity,0)+1
+            if not row['formalized'] and supported_horizon(draft):
+                frontier.append({'note_id':str(row['note_id']),'question':draft.question,
+                    'core_hash':core_hash(draft.model_dump()),'state':'unformalized_untested'})
+    collect(rows,recent=True)
+    # A historical note can be unformalized but impossible to execute. Only
+    # decide whether older originals are needed after validating recent notes.
+    reserve=not frontier and len(rows)==24
+    if reserve:
+        older=await (await conn.execute("""SELECT n.id AS note_id,left(n.text,4000) AS text,false AS formalized
+            FROM research_note n JOIN research_tool_call r ON r.id=n.tool_call_id
+            WHERE n.idea_id=%s AND n.kind='finding' AND n.text LIKE %s AND n.id<>ALL(%s::uuid[])
+              AND r.action='record_note' AND r.graph_task_id IS NOT NULL
+              AND r.result->'data'->>'note_id'=n.id::text
+              AND NOT EXISTS(SELECT FROM research_tool_call c WHERE c.action='propose_hypothesis'
+                AND c.request->'card'->'invention'->>'draft_note_id'=n.id::text)
+            ORDER BY n.created_at DESC,n.id LIMIT 12""",(idea_id,pattern,[row['note_id'] for row in rows]))).fetchall()
+        collect(older,recent=False)
     sources=[]
     if ordinal%2:
         candidates=await (await conn.execute('''SELECT id AS source_id,url,left(claim,400) AS claim,
@@ -216,7 +277,7 @@ async def agenda(conn,idea_id):
         candidates.sort(key=lambda row:usage.get(str(row['source_id']),0))
         sources=diverse(candidates,4,source_group)
     return {'version':VERSION,'ordinal':ordinal,'mode':'open' if ordinal%2==0 else 'research_seeded',
-        'unformalized_drafts':diverse(frontier,3 if rows and rows[-1].get('older') else 6,lambda row:row['core_hash']),
+        'unformalized_drafts':diverse(frontier,3 if reserve else 6,lambda row:row['core_hash']),
         'review_due':(ordinal+1)%50==0,'review_rule':'Review mechanism breadth, duplicate outcomes, input gaps, measured results and billed operations; no automatic gate or schedule changes.',
         'brief':{'market':'Long-only canonical SOL-quoted post-graduation PumpSwap cohort.',
             'observations':['causal_prices: complete sampled minute price paths available before decisions',
@@ -233,14 +294,10 @@ async def agenda(conn,idea_id):
                 for r in sources]},'scheduling':'Alternation changes inspiration only; trusted two-exploration/one-improvement admission is unchanged.'}
 
 
-async def original_selection(conn,card,graph_task_id,idea_scope):
-    """Bind formalization to original journal bytes, not model-supplied prose."""
-    import json
-    import uuid
-    link=card.invention
+async def original_draft(conn,note_id,idea_scope):
     row=await (await conn.execute('''SELECT n.id,n.text,n.idea_id,n.tool_call_id,c.graph_task_id,c.result,c.result_hash
         FROM research_note n JOIN research_tool_call c ON c.id=n.tool_call_id
-        WHERE n.id=%s AND n.kind='finding' AND c.action='record_note' ''',(link.draft_note_id,))).fetchone()
+        WHERE n.id=%s AND n.kind='finding' AND c.action='record_note' ''',(note_id,))).fetchone()
     if not row:raise ValueError('Original invention draft unavailable')
     try:
         body=json.loads(row['text']);draft=StrategyDraft.model_validate(body['draft'])
@@ -252,6 +309,45 @@ async def original_selection(conn,card,graph_task_id,idea_scope):
         or row['result']['data']['note_id']!=str(row['id'])
         or body['core_hash']!=core_hash(draft.model_dump()) or (idea_scope and str(row['idea_id'])!=str(idea_scope))):
         raise ValueError('Original invention provenance rejected')
+    return row,body,draft,task
+
+
+async def retained_review(conn,idea_id,source,revision,planning):
+    """Verify an unused pre-parent original before admitting a review-only task."""
+    parent=await (await conn.execute("""SELECT id,created_at,result->'review_candidates' AS candidates,
+        manifest#>'{context,idea_generation,unformalized_drafts}' AS original
+        FROM research_graph_task WHERE source_hash=%s AND idea_id=%s AND state='completed'
+          AND manifest#>>'{context,revision}'=%s AND manifest#>>'{context,planning_contract_hash}'=%s
+        ORDER BY created_at DESC,id DESC LIMIT 1""",(source,idea_id,revision,planning))).fetchone()
+    if not parent or not parent['candidates']:return None
+    for candidate in parent['candidates'][:3]:
+        if not any(all(row[k]==candidate[k] for k in ('note_id','core_hash')) for row in parent['original'] or []):
+            continue
+        note_id=uuid.UUID(candidate['note_id'])
+        try:row,body,draft,_=await original_draft(conn,note_id,idea_id)
+        except (ValueError,KeyError,TypeError):continue
+        # The optional measurement field postdates the original draft journal.
+        # Preserve older declarations verbatim and require normal admission.
+        if body['core_hash']!=candidate['core_hash'] or not supported_horizon(draft):continue
+        from peritus.research.discovery import input_review
+        if input_review({'required_inputs':[{'name':name} for name in draft.required_inputs]})['unbound_inputs']:continue
+        available=await (await conn.execute("""SELECT EXISTS(SELECT FROM research_note n
+            WHERE n.id=%s AND n.created_at<%s AND NOT EXISTS(
+              SELECT FROM research_tool_call c WHERE
+                (c.action='propose_hypothesis' AND c.request#>>'{card,invention,draft_note_id}'=n.id::text)
+                OR (c.action='read_notes' AND c.graph_task_id=%s AND c.request->>'note_id'=n.id::text))
+            AND NOT EXISTS(SELECT FROM research_note h WHERE h.kind='hypothesis_card'
+                AND h.idea_id=n.idea_id AND CASE WHEN h.kind='hypothesis_card'
+                    THEN h.text::jsonb#>>'{evidence,invention,core_hash}'=%s ELSE false END)) AS ok""",
+            (note_id,parent['created_at'],parent['id'],body['core_hash']))).fetchone()
+        if available['ok']:
+            return {**candidate,'parent':parent['id'],'body_hash':hashlib.sha256(canonical(body)).hexdigest()}
+    return None
+
+
+async def original_selection(conn,card,graph_task_id,idea_scope):
+    """Bind formalization to original journal bytes, not model-supplied prose."""
+    row,body,draft,task=await original_draft(conn,card.invention.draft_note_id,idea_scope)
     if str(graph_task_id)!=str(task):
         reads=await (await conn.execute('''SELECT result,result_hash FROM research_tool_call
             WHERE graph_task_id=%s AND action='read_notes' ORDER BY created_at DESC,id LIMIT 8''',

@@ -264,20 +264,23 @@ and executor are not prerequisites for collection.
 ### Inference contract
 
 Every role uses DeepInfra first and official DeepSeek as fallback, with the
-pinned DeepSeek V4.1 Flash 1017 contract in versioned configuration. No alternative
+pinned DeepSeek V4.1 Flash 1214 contract in versioned configuration. No alternative
 provider/model is authorized. At most two primary attempts and one fallback fit
 one durable three-attempt allowance, including at most one schema correction.
 Auth/credit failures skip repeated primary calls; transient failures retain bounded
 backoff; malformed configuration stops. Rolling aliases need verified release
 identity before paid use.
+Each generation request has 600 seconds within a 900-second broker call. If a
+retry cannot fit, the next turn resumes the same operation with its remaining
+route slots. Existing spend reservations and provider retry deadlines still apply.
 
 | Profile | Reasoning effort | Maximum output tokens |
 | --- | --- | --- |
-| Routine classification/formatting | low | 2,048 |
-| Research/analysis | high | 8,192 |
-| Final source/release review | max | 16,384 |
+| Routine classification/formatting | low | 4,096 |
+| Research/analysis | high | 32,768 |
+| Final source/release review | max | 65,536 |
 
-The DeepInfra route uses `deepseek-ai/DeepSeek-V4.1-Flash-1017` at
+The DeepInfra route uses `deepseek-ai/DeepSeek-V4.1-Flash-1214` at
 `https://api.deepinfra.com/v1/openai`; official uses `deepseek-flash` at
 `https://api.deepseek.com`. Both use nonstreaming structured JSON completions.
 DeepInfra uses named effort, temperature 1.0 and top_p 0.95; official enables
@@ -521,20 +524,33 @@ threshold searches or previews. Original results are reused before another
 admission. Resolving a duplicate proposal does not consume a new trial. Within
 that same eight-decision task, remaining decisions and capacity may support a
 materially different retained hypothesis, retrieved and grounded without rewriting
-its original draft. Repeating the same calculation stops; exhausted tasks or
-unchanged substantive facts lead to quiet waiting without another paid cycle.
+its original draft. Repeating the same calculation stops. In a sealed program
+with capacity, a task that encounters a duplicate, exhausted calculation or
+evidence refusal can hand off one unused draft from its original context.
+The same handoff applies when an invention task exhausts all eight decisions
+before proposing a calculation or repeats a rejected hypothesis request.
+The next draft must have a distinct core and predate the original task.
+The review has its own eight-decision ceiling. Its first slot retrieves the
+unchanged draft and current memory, leaving at most seven model decisions.
+The review cannot invent, switch drafts or start another review. Once the
+review closes, the scheduler may select an independent question under the
+continuous exploration rules below.
 
 ### Independent invention, then grounding
 
-Each newly admitted task first invents mechanisms in a separate bounded context.
+Each new invention task first proposes mechanisms in a separate bounded context.
 That context contains the supported market, actual observable inputs, execution
 constraints and unranked recent questions. It excludes the baseline recipe,
-prior parameter settings, old strategy cards, backtest rankings, P&L and family winners.
+old strategy cards, backtest rankings, P&L and family winners. The only prior
+screen settings shown at invention identify unavailable calculations.
 The strict output schema retains the supported planning horizons as capability
-constraints, so an invented draft cannot silently require an unsupported horizon.
+constraints. Depth deficit matching requires a 15-minute horizon. Preserve
+historical drafts with incompatible horizons in the journal and exclude them
+from automatic selection. Check the bounded older reserve when none of the
+24 recent notes contains a usable unformalized draft.
 Alternate open invention and retained-source-seeded invention using the ordinal
-in the previous task's immutable manifest; source changes, empty attempts and
-interruptions do not reset that ordinal. This changes inspiration, not admission
+in the previous invention task's immutable manifest. Reviews of retained drafts
+leave this ordinal unchanged. Empty attempts and interruptions still count. This changes inspiration, not admission
 priority, trial allowances or the two-exploration/one-improvement rule.
 
 Produce zero to three concise hypotheses and select one by causal coherence,
@@ -685,9 +701,11 @@ planning periods. While an original job holds the worker, a pending proposal
 waits without consuming model decisions or retry waits. The worker finishes that
 original first, then checks the next proposal through the regular admission gates.
 
-The invention brief may identify up to eight exact ordinary replay settings that
-are already measured, reserved or technically exhausted on the current
-development scope. This feasibility information carries no performance ranks.
+The invention brief checks all occupied screen calculations for the exact
+program, policy and ordered development days. It groups settings by feature
+and reports omitted counts when the display fills. A selected measurement
+with omitted settings gets a focused check against the original scope. Exact
+reuse and attempt checks at admission remain authoritative.
 An exact technical refusal stays in the task's calculation history. If time and
 capacity permit, the task can consider a materially distinct original draft
 without spending more decisions trying to reopen an exhausted calculation.
@@ -699,11 +717,23 @@ published report through the local broker using a current-task receipt. The
 model still owns the corrected grounding and the explanation of the unresolved
 contrast. The serial worker still owns admission.
 
-A terminal graph task durably defers its own unproposed hypothesis cards. Those
-cards and all drafts remain untested permanent memory; they do not themselves
-authorize another paid invention cycle. Failed tasks grant no replacement
-allowance. Externally supplied original cards, real results and newly audited
-development scope still advance the backlog. Within the original decision budget,
+The operator authorized continuous invention on 28 December 2026. In a
+sealed program with remaining capacity, exhausting one idea leaves other
+questions eligible on the same development evidence. After a duplicate,
+refusal, empty batch, scoped limitation or terminal model response, use an
+eligible retained review first where available. Otherwise start a separate
+invention task on another affordable question. Prefer a different mechanism
+group and use the existing coverage order. After covering the available
+questions, revisit them with a different causal contrast. A repeated core
+on the same evidence is journaled and skipped before grounding.
+
+Start the first new question immediately. Space out consecutive unsuccessful
+turns on unchanged evidence to protect the existing inference budget. No
+task gains extra decisions. A pending operation, provider deadline, open job,
+unhealthy gate or unknown capacity cannot authorize a new task. Historical
+rounds retain their original limits. A terminal task's unproposed cards
+remain untested in permanent memory. External cards, actual results and
+new audited development scope still advance the backlog. Within the original decision budget,
 an unsupported selected mechanism may lead to an exact retrieved alternative draft
 or a scoped limitation. When the planner records an early limitation with at least
 four decisions and positive planning capacity left, it gets one review of up to
@@ -908,8 +938,10 @@ replication layer or automatic purchase is implied.
 Local backup cleanup retains at least seven recent copies and seven available
 daily recovery points plus the latest restore-tested dump. Only older dumps with
 verified COS dump/manifest copies qualify; manifests and remote backups remain.
-Successful test scratch needs an external completion receipt and seven-day age;
-active/unmarked work, original failures and rollback/source evidence stay pinned.
+Successful test scratch needs a matching completion receipt, directory identity
+and seven-day age. Only pytest's top-level current links to verified numbered
+siblings are allowed. Active or unmarked work, failures and rollback evidence
+stay pinned.
 Interrupted hydration temporary files need seven-day age, no registration and
 both reader locks. System journals are bounded to 1 GiB and 30 days. Cleanup
 evidence and stale/failure status appear on the existing daily dashboard.

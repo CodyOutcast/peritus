@@ -1065,6 +1065,15 @@ async def work(settings,identity=None,*,scheduled=False):
             timing.failed(exc)
             outcome='failed'
             stopped.set()
+            # A quota or space error can race the successful preflight.
+            # Only explicit OS storage exhaustion before binding is a wait.
+            # Never treat invalid evidence or a failed computation as free.
+            if (preparing and not guard.lost and isinstance(exc,OSError)
+                and exc.errno in (errno.ENOSPC,errno.EDQUOT)):
+                exc_errno=exc.errno
+                await guard.check()
+                exc=ResourceUnavailable('preparation_storage_unavailable')
+                timing.facts.update(cause='resources',storage_error=errno.errorcode[exc_errno])
             if isinstance(exc,ResourceUnavailable) and not guard.lost and (job['state']!='running'
                     or exc.reason=='original_result_publication_headroom_unavailable'):
                 outcome='waiting'

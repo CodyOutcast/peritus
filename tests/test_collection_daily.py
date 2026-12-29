@@ -229,11 +229,19 @@ d.days=[];m=summarize(d);assert.equal(m.label,'UNAVAILABLE');
     ('transient',2,True),('persistent',2,False),('canceled',1,False),('invalid',1,False)])
 async def test_daily_timeout_retries_only_a_rolled_back_projection(settings,monkeypatch,failure,attempts,available):
     original=daily.incidents
+    observed=[]
+    execute=psycopg.AsyncConnection.execute
+    async def observe(conn,query,*args,**kwargs):
+        if isinstance(query,str) and query.startswith('SELECT collection_daily_evidence('):
+            observed.append((await (await execute(conn,'SHOW statement_timeout')).fetchone())['statement_timeout'])
+        return await execute(conn,query,*args,**kwargs)
+    monkeypatch.setattr(psycopg.AsyncConnection,'execute',observe)
     seen=[]
     async with make_pool(settings.database_dsn) as pool:
         await seed_health(pool)
         await status(pool,'collection_monitor','unavailable','Previous unavailable check')
         async def inject(conn,start,end):
+            assert (await (await conn.execute('SHOW statement_timeout')).fetchone())['statement_timeout']=='5s'
             if not seen or failure=='persistent':
                 # Check isolation through a separate connection before allowing a
                 # successful retry. Neither a partial report nor a healthy status
@@ -250,6 +258,7 @@ async def test_daily_timeout_retries_only_a_rolled_back_projection(settings,monk
         monkeypatch.setattr(daily,'incidents',inject)
         report=await monitor.monitor(settings,host=HOST)
         data=await daily.read(pool)
+        assert observed==['5s']+(['15s']*(2 if available else 1) if attempts==2 else [])
         assert len(seen)==attempts and data['available']==available
         assert ('monitor_daily_summary' in report['checks_failed'])!=available
         assert (report.get('daily_projection_retry')=='statement_timeout')==(attempts==2)
